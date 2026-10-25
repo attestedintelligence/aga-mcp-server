@@ -179,7 +179,7 @@ export async function createAGAServer(): Promise<McpServer> {
       evidence_items: z.array(z.object({ label: z.string(), content: z.string() })).default([]),
       behavioral_baseline: z.object({
         permitted_tools: z.array(z.string()),
-        rate_limits: z.record(z.number()),
+        rate_limits: z.record(z.string(), z.number()),
         forbidden_sequences: z.array(z.array(z.string())),
         window_ms: z.number(),
       }).optional(),
