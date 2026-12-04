@@ -150,6 +150,17 @@ const hasProofShape = (p: unknown): boolean => {
     && siblings.every((s) => isHex(s, 64)) && directions.every((d) => d === 'left' || d === 'right');
 };
 
+/** §6.1 structural floor: a key well-formed for the suite, receipts present and one proof per receipt,
+ *  and the STRICT receipt schema (exactly the canonical fields; rejects extra/unknown keys and
+ *  "__proto__" injection). */
+const isStructural = (envelope: Record<string, unknown>, algorithm: string): boolean => {
+  const receipts = Array.isArray(envelope.receipts) ? envelope.receipts : [];
+  const proofs = Array.isArray(envelope.merkle_proofs) ? envelope.merkle_proofs : [];
+  return validPublicKeyForProfile(algorithm, envelope.public_key)
+    && receipts.length > 0 && proofs.length === receipts.length
+    && receipts.every((r) => hasExactKeys(r, SEP_RECEIPT_FIELDS));
+};
+
 export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: VerifyOptions): SepVerificationResult {
   const supported = opts?.supportedProfiles ?? ALL_PROFILES;
   const allow = opts?.allow ?? ALLOW_LISTS['legacy-ok'];
@@ -174,8 +185,13 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
   }
   const implemented = isRegisteredProfile(algorithm) && supported.includes(algorithm);
   if (implemented && pinned && !validPublicKeyForProfile(algorithm, expectedPublicKey)) {
-    return decided('FAILED', 'malformed',
-      `FAILED: the pin is invalid: not a well-formed public key of suite '${algorithm}'; no verification performed`, 'pin');
+    // Decided here. The structural diagnostic is kept, as before the rule, so the report still says
+    // whether the bundle itself is well-formed; no signature is checked.
+    return {
+      ...decided('FAILED', 'malformed',
+        `FAILED: the pin is invalid: not a well-formed public key of suite '${algorithm}'; no verification performed`, 'gateway_key_match'),
+      steps: [{ name: 'structural', ok: isStructural(envelope, algorithm) }, { name: 'gateway_key_match', ok: false }],
+    };
   }
 
   // Step 2: a well-formed suite or format version this verifier does not implement.
@@ -208,12 +224,8 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
     for (const r of receipts) assertSafeNumbers(r);
     assertSafeNumbers(cp);
 
-    // §6.1 structural floor: profile-valid key + STRICT receipt schema (exactly the canonical
-    // fields; rejects extra/unknown keys and "__proto__" injection) + exact proof shapes.
-    add('structural',
-      validPublicKeyForProfile(algorithm, pub)
-      && receipts.length > 0 && proofs.length === receipts.length
-      && receipts.every((r) => hasExactKeys(r, SEP_RECEIPT_FIELDS)));
+    // §6.1 structural floor, then exact proof shapes.
+    add('structural', isStructural(envelope, algorithm));
     add('proof_shape', proofs.length > 0 && proofs.every(hasProofShape));
     // One suite: every suite member in the input equals the envelope's (rule section 4, step 4).
     add('one_suite', receipts.length > 0 && receipts.every((r) => r?.algorithm === algorithm)
