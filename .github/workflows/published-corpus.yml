@@ -1,0 +1,87 @@
+name: published-corpus
+
+# Runs the negative corpus of VERIFICATION_RULE.md against the published bytes of aga-verify and
+# aga-mcp-server (npm latest). A package is gated on the rule from its first version that applies
+# it (after aga-verify 2.2.3 and aga-mcp-server 3.6.7); an earlier version is run and reported only.
+# On pull requests that touch this path, the published bytes are run as well, and the same path runs
+# on tarballs packed from the branch, gating both, which shows the path can see a verifier meet the rule.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '25 7 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/published-corpus.yml
+      - scripts/run-published-corpus.mjs
+      - fixtures/negative/**
+
+permissions:
+  contents: read
+
+jobs:
+  published:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Corpus on the npm latest bytes of both packages
+        run: |
+          set -euo pipefail
+          node scripts/run-published-corpus.mjs --registry --results "$RUNNER_TEMP/published-corpus"
+      - name: Job summary
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP"/published-corpus/SUMMARY.md "$RUNNER_TEMP"/published-corpus/*/RESULTS.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: published-corpus-${{ github.run_id }}
+          path: ${{ runner.temp }}/published-corpus
+          retention-days: 30
+
+  candidate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Build and pack both packages from this branch
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/packs"
+          npm ci
+          npm run build
+          npm pack --pack-destination "$RUNNER_TEMP/packs" --silent
+          cd independent-verifier
+          npm ci
+          npm run build
+          npm pack --pack-destination "$RUNNER_TEMP/packs" --silent
+      - name: Corpus on the packed bytes, gating both
+        run: |
+          set -euo pipefail
+          server="$(ls "$RUNNER_TEMP"/packs/attested-intelligence-aga-mcp-server-*.tgz)"
+          verifier="$(ls "$RUNNER_TEMP"/packs/attested-intelligence-aga-verify-*.tgz)"
+          node scripts/run-published-corpus.mjs --candidate "$server" "$verifier" --results "$RUNNER_TEMP/published-corpus"
+      - name: Job summary
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP"/published-corpus/SUMMARY.md "$RUNNER_TEMP"/published-corpus/*/RESULTS.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: published-corpus-candidate-${{ github.run_id }}
+          path: ${{ runner.temp }}/published-corpus
+          retention-days: 30

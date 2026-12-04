@@ -3,7 +3,7 @@
 Standalone, producer-independent verification of canonical **AGA SEP Evidence Bundles**:
 it runs without contacting the producer. The verifier is company-authored, so audit it
 yourself: one source file, **zero AGA imports and zero third-party dependencies**, only
-Node's built-in `crypto` (Ed25519 + SHA-256). The trust chain ends at the Node runtime,
+Node's built-in `crypto` (Ed25519 + SHA-256, and ML-DSA-65 from the first release after 2.2.3). The trust chain ends at the Node runtime,
 this package's one auditable source file, and the gateway public key you pin.
 
 ## Why this exists
@@ -31,10 +31,23 @@ npx @attested-intelligence/aga-verify@2.2.3 --sample \
   --pubkey ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c
 ```
 
-Exit codes: `0` on `VERIFIED`; `1` on `FAILED` (including an unreadable file, and
-v2/post-quantum bundles, which this CLI does not implement and reports as FAILED);
+Exit codes in 2.2.3: `0` on `VERIFIED`; `1` on `FAILED` (including an unreadable file, and
+v2/post-quantum bundles, which 2.2.3 does not implement and reports as FAILED);
 `2` on usage error, including a missing, malformed or repeated `--pubkey`, unknown flags or ambiguous input. `--version` prints the CLI version; `--help` prints the checks
 and exit codes. Usable directly in CI.
+
+From the first release after 2.2.3 (not yet published), the CLI applies
+[`VERIFICATION_RULE.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/VERIFICATION_RULE.md)
+and takes `--allow` (`legacy-ok`, the default, accepts both suites; `post-quantum` accepts only
+ML-DSA-65+Ed25519-SHA256-JCS; or comma-separated suite identifiers). Exit codes: `0` VERIFIED;
+`1` FAILED, including an unreadable file, a file that is not strict UTF-8 JSON or repeats a member
+name in any object, and a supplied `--pubkey` that is not a well-formed key of the bundle's suite;
+`2` usage error: no bundle, a second bundle or `--sample` with a file, an unknown option, an option
+given without its value or given twice, or a malformed `--allow`; `3` UNSUPPORTED_PROFILE, a
+well-formed suite or format version it does not implement, including ML-DSA-65+Ed25519-SHA256-JCS
+on a Node.js below 24.6.0, which lacks ML-DSA in `node:crypto`; `4` FAILED because the suite is
+outside `--allow`. On Node.js 24.6.0 or later it verifies ML-DSA-65+Ed25519-SHA256-JCS, both
+components; the post-quantum key to pin is the suite's full 3984-character composite key.
 
 ## What it verifies
 
@@ -49,6 +62,13 @@ Implements the canonical construction in
 6. **Envelope consistency**: the envelope's `gateway_id`, `generated_at` and `merkle_root`, and each receipt's `public_key` and `gateway_id`, match the signed content. `bundle_id`, `schema_version`, the envelope copy of `policy_reference` and `offline_capable` are unsigned and unchecked; read the signed per-receipt `policy_reference` instead.
 7. **Provenance (only with `--pubkey`)**: the bundle key equals the key you pinned.
 
+From the first release after 2.2.3, the checks above run under the rule: step 1 accepts either
+suite with a key well-formed for it, signatures in the composite suite verify both components, and
+every receipt and the checkpoint must name the envelope's suite and every Merkle proof carry exactly
+its five members. Before them the verifier refuses a malformed suite identifier or
+`schema_version` (FAILED), a suite or format version it does not implement (UNSUPPORTED_PROFILE)
+and a suite outside `--allow` (FAILED for policy).
+
 Verification runs offline. Downloading or installing the package with npm requires a network connection.
 
 ## What a PASS proves, and what it does not
@@ -57,10 +77,10 @@ A passing result validates signatures on the **present** receipts under the reco
 checks their chain and Merkle inclusion, and verifies the signed checkpoint. With a valid
 `--pubkey`, it also checks that the recorded key matches your expected issuer key. That
 key identifies a gateway only to the extent that you established the key association
-independently. The result detects changes to the checkpoint-bound receipt set. A field name repeated anywhere in the file (in a
+independently. The result detects changes to the checkpoint-bound receipt set. In 2.2.3 a field name repeated anywhere in the file (in a
 receipt, the checkpoint or the envelope) still verifies: the verifier reads the last copy, so read
 values from its parsed output, not from the raw file (known issue 5 in the repository README and on
-<https://attestedintelligence.com/security>). An earlier genuine export presented as the current one
+<https://attestedintelligence.com/security>). From the first release after 2.2.3 such a file is FAILED. An earlier genuine export presented as the current one
 also verifies: the verifier has no freshness input.
 
 A PASS does **not** prove **non-omission**: it cannot establish that the signer recorded

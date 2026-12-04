@@ -33,6 +33,8 @@ The key words MUST, MUST NOT and MAY are to be read as described in RFC 2119 and
 
 *Frozen* means that S2's signature construction and identifier never change and are never extended. A different construction gets a different identifier.
 
+**Ed25519.** In either suite an Ed25519 signature `R || S` is valid only if `S` is less than the group order and the encoding of `[S]B - [k]A` equals the 32 bytes `R`, where `k` is SHA-512 of `R`, the public key and the message, reduced modulo the group order. This is the check of RFC 8032 section 5.1.7 without the multiplication by 8. The multiplied (cofactored) check also accepts a signature whose `R` has a component of small order, so a verifier that used it would pass a signature that the others fail.
+
 **Well-formed identifiers.** A suite identifier is well-formed when it is a JSON string of 1 to 128 characters, each an ASCII letter, digit, `+`, `-`, `.` or `_`, the first being a letter or digit. Any other value is malformed: another JSON type, an empty or longer string, or any other character.
 
 ## 3. Format versions
@@ -48,6 +50,14 @@ A format version is well-formed when it is a JSON string of at most 16 character
 
 ## 4. The rule
 
+**Reading the text.** Before step 1 a verifier reads the bundle text, and the bundle is FAILED unless that text is JSON (RFC 8259) encoded in UTF-8 in which:
+
+- no object has two members with the same name, names being compared after their escapes are decoded, whichever value a parser would keep;
+- no string or member name holds an unpaired surrogate, that is a `\uD800` to `\uDFFF` escape that is not one half of a high-low pair;
+- nothing is nested deeper than 1024 levels, the top-level value being at level 0.
+
+A text that fails one of these has no single reading, or none at all, from which steps 1 to 3 could take a suite, so it is FAILED whatever suite, format version or allow-list it names.
+
 A verifier applies these steps in this order and stops at the first one that decides. Steps 1 to 3 read only the envelope's suite identifier, never one inside a receipt or the checkpoint.
 
 1. **FAILED** if the envelope's suite identifier is malformed; if `schema_version` is absent or malformed; or if a pin is given that is not a well-formed public key of the envelope's suite (section 5), when the verifier implements that suite.
@@ -55,18 +65,19 @@ A verifier applies these steps in this order and stops at the first one that dec
 3. **FAILED, reason `policy`**, if the verifier implements the suite and the suite is not in the allow-list.
 4. Otherwise, the checks of `CANONICAL_CONSTRUCTION_v2.md` section 6 under the suite's signature construction, and also:
    - **One suite.** Every `algorithm` member in the input (each receipt's and the checkpoint's) equals the envelope's; otherwise FAILED.
-   - **Repeated member names.** Bundle text in which any object has two members with the same name is FAILED, whichever value a parser would keep.
    - **Proof shapes.** Each element of `merkle_proofs` is an object with exactly the members `leaf_hash`, `leaf_index`, `siblings`, `directions` and `merkle_root`. `siblings` and `directions` are arrays of equal length, each sibling 64 lowercase hexadecimal characters and each direction the string `left` or `right`. In a one-receipt bundle both arrays are present and empty. Anything else is FAILED.
    - **No change of suite.** A bundle names one suite. Until this rule defines a key transition statement, any sequence of checkpoints that changes suite is FAILED.
 
-**Allow-list.** The allow-list is an explicit list of suite identifiers. Two shorthands are defined: `legacy-ok` (S1 and S2) and `post-quantum` (S2). A product's verifier defaults to `legacy-ok` until the release that changes that product's emission default, and to `post-quantum` from that release.
+**Allow-list.** The allow-list is an explicit list of suite identifiers. Two shorthands are defined: `legacy-ok` (S1 and S2) and `post-quantum` (S2). On a command line it is the one value of `--allow`: a shorthand, or one or more suite identifiers joined by commas with nothing else between them, so an empty value, an empty element or a space is a usage error (section 6). A product's verifier defaults to `legacy-ok` until the release that changes that product's emission default, and to `post-quantum` from that release.
 
 ## 5. Keys and pins
 
 A well-formed public key is the suite's full public key in lowercase hexadecimal:
 
-- **S1:** 64 characters encoding a point with canonical y (less than 2^255 - 19), which is not of small order.
+- **S1:** 64 characters whose y (the low 255 bits, little-endian) is less than 2^255 - 19, and which are not an encoding of a point of small order.
 - **S2:** 3984 characters, the composite key of section 2, whose Ed25519 component meets the S1 condition.
+
+Whether the 64 characters decode to a point on the curve is not part of this check. No signature verifies under a key that is not a point, so a bundle checked against such a pin is never VERIFIED: it is FAILED at step 4 if it gets there (vectors `pin-not-on-curve` and `pin-not-on-curve-schema-unknown`).
 
 A pin is a well-formed public key of the envelope's suite. In this version a pin is the full key; it is never a short identifier. A well-formed pin that differs from the bundle's key is FAILED.
 
@@ -89,7 +100,9 @@ Besides the verdict, a verifier reports each of these separately:
 
 ## 7. Test corpus
 
-[`fixtures/negative/`](fixtures/negative/) holds a vector for each case above, with the verdict and exit code the rule expects from each verifier. The predictions of what each verifier would return were filed before the corpus was first run, and the results of that first run are filed with it, before any verifier was changed.
+[`fixtures/negative/`](fixtures/negative/) holds vectors for the cases above, each with the options its runner passes and the verdict and exit code the rule expects from each verifier. They cover each condition of reading the text, including 1024 and 1025 levels; steps 1 to 4, and pairs of conditions that show their order (a malformed pin with an unregistered format version, an unregistered suite with a repeated member name, a malformed pin, an unregistered suite and a repeated member name each under an allow-list that excludes S1); each allow-list form; each usage error that can follow a bundle on the command line; the Ed25519 check above; and a wrong component in either half of an S2 signature, in a receipt and in the checkpoint. Two usage errors have no vector because the runner always passes exactly one bundle: no bundle, and more than one. Continuity has none until a format version links checkpoints.
+
+The predictions of what each verifier would return were filed before the corpus was first run, and the results of that first run are filed with it, before any verifier was changed. Vectors added after that run, marked `added` in `corpus.json`, carry no prediction.
 
 ## 8. What this rule does not cover
 

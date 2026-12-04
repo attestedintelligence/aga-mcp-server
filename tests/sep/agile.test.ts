@@ -5,7 +5,8 @@
  *  - v1 and v2 both round-trip to VERIFIED (+ provenance when the key is pinned);
  *  - a v2 bundle handed to a v1-only verifier returns UNSUPPORTED_PROFILE (exit 3), NOT FAILED;
  *  - a v1 bundle still VERIFIES on a v1-only verifier (backward compat);
- *  - an unknown/unregistered algorithm is FAILED (not UNSUPPORTED_PROFILE);
+ *  - an unregistered but well-formed suite is UNSUPPORTED_PROFILE, a malformed one FAILED
+ *    (VERIFICATION_RULE.md section 4, steps 1 and 2; before the rule, both were FAILED);
  *  - tampering with a v2 signature is FAILED (composite AND-verify).
  */
 import { describe, it, expect } from 'vitest';
@@ -60,10 +61,22 @@ describe('agile verifier — v1/v2 dispatch + trichotomy', () => {
     expect(verifySepBundle(b, undefined, { supportedProfiles: [ALG_ED25519] }).verdict).toBe('VERIFIED');
   });
 
-  it('unknown/unregistered algorithm -> FAILED (not UNSUPPORTED_PROFILE)', () => {
+  it('unregistered, well-formed suite -> UNSUPPORTED_PROFILE (rule step 2), never VERIFIED', () => {
     const b = buildBundle(signerFromSeed(seedV1)) as any;
     b.algorithm = 'Bogus-Algo-1';
-    expect(verifySepBundle(b).verdict).toBe('FAILED');
+    const r = verifySepBundle(b);
+    expect(r.verdict).toBe('UNSUPPORTED_PROFILE');
+    expect(r.issuerVerified).toBe(false);
+  });
+
+  it('malformed suite identifier -> FAILED (rule step 1)', () => {
+    for (const bad of ['Bogus Algo', '', '-leading-dash', 7, null, 'x'.repeat(129)]) {
+      const b = buildBundle(signerFromSeed(seedV1)) as any;
+      b.algorithm = bad;
+      const r = verifySepBundle(b);
+      expect(r.verdict).toBe('FAILED');
+      expect(r.reason).toBe('malformed');
+    }
   });
 
   it('tamper: flipping a v2 receipt signature -> FAILED (composite AND-verify)', () => {

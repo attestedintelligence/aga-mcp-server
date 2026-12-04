@@ -39,7 +39,7 @@ This policy covers:
 
 ### Cryptographic Considerations
 
-AGA relies on Ed25519 signatures, SHA-256 hashing, BLAKE2b-256 fingerprinting, and Merkle tree commitments. If you identify a weakness in how these primitives are applied (not the primitives themselves), that is a valid report.
+AGA relies on Ed25519 signatures, ML-DSA-65 (FIPS 204) signatures in the composite suite ML-DSA-65+Ed25519-SHA256-JCS, SHA-256 hashing, BLAKE2b-256 fingerprinting, and Merkle tree commitments. If you identify a weakness in how these primitives are applied (not the primitives themselves), that is a valid report.
 
 Key areas of concern:
 
@@ -48,6 +48,17 @@ Key areas of concern:
 - Merkle checkpoint verification
 - Signing-key handling and separation between the gateway, agent and upstream
 - Evidence Bundle tamper detection (a bundle does not prove non-omission; see `KNOWN_LIMITATIONS.md`)
+- A verifier that departs from `VERIFICATION_RULE.md`, or two verifiers in this repository that reach different verdicts on the same bundle and pin
+
+### Verifier versions and the verification rule
+
+[`VERIFICATION_RULE.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/VERIFICATION_RULE.md) defines how a verifier decides: the order of its checks, the two suites (Ed25519-SHA256-JCS and ML-DSA-65+Ed25519-SHA256-JCS), what a pin is, and the exit codes. The first versions that apply it are not published yet (checked 2026-12-04):
+
+- `@attested-intelligence/aga-mcp-server`: the first release after 3.6.7. The latest published version is 3.6.6; 3.6.7 is prepared and does not apply the rule.
+- `@attested-intelligence/aga-verify`: the first release after 2.2.3, the latest published version.
+- The reference verifiers in `aga-receipt-spec/verify/`, from the commit on this repository's main branch that brings the rule's implementation: `verify-sep.mjs`, `verify.go` (which needs Go 1.27 or later to build) and `v2/verify-v2.go`.
+
+aga-verify and `verify-sep.mjs` verify ML-DSA-65 through `node:crypto`, which has it from Node.js 24.6.0. On an older Node.js they return UNSUPPORTED_PROFILE (exit 3) for an otherwise well-formed bundle in the post-quantum suite, and never VERIFIED for any such bundle. Earlier versions do not apply the rule; [`fixtures/negative/FIRST-RUN.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/fixtures/negative/FIRST-RUN.md) records how each verifier in this repository differed from it before the change.
 
 ### Disclosure
 

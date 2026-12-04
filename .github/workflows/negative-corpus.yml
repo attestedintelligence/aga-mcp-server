@@ -1,14 +1,20 @@
 name: negative-corpus
-# Builds the negative corpus of VERIFICATION_RULE.md and runs every verifier on it.
-# The run observes and files its results; it fails only when the harness cannot be trusted
-# (a verifier errors, or the controls do not hold). See fixtures/negative/README.md.
+# Builds the negative corpus of VERIFICATION_RULE.md, runs every verifier on it and files the
+# results. It gates: it fails when a cell held to the rule differs from what the rule expects, and
+# when the harness cannot be trusted (a verifier errors, the controls do not hold, or the ML-DSA
+# probe finds nothing on a Node.js that has ML-DSA). See fixtures/negative/README.md.
+# The cross-stack job runs the two conformance harnesses that the publishing workflow also
+# runs as gates, so a disagreement between verifiers shows on the pull request, not first at
+# publication.
 on:
   pull_request:
     paths:
       - 'VERIFICATION_RULE.md'
       - 'fixtures/negative/**'
+      - 'fixtures/cross-stack/**'
       - 'src/sep/**'
       - 'src/proxy/index.ts'
+      - 'src/server.ts'
       - 'independent-verifier/**'
       - 'aga-receipt-spec/verify/**'
       - 'package-lock.json'
@@ -18,8 +24,10 @@ on:
     paths:
       - 'VERIFICATION_RULE.md'
       - 'fixtures/negative/**'
+      - 'fixtures/cross-stack/**'
       - 'src/sep/**'
       - 'src/proxy/index.ts'
+      - 'src/server.ts'
       - 'independent-verifier/**'
       - 'aga-receipt-spec/verify/**'
       - 'package-lock.json'
@@ -34,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [22, 24, 26]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -44,7 +52,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - uses: actions/setup-go@3041bf56c941b39c61721a86cd11f3bb1338122a
         with:
-          go-version: '1.26'
+          go-version: '1.27'
           cache: false
       - name: Build the runtime and aga-verify
         run: |
@@ -57,11 +65,27 @@ jobs:
       - name: The committed vectors equal a fresh generation
         run: |
           set -euo pipefail
+          npx tsx fixtures/negative/generate.mjs --out "$RUNNER_TEMP/fresh-vectors"
           npx tsx fixtures/negative/generate.mjs --check
-      - name: Run every verifier on every committed vector
+      - name: Keep the fresh generation
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: negative-vectors-fresh-node${{ matrix.node }}
+          path: ${{ runner.temp }}/fresh-vectors
+          if-no-files-found: warn
+      - name: Run every verifier on every committed vector, gating on the rule
         run: |
           set -euo pipefail
-          node fixtures/negative/run.mjs --vectors fixtures/negative/vectors --results "$RUNNER_TEMP/results"
+          node fixtures/negative/run.mjs --vectors fixtures/negative/vectors --results "$RUNNER_TEMP/results" --gate
+      - name: Control, each S2 component vector fails a verifier that skips that component
+        run: |
+          set -euo pipefail
+          node fixtures/negative/component-control.mjs --vectors fixtures/negative/vectors
+      - name: Control, the gate fails on a changed or a deleted expected cell
+        run: |
+          set -euo pipefail
+          node fixtures/negative/gate-control.mjs --vectors fixtures/negative/vectors
       - name: Control, the check fails on a changed vector
         run: |
           set -uo pipefail
@@ -81,3 +105,41 @@ jobs:
           name: negative-corpus-node${{ matrix.node }}
           path: ${{ runner.temp }}/results
           if-no-files-found: error
+  cross-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24, 26]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/setup-go@3041bf56c941b39c61721a86cd11f3bb1338122a
+        with:
+          go-version: '1.27'
+          cache: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Build the runtime and aga-verify
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          python -m pip install --upgrade cryptography
+          cd independent-verifier
+          npm ci
+          npm run build
+      - name: Cross-stack conformance, v1 corpus
+        run: |
+          set -euo pipefail
+          npm run conformance:cross-stack
+      - name: Cross-stack conformance, v2 corpus
+        run: |
+          set -euo pipefail
+          npm run conformance:cross-stack-v2
