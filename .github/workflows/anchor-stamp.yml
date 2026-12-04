@@ -31,7 +31,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install the OpenTimestamps reference client (pinned by version and hash)
-        run: python -m pip install --no-deps --only-binary :all: --require-hashes -r anchors/ots-requirements.txt
+        run: |
+          python -m pip install --no-deps --only-binary :all: --require-hashes -r anchors/ots-requirements.txt
       - name: Stamp files that have no proof yet
         if: inputs.mode == 'stamp'
         run: |
