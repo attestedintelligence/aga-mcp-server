@@ -1,0 +1,76 @@
+name: negative-corpus
+# Builds the negative corpus of VERIFICATION_RULE.md and runs every verifier on it.
+# The run observes and files its results; it fails only when the harness cannot be trusted
+# (a verifier errors, or the controls do not hold). See fixtures/negative/README.md.
+on:
+  pull_request:
+    paths:
+      - 'VERIFICATION_RULE.md'
+      - 'fixtures/negative/**'
+      - 'src/sep/**'
+      - 'src/proxy/index.ts'
+      - 'independent-verifier/**'
+      - 'aga-receipt-spec/verify/**'
+      - 'package-lock.json'
+      - '.github/workflows/negative-corpus.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'VERIFICATION_RULE.md'
+      - 'fixtures/negative/**'
+      - 'src/sep/**'
+      - 'src/proxy/index.ts'
+      - 'independent-verifier/**'
+      - 'aga-receipt-spec/verify/**'
+      - 'package-lock.json'
+      - '.github/workflows/negative-corpus.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  corpus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/setup-go@3041bf56c941b39c61721a86cd11f3bb1338122a
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Build the runtime and aga-verify
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          cd independent-verifier
+          npm ci
+          npm run build
+      - name: Generate the corpus
+        run: |
+          set -euo pipefail
+          npx tsx fixtures/negative/generate.mjs --out "$RUNNER_TEMP/vectors"
+      - name: Run every verifier on every vector
+        run: |
+          set -euo pipefail
+          node fixtures/negative/run.mjs --vectors "$RUNNER_TEMP/vectors" --results "$RUNNER_TEMP/results"
+      - name: Job summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/results/RESULTS.md" ]; then cat "$RUNNER_TEMP/results/RESULTS.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: negative-corpus-node${{ matrix.node }}
+          path: |
+            ${{ runner.temp }}/vectors
+            ${{ runner.temp }}/results
+          if-no-files-found: error
