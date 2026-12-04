@@ -54,14 +54,23 @@ jobs:
           cd independent-verifier
           npm ci
           npm run build
-      - name: Generate the corpus
+      - name: The committed vectors equal a fresh generation
         run: |
           set -euo pipefail
-          npx tsx fixtures/negative/generate.mjs --out "$RUNNER_TEMP/vectors"
-      - name: Run every verifier on every vector
+          npx tsx fixtures/negative/generate.mjs --check
+      - name: Run every verifier on every committed vector
         run: |
           set -euo pipefail
-          node fixtures/negative/run.mjs --vectors "$RUNNER_TEMP/vectors" --results "$RUNNER_TEMP/results"
+          node fixtures/negative/run.mjs --vectors fixtures/negative/vectors --results "$RUNNER_TEMP/results"
+      - name: Control, the check fails on a changed vector
+        run: |
+          set -uo pipefail
+          printf ' ' >> fixtures/negative/vectors/s1-valid-pinned.json
+          if npx tsx fixtures/negative/generate.mjs --check; then
+            echo "the check passed on a changed vector"
+            exit 1
+          fi
+          git checkout -- fixtures/negative/vectors/s1-valid-pinned.json
       - name: Job summary
         if: always()
         run: |
@@ -70,7 +79,5 @@ jobs:
         if: always()
         with:
           name: negative-corpus-node${{ matrix.node }}
-          path: |
-            ${{ runner.temp }}/vectors
-            ${{ runner.temp }}/results
+          path: ${{ runner.temp }}/results
           if-no-files-found: error
