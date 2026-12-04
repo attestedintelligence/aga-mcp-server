@@ -4,9 +4,13 @@
  * in corpus.json.
  *
  *   node fixtures/negative/run.mjs --vectors <dir> --results <dir> [--gate]
+ *        [--only <id>[,<id>...]] [--runtime-cli <file>] [--aga-verify-cli <file>] [--source <text>]
  *
  * Needs `npm run build` at the root and in independent-verifier/, go 1.27 or later and python3 on
- * PATH. A verifier's result is its exit code, read as the rule's codes: 0 VERIFIED, 1 FAILED,
+ * PATH. --only runs the named verifiers and marks the others not run; Go is needed only when a Go
+ * verifier runs. --runtime-cli and --aga-verify-cli run another copy of those two command lines (the
+ * runtime's dist/proxy/index.js, aga-verify's dist/aga-verify.mjs), such as the published bytes, and
+ * --source names that copy in the results. A verifier's result is its exit code, read as the rule's codes: 0 VERIFIED, 1 FAILED,
  * 2 USAGE, 3 UNSUPPORTED_PROFILE, 4 FAILED for policy. Any other exit, a signal or a timeout is ERROR.
  *
  * A verifier marked "needs": "node-mldsa" in corpus.json verifies S2 through node:crypto. Where the
@@ -16,9 +20,10 @@
  * Without --gate the run observes: a difference from the rule is reported, not failed (the mode the
  * first run used). With --gate it also exits 1 when any cell held to the rule differs from what the
  * rule expects. Either way it exits 1 when the harness itself cannot be trusted: a verifier errors;
- * the two controls do not come out as they must in the JS reference (s1-valid-pinned VERIFIED,
- * pin-wrong-key FAILED), which shows the harness can see both outcomes; or the ML-DSA probe finds
- * nothing on a Node.js of 24.6.0 or later, where a broken probe would excuse S2 cells as unsupported.
+ * the two controls do not come out as they must (s1-valid-pinned VERIFIED, pin-wrong-key FAILED) in
+ * the JS reference, or with --only in each verifier run, which shows the harness can see both
+ * outcomes; or the ML-DSA probe finds nothing on a Node.js of 24.6.0 or later, where a broken probe
+ * would excuse S2 cells as unsupported.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createPublicKey } from 'node:crypto';
@@ -33,7 +38,18 @@ const option = (name) => { const i = process.argv.indexOf(name); return i === -1
 const VECTORS = option('--vectors');
 const RESULTS = option('--results');
 const GATE = process.argv.includes('--gate');
-if (!VECTORS || !RESULTS) { console.error('usage: run.mjs --vectors <dir> --results <dir> [--gate]'); process.exit(2); }
+const ONLY = option('--only')?.split(',');
+const RUNTIME_CLI = option('--runtime-cli') ?? resolve(ROOT, 'dist/proxy/index.js');
+const AGA_VERIFY_CLI = option('--aga-verify-cli') ?? resolve(ROOT, 'independent-verifier/dist/aga-verify.mjs');
+const SOURCE = option('--source');
+const USAGE = 'usage: run.mjs --vectors <dir> --results <dir> [--gate] [--only <id>[,<id>...]] [--runtime-cli <file>] [--aga-verify-cli <file>] [--source <text>]';
+if (!VECTORS || !RESULTS) { console.error(USAGE); process.exit(2); }
+for (const name of ['--vectors', '--results', '--only', '--runtime-cli', '--aga-verify-cli', '--source']) {
+  const i = process.argv.indexOf(name);
+  if (i !== -1 && (process.argv.indexOf(name, i + 1) !== -1 || !process.argv[i + 1] || process.argv[i + 1].startsWith('--'))) {
+    console.error(`${name} needs one value, given once`); console.error(USAGE); process.exit(2);
+  }
+}
 
 // ML-DSA-65 in node:crypto: import 1952 zero bytes (a valid ML-DSA-65 public key encoding) as SPKI
 // DER under OID 2.16.840.1.101.3.4.3.18, as aga-verify and the JS reference do.
@@ -61,11 +77,16 @@ const expectedFor = (v, id) => {
 const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8'));
 const work = mkdtempSync(join(tmpdir(), 'aga-negative-run-'));
 
+const selected = (id) => !ONLY || ONLY.includes(id);
 const goReference = join(work, 'verify-go');
 const goV2 = join(work, 'verify-v2');
-execFileSync('go', ['build', '-o', goReference, resolve(ROOT, 'aga-receipt-spec/verify/verify.go')], { stdio: 'inherit' });
-execFileSync('go', ['-C', resolve(ROOT, 'aga-receipt-spec/verify/v2'), 'build', '-o', goV2, '.'],
-  { stdio: 'inherit', env: { ...process.env, GOFLAGS: '-mod=mod' } });
+if (selected('go-reference')) {
+  execFileSync('go', ['build', '-o', goReference, resolve(ROOT, 'aga-receipt-spec/verify/verify.go')], { stdio: 'inherit' });
+}
+if (selected('go-v2')) {
+  execFileSync('go', ['-C', resolve(ROOT, 'aga-receipt-spec/verify/v2'), 'build', '-o', goV2, '.'],
+    { stdio: 'inherit', env: { ...process.env, GOFLAGS: '-mod=mod' } });
+}
 const python = resolve(ROOT, 'aga-receipt-spec/verify/verify.py');
 const pythonLibrary = spawnSync('python3', ['-c',
   'import importlib.util, sys; sys.exit(0 if importlib.util.find_spec("cryptography") or importlib.util.find_spec("nacl") else 1)'],
@@ -73,8 +94,8 @@ const pythonLibrary = spawnSync('python3', ['-c',
 
 const withPin = (flag) => (pin) => (pin === null ? [] : [flag, pin]);
 const VERIFIERS = {
-  'runtime': { cmd: process.execPath, args: (f, p) => [resolve(ROOT, 'dist/proxy/index.js'), 'verify', f, ...withPin('--pin')(p)] },
-  'aga-verify': { cmd: process.execPath, args: (f, p) => [resolve(ROOT, 'independent-verifier/dist/aga-verify.mjs'), f, ...withPin('--pubkey')(p)] },
+  'runtime': { cmd: process.execPath, args: (f, p) => [RUNTIME_CLI, 'verify', f, ...withPin('--pin')(p)] },
+  'aga-verify': { cmd: process.execPath, args: (f, p) => [AGA_VERIFY_CLI, f, ...withPin('--pubkey')(p)] },
   'js-reference': { cmd: process.execPath, args: (f, p) => [resolve(ROOT, 'aga-receipt-spec/verify/verify-sep.mjs'), f, ...withPin('--pubkey')(p)] },
   'go-reference': { cmd: goReference, args: (f, p) => [f, ...withPin('--pubkey')(p)] },
   'go-v2': { cmd: goV2, args: (f, p) => [f, ...withPin('--pubkey')(p)] },
@@ -85,6 +106,10 @@ const order = corpus.verifiers.map((v) => v.id);
 if (order.length !== Object.keys(VERIFIERS).length || !order.every((id) => VERIFIERS[id])) {
   console.error('corpus.json lists verifiers this runner does not know'); process.exit(1);
 }
+if (ONLY && (ONLY.length === 0 || !ONLY.every((id) => order.includes(id)))) {
+  console.error(`--only names a verifier the corpus does not list (it lists ${order.join(', ')})`); process.exit(2);
+}
+for (const id of order) if (!selected(id) && !VERIFIERS[id].skip) VERIFIERS[id].skip = 'not selected (--only)';
 
 const NAMES = { 0: 'VERIFIED', 1: 'FAILED', 2: 'USAGE', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
 const rows = [];
@@ -111,8 +136,11 @@ for (const v of corpus.vectors) {
   rows.push({ id: v.id, cells });
 }
 
-const reference = (id) => rows.find((r) => r.id === id).cells['js-reference'].observed;
-const controlsHold = reference('s1-valid-pinned') === 'VERIFIED/0' && reference('pin-wrong-key') === 'FAILED/1';
+// The controls run in the JS reference, or with --only in every verifier selected.
+const controlIds = ONLY ?? ['js-reference'];
+const observedIn = (vector, id) => rows.find((r) => r.id === vector).cells[id].observed;
+const controlsHold = controlIds.every((id) => observedIn('s1-valid-pinned', id) === 'VERIFIED/0'
+  && observedIn('pin-wrong-key', id) === 'FAILED/1');
 
 let predictedCells = 0, predictedMatch = 0, heldCells = 0, heldMatch = 0;
 const short = { 'VERIFIED/0': 'V 0', 'FAILED/1': 'F 1', 'USAGE/2': 'U 2', 'UNSUPPORTED_PROFILE/3': 'S 3', 'FAILED/4': 'F 4', NOT_RUN: 'not run' };
@@ -142,6 +170,7 @@ const md = [
   '# Negative corpus: results',
   '',
   `Commit \`${commit}\`; Node ${process.version} (ML-DSA in node:crypto: ${NODE_HAS_MLDSA ? 'yes' : 'no'}); ${sh('go', ['version'])}; ${sh('python3', ['--version'])}; run ${new Date().toISOString()}; ${GATE ? 'gating on the rule' : 'observing'}.`,
+  ...(ONLY ? ['', `Verifiers run: ${ONLY.join(', ')}.${SOURCE ? ` Source: ${SOURCE}.` : ''}`] : (SOURCE ? ['', `Source: ${SOURCE}.`] : [])),
   '',
   `Each cell is the verdict and exit code the verifier returned (V verified, F failed, U usage error, S unsupported profile). Bold: differs from what VERIFICATION_RULE.md expects (Python columns are not held to the rule).${NODE_HAS_MLDSA ? '' : ' This Node.js has no ML-DSA, so aga-verify and the JS reference are expected to return S 3 on the S2 vectors that give "without_node_mldsa".'} "(predicted ...)": differs from the prediction filed before the first run.`,
   '',
@@ -149,12 +178,12 @@ const md = [
   `|---|${order.map(() => '---').join('|')}|`,
   ...table,
   '',
-  `Observed equals predicted in ${predictedMatch} of ${predictedCells} cells run. Observed meets the rule in ${heldMatch} of ${heldCells} cells held to it. Verifier errors: ${errors}. Controls in the JS reference: ${controlsHold ? 'hold' : 'DO NOT HOLD'}. ML-DSA probe: ${probeHolds ? 'holds' : 'FOUND NOTHING on a Node.js that has ML-DSA'}.`,
+  `Observed equals predicted in ${predictedMatch} of ${predictedCells} cells run. Observed meets the rule in ${heldMatch} of ${heldCells} cells held to it. Verifier errors: ${errors}. Controls in ${ONLY ? controlIds.join(', ') : 'the JS reference'}: ${controlsHold ? 'hold' : 'DO NOT HOLD'}. ML-DSA probe: ${probeHolds ? 'holds' : 'FOUND NOTHING on a Node.js that has ML-DSA'}.`,
   '',
 ].join('\n');
 
 mkdirSync(RESULTS, { recursive: true });
-writeFileSync(join(RESULTS, 'results.json'), JSON.stringify({ commit, node: process.version, nodeHasMlDsa: NODE_HAS_MLDSA, gate: GATE, rows }, null, 2) + '\n', 'utf8');
+writeFileSync(join(RESULTS, 'results.json'), JSON.stringify({ commit, node: process.version, nodeHasMlDsa: NODE_HAS_MLDSA, gate: GATE, only: ONLY ?? null, source: SOURCE ?? null, runtimeCli: RUNTIME_CLI, agaVerifyCli: AGA_VERIFY_CLI, rows }, null, 2) + '\n', 'utf8');
 writeFileSync(join(RESULTS, 'RESULTS.md'), md, 'utf8');
 console.log(md);
 if (errors > 0 || !controlsHold || !probeHolds) process.exit(1);
