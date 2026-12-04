@@ -8,8 +8,8 @@ The evidence needs no Attested Intelligence key.
 
 ```
 cd anchors/0001
-openssl ts -verify -data statement.txt -in freetsa.tsr -CAfile freetsa/root-ca.pem -untrusted freetsa/tsa.pem
-openssl ts -verify -data statement.txt -in digicert.tsr -CAfile digicert/trusted-root-g4.pem -untrusted digicert/chain.pem
+openssl ts -verify -data statement.txt -in freetsa.tsr -CAfile freetsa/root-ca.crt -untrusted freetsa/tsa.crt
+openssl ts -verify -data statement.txt -in digicert.tsr -CAfile digicert/trusted-root-g4.crt -untrusted digicert/chain.crt
 ```
 
 Each prints `Verification: OK`. The root certificates in this folder are copies for convenience: a check is only as strong as the root it trusts, so obtain each root yourself (FreeTSA publishes its root at `https://freetsa.org/files/cacert.pem`; DigiCert Trusted Root G4 ships in common operating system trust stores) and compare fingerprints with `AUTHORITIES.md`. `openssl ts -reply -in freetsa.tsr -text` prints the time, serial, policy and imprint.
