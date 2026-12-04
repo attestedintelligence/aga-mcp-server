@@ -1,37 +1,83 @@
 /**
- * SEP §6 verifier — the ONE agile + hardened verifier (ALGORITHM_AGILITY_SPEC.md).
+ * SEP §6 verifier: the ONE agile and hardened verifier, applying VERIFICATION_RULE.md.
  *
- * The six-step construction and the H1–H11 hardening below are a faithful port of the normative
- * reference aga-receipt-spec/verify/verify-sep.mjs and are PROFILE-INVARIANT. Only the signature
- * primitive and the key well-formedness are dispatched per profile (./profiles): v1 Ed25519
- * (node:crypto) and v2 ML-DSA-65+Ed25519 composite (AND-verify). The verdict is a trichotomy:
- *   VERIFIED (exit 0) | FAILED (exit 1) | UNSUPPORTED_PROFILE (exit 3).
- * UNSUPPORTED_PROFILE is returned — with NO soundness claim — when the bundle declares a registered
- * profile this verifier does not implement (e.g. a v1-only build handed a v2 bundle). An UNKNOWN /
- * unregistered algorithm is FAILED, never a false VERIFIED, never a partial verify.
+ * The rule's steps run in order and the first that decides ends verification:
+ *   1. FAILED (reason 'malformed'): the envelope suite identifier or schema_version is absent or
+ *      malformed, or a pin is not a well-formed key of an implemented suite.
+ *   2. UNSUPPORTED_PROFILE: a well-formed suite or format version this verifier does not implement,
+ *      whatever the allow-list says. No soundness claim is made either way.
+ *   3. FAILED (reason 'policy'): an implemented suite outside the allow-list.
+ *   4. The six-step construction and the H1 to H11 hardening below (a faithful port of the normative
+ *      reference aga-receipt-spec/verify/verify-sep.mjs; PROFILE-INVARIANT), plus one suite across the
+ *      envelope, every receipt and the checkpoint, and exact proof shapes (reason 'verification').
+ * Only the signature primitive and the key well-formedness are dispatched per suite (./profiles).
+ * Exit codes for a command line: VERIFIED 0, FAILED 1, UNSUPPORTED_PROFILE 3, FAILED for policy 4.
+ *
+ * Repeated member names are judged on the text: verifySepBundleText parses with the unambiguous
+ * parser first. verifySepBundle receives an already-parsed value and cannot see them.
  */
 import { canonicalize, MAX_CANON_DEPTH } from './canonical.js';
 import { sha256Hex, isHex } from './crypto.js';
 import { nodeHash } from './merkle.js';
 import { SEP_RECEIPT_FIELDS } from './receipt.js';
 import { SEP_CHECKPOINT_FIELDS } from './checkpoint.js';
+import { parseUnambiguousJson } from './strict-json.js';
 import {
-  isRegisteredProfile, validPublicKeyForProfile, verifyForProfile, ALL_PROFILES, REGISTERED_PROFILES,
+  isRegisteredProfile, validPublicKeyForProfile, verifyForProfile, ALL_PROFILES, ALG_ED25519, ALG_HYBRID,
 } from './profiles.js';
 
+export type SuiteClass = 'classical' | 'post-quantum';
 export interface VerifyStep { name: string; ok: boolean; }
 export interface SepVerificationResult {
   verdict: 'VERIFIED' | 'FAILED' | 'UNSUPPORTED_PROFILE';
+  /** Why a FAILED verdict failed: 'malformed' (rule step 1), 'policy' (step 3; its own exit code, 4),
+   *  'verification' (step 4). Absent unless the verdict is FAILED. */
+  reason?: 'malformed' | 'policy' | 'verification';
   /** Human-readable headline — makes integrity-only vs provenance-verified vs unsupported unmistakable. */
   summary: string;
   issuerVerified: boolean;
   pinned: boolean;
+  /** Reported separately from the verdict (rule section 6). */
+  suiteClass: SuiteClass | null;
+  keyTrust: 'pinned' | 'none';
+  timeEvidence: 'signer-clock';
+  continuity: 'not-applicable';
   steps: VerifyStep[];
 }
 export interface VerifyOptions {
-  /** Profiles this verifier claims to implement. Defaults to both (the agile engine). A v1-only
-   *  verifier passes [ALG_ED25519] so a v2 bundle returns UNSUPPORTED_PROFILE rather than FAILED. */
+  /** Suites this verifier implements. Defaults to both (the agile engine). A v1-only verifier passes
+   *  [ALG_ED25519] so an S2 bundle returns UNSUPPORTED_PROFILE rather than FAILED. */
   supportedProfiles?: readonly string[];
+  /** The relying party's allow-list (rule section 4). Defaults to `legacy-ok`, both suites. */
+  allow?: readonly string[];
+}
+
+/** Suite class per registered suite. */
+export const SUITE_CLASS: Readonly<Record<string, SuiteClass>> = { [ALG_ED25519]: 'classical', [ALG_HYBRID]: 'post-quantum' };
+/** The allow-list shorthands of rule section 4. */
+export const ALLOW_LISTS: Readonly<Record<'legacy-ok' | 'post-quantum', readonly string[]>> = {
+  'legacy-ok': [ALG_ED25519, ALG_HYBRID],
+  'post-quantum': [ALG_HYBRID],
+};
+/** Format versions this verifier implements: both values name the present format (rule section 3). */
+export const FORMAT_VERSIONS: readonly string[] = ['1.0', '2.0'];
+/** Exact members of a Merkle proof (rule section 4, step 4). */
+export const SEP_PROOF_FIELDS: readonly string[] = ['leaf_hash', 'leaf_index', 'siblings', 'directions', 'merkle_root'];
+
+const SUITE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9+._-]{0,127}$/;
+const FORMAT_VERSION_RE = /^[0-9]+\.[0-9]+$/;
+/** Rule section 2: a JSON string of 1 to 128 characters from [A-Za-z0-9+._-], the first a letter or digit. */
+export const isWellFormedSuiteId = (v: unknown): v is string => typeof v === 'string' && SUITE_ID_RE.test(v);
+/** Rule section 3: a JSON string of at most 16 characters, digits, a full stop, digits. */
+export const isWellFormedFormatVersion = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= 16 && FORMAT_VERSION_RE.test(v);
+
+/** Parse an allow-list argument: `legacy-ok`, `post-quantum`, or comma-separated well-formed suite
+ *  identifiers. Returns null when the argument is malformed. */
+export function parseAllowList(spec: string): string[] | null {
+  if (spec === 'legacy-ok' || spec === 'post-quantum') return [...ALLOW_LISTS[spec]];
+  const ids = spec.split(',');
+  return ids.every(isWellFormedSuiteId) ? ids : null;
 }
 
 const leaf = (r: unknown): string => sha256Hex(canonicalize(r));
@@ -94,53 +140,84 @@ const hasExactKeys = (o: unknown, fields: readonly string[]): boolean => {
   return keys.length === fields.length && fields.every((f) => Object.prototype.hasOwnProperty.call(o, f));
 };
 
+/** Rule section 4, step 4: exactly the five proof members, siblings and directions arrays of equal
+ *  length (present and empty in a one-receipt bundle), each sibling 64 lowercase hex, each direction
+ *  the string "left" or "right". */
+const hasProofShape = (p: unknown): boolean => {
+  if (!hasExactKeys(p, SEP_PROOF_FIELDS)) return false;
+  const { siblings, directions } = p as Record<string, unknown>;
+  return Array.isArray(siblings) && Array.isArray(directions) && siblings.length === directions.length
+    && siblings.every((s) => isHex(s, 64)) && directions.every((d) => d === 'left' || d === 'right');
+};
+
 export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: VerifyOptions): SepVerificationResult {
   const supported = opts?.supportedProfiles ?? ALL_PROFILES;
-  const algorithm: string = typeof bundle?.algorithm === 'string' ? (bundle.algorithm as string) : '';
+  const allow = opts?.allow ?? ALLOW_LISTS['legacy-ok'];
+  const pinned = expectedPublicKey !== undefined;
+  const envelope: Record<string, unknown> =
+    bundle !== null && typeof bundle === 'object' && !Array.isArray(bundle) ? bundle : {};
+  const algorithm = envelope.algorithm;
+  const formatVersion = envelope.schema_version;
+  const suiteClass = typeof algorithm === 'string' ? SUITE_CLASS[algorithm] ?? null : null;
+  const decided = (verdict: SepVerificationResult['verdict'], reason: SepVerificationResult['reason'],
+    summary: string, step: string): SepVerificationResult => ({
+    verdict, ...(reason ? { reason } : {}), summary, issuerVerified: false, pinned, suiteClass,
+    keyTrust: 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable', steps: [{ name: step, ok: false }],
+  });
 
-  // Trichotomy: a REGISTERED profile this verifier does not implement -> UNSUPPORTED_PROFILE. No
-  // soundness claim is made (the verifier neither passes nor fails the bundle's content). An unknown /
-  // unregistered algorithm falls through to the structural floor below and FAILS.
-  if (isRegisteredProfile(algorithm) && !supported.includes(algorithm)) {
-    return {
-      verdict: 'UNSUPPORTED_PROFILE',
-      summary: `UNSUPPORTED_PROFILE: this verifier does not implement profile '${algorithm}' (v${REGISTERED_PROFILES[algorithm]}); no soundness claim is made`,
-      issuerVerified: false,
-      pinned: false,
-      steps: [{ name: 'profile_support', ok: false }],
-    };
+  // Step 1: malformed input is FAILED before anything else is read.
+  if (!isWellFormedSuiteId(algorithm)) {
+    return decided('FAILED', 'malformed', 'FAILED: the envelope suite identifier is absent or malformed', 'suite_identifier');
+  }
+  if (!isWellFormedFormatVersion(formatVersion)) {
+    return decided('FAILED', 'malformed', 'FAILED: schema_version is absent or malformed', 'format_version');
+  }
+  const implemented = isRegisteredProfile(algorithm) && supported.includes(algorithm);
+  if (implemented && pinned && !validPublicKeyForProfile(algorithm, expectedPublicKey)) {
+    return decided('FAILED', 'malformed',
+      `FAILED: the pin is invalid: not a well-formed public key of suite '${algorithm}'; no verification performed`, 'pin');
   }
 
-  // Robust contract: a malformed/hostile bundle yields FAILED, never a thrown exception.
-  let pinned = false;
+  // Step 2: a well-formed suite or format version this verifier does not implement.
+  if (!implemented) {
+    return decided('UNSUPPORTED_PROFILE', undefined,
+      `UNSUPPORTED_PROFILE: this verifier does not implement suite '${algorithm}'; no soundness claim is made`, 'suite_support');
+  }
+  if (!FORMAT_VERSIONS.includes(formatVersion)) {
+    return decided('UNSUPPORTED_PROFILE', undefined,
+      `UNSUPPORTED_PROFILE: this verifier does not implement format version '${formatVersion}'; no soundness claim is made`, 'format_version_support');
+  }
+
+  // Step 3: the relying party's allow-list.
+  if (!allow.includes(algorithm)) {
+    return decided('FAILED', 'policy', `FAILED (policy): suite '${algorithm}' is not in the allow-list`, 'allow_list');
+  }
+
+  // Step 4. Robust contract: a malformed/hostile bundle yields FAILED, never a thrown exception.
   try {
     const steps: VerifyStep[] = [];
     const add = (name: string, ok: boolean): boolean => { steps.push({ name, ok }); return ok; };
-    const receipts: any[] = Array.isArray(bundle?.receipts) ? bundle.receipts : [];
-    const proofs: any[] = Array.isArray(bundle?.merkle_proofs) ? bundle.merkle_proofs : [];
-    const pub: string = bundle?.public_key;
+    const receipts: any[] = Array.isArray(envelope.receipts) ? envelope.receipts : [];
+    const proofs: any[] = Array.isArray(envelope.merkle_proofs) ? envelope.merkle_proofs : [];
+    const pub = envelope.public_key as string;
+    const cp = envelope.checkpoint as any;
 
     // R3 safe-integer floor: reject (fail closed) any non-JS-safe-integer number in a signed object
     // (each receipt + the checkpoint) — the objects the signed path canonicalizes — so a >2^53 /
     // non-integral / non-finite literal cannot split this stack from the reference verifiers.
     for (const r of receipts) assertSafeNumbers(r);
-    assertSafeNumbers(bundle?.checkpoint);
+    assertSafeNumbers(cp);
 
-    pinned = expectedPublicKey !== undefined;
-
-    // §6.1 structural floor — supported registered profile + profile-valid key + STRICT receipt schema
-    // (exactly the canonical fields; rejects extra/unknown keys and "__proto__" injection).
+    // §6.1 structural floor: profile-valid key + STRICT receipt schema (exactly the canonical
+    // fields; rejects extra/unknown keys and "__proto__" injection) + exact proof shapes.
     add('structural',
-      isRegisteredProfile(algorithm) && supported.includes(algorithm) && validPublicKeyForProfile(algorithm, pub)
+      validPublicKeyForProfile(algorithm, pub)
       && receipts.length > 0 && proofs.length === receipts.length
       && receipts.every((r) => hasExactKeys(r, SEP_RECEIPT_FIELDS)));
-    // Validate the requested trust anchor before signature checks, retaining structural diagnostics.
-    if (pinned && (!isRegisteredProfile(algorithm) || typeof expectedPublicKey !== 'string'
-      || !validPublicKeyForProfile(algorithm, expectedPublicKey))) {
-      add('gateway_key_match', false);
-      return { verdict: 'FAILED', summary: 'Expected issuer key is invalid for this profile; no verification performed',
-        issuerVerified: false, pinned: true, steps };
-    }
+    add('proof_shape', proofs.length > 0 && proofs.every(hasProofShape));
+    // One suite: every suite member in the input equals the envelope's (rule section 4, step 4).
+    add('one_suite', receipts.length > 0 && receipts.every((r) => r?.algorithm === algorithm)
+      && cp !== null && typeof cp === 'object' && cp.algorithm === algorithm);
 
     // §6.2 receipt signatures, verified under the bundle's profile primitive (provenance is §6.6)
     add('receipt_signatures', receipts.length > 0 && receipts.every((r) => verifyForProfile(algorithm, pub, canonicalize(strip(r, 'signature')), r.signature)));
@@ -167,15 +244,15 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
     const seen = new Set<number>();
     for (let i = 0; i < proofs.length; i++) {
       const p = proofs[i];
-      seen.add(p.leaf_index);
-      const recomputed = receipts[p.leaf_index] !== undefined ? leaves[p.leaf_index] : null;
+      seen.add(p?.leaf_index);
+      const recomputed = receipts[p?.leaf_index] !== undefined ? leaves[p.leaf_index] : null;
       if (recomputed === null || recomputed !== p.leaf_hash) merkle = false;
-      let cur = p.leaf_hash;
-      const sib: string[] = Array.isArray(p.siblings) ? p.siblings : [];
-      const dir: string[] = Array.isArray(p.directions) ? p.directions : [];
+      let cur = p?.leaf_hash;
+      const sib: string[] = Array.isArray(p?.siblings) ? p.siblings : [];
+      const dir: string[] = Array.isArray(p?.directions) ? p.directions : [];
       if (dir.length !== sib.length || !dir.every((d) => d === 'left' || d === 'right') || !sib.every((s) => isHex(s, 64))) merkle = false;
       for (let j = 0; j < sib.length; j++) cur = dir[j] === 'left' ? nodeHash(sib[j], cur) : nodeHash(cur, sib[j]);
-      if (p.merkle_root !== cur) merkle = false;          // the proof's own claimed root must match what it walks to
+      if (p?.merkle_root !== cur) merkle = false;          // the proof's own claimed root must match what it walks to
       if (root === null) root = cur; else if (root !== cur) merkle = false;
     }
     const bijection = seen.size === receipts.length && [...seen].every((n) => Number.isInteger(n) && n >= 0 && n < receipts.length);
@@ -183,7 +260,6 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
 
     // §6.5 mandatory signed checkpoint — STRICT schema (exactly the canonical fields) + the SAME profile
     // as the bundle, then signature (profile primitive) + root/count/head binding.
-    const cp = bundle?.checkpoint;
     let cpOk = false;
     if (hasExactKeys(cp, SEP_CHECKPOINT_FIELDS)) {
       cpOk = cp.algorithm === algorithm
@@ -201,25 +277,51 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
     add('envelope_consistency',
       receipts.length > 0
       && receipts.every((r) => r.public_key === pub)
-      && receipts.every((r) => r.gateway_id === bundle?.gateway_id)
-      && cpGatewayId === bundle?.gateway_id
-      && bundle?.generated_at === cpGeneratedAt
-      && root !== null && bundle?.merkle_root === root);
+      && receipts.every((r) => r.gateway_id === envelope.gateway_id)
+      && cpGatewayId === envelope.gateway_id
+      && envelope.generated_at === cpGeneratedAt
+      && root !== null && envelope.merkle_root === root);
 
-    // §6.6 provenance (only when a well-formed key is pinned)
+    // §6.6 provenance (the pin was checked well-formed in step 1)
     const issuerVerified = pinned && pub === expectedPublicKey;
     if (pinned) add('gateway_key_match', issuerVerified);
 
     const verdict = steps.every((s) => s.ok) ? 'VERIFIED' : 'FAILED';
     const failed = steps.filter((s) => !s.ok).map((s) => s.name);
-    const profileTag = `${algorithm} (v${REGISTERED_PROFILES[algorithm] ?? '?'})`;
     const summary = verdict === 'FAILED'
       ? `FAILED: bundle did not verify (failed: ${failed.join(', ') || 'unknown'})`
       : pinned
-        ? `VERIFIED (${profileTag}; provenance verified; expected signing key matched)`
-        : `VERIFIED (${profileTag}; integrity only; no independently expected signing key supplied)`;
-    return { verdict, summary, issuerVerified, pinned, steps };
+        ? `VERIFIED (${algorithm}; provenance verified; expected signing key matched)`
+        : `VERIFIED (${algorithm}; integrity only; no independently expected signing key supplied)`;
+    return {
+      verdict, ...(verdict === 'FAILED' ? { reason: 'verification' as const } : {}), summary, issuerVerified, pinned,
+      suiteClass, keyTrust: verdict === 'VERIFIED' && issuerVerified ? 'pinned' : 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable', steps,
+    };
   } catch (e) {
-    return { verdict: 'FAILED', summary: `FAILED: verifier rejected a malformed bundle (${String(e)})`, issuerVerified: false, pinned, steps: [{ name: 'verifier_exception', ok: false }] };
+    return {
+      verdict: 'FAILED', reason: 'verification', summary: `FAILED: verifier rejected a malformed bundle (${String(e)})`,
+      issuerVerified: false, pinned, suiteClass, keyTrust: 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable',
+      steps: [{ name: 'verifier_exception', ok: false }],
+    };
   }
+}
+
+/**
+ * Verify a bundle given as text: the unambiguous parser runs first, so any object with a repeated
+ * member name is FAILED (reason 'malformed') whichever value a parser would keep. Use this whenever
+ * the bundle's bytes are available.
+ */
+export function verifySepBundleText(raw: string, expectedPublicKey?: string, opts?: VerifyOptions): SepVerificationResult {
+  let bundle: unknown;
+  try {
+    bundle = parseUnambiguousJson(raw, { maxNodes: Infinity });
+  } catch {
+    return {
+      verdict: 'FAILED', reason: 'malformed',
+      summary: 'FAILED: the bundle is not JSON, repeats a member name in some object, or nests too deeply',
+      issuerVerified: false, pinned: expectedPublicKey !== undefined, suiteClass: null, keyTrust: 'none',
+      timeEvidence: 'signer-clock', continuity: 'not-applicable', steps: [{ name: 'unambiguous_json', ok: false }],
+    };
+  }
+  return verifySepBundle(bundle, expectedPublicKey, opts);
 }

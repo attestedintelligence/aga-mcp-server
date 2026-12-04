@@ -29,7 +29,7 @@ import { createGovernanceWrapper, type ToolHandler } from './middleware/governan
 import { BehavioralMonitor } from './core/behavioral.js';
 import type { EnforcementParams, DisclosurePolicy, QuarantineState, RevocationRecord } from './core/types.js';
 import { readFileSync } from 'node:fs';
-import { SepGateway, signerFromSeed, seedFromHex, verifySepBundle, resolveGatewaySigner } from './sep/index.js';
+import { SepGateway, signerFromSeed, seedFromHex, verifySepBundle, verifySepBundleText, resolveGatewaySigner } from './sep/index.js';
 
 // Single-source the reported version from package.json — no more hardcoded version drift.
 // Resolves to the package root from both src/ (tsx dev) and dist/ (published bin).
@@ -333,10 +333,10 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: verify_bundle_offline (Section J)
   // ══════════════════════════════════════════════════════════════
-  server.tool('verify_bundle_offline', 'Verify a canonical SEP evidence bundle offline (full §6 algorithm: structural floor, receipt signatures, chain+ordering, leaf-recompute + Merkle bijection, signed checkpoint). Pass pinned_public_key to also prove provenance.',
+  server.tool('verify_bundle_offline', 'Verify a canonical SEP evidence bundle offline (full §6 algorithm: structural floor, receipt signatures, chain+ordering, leaf-recompute + Merkle bijection, signed checkpoint) under VERIFICATION_RULE.md. Pass the bundle as its JSON text to have repeated member names rejected; an object has already been parsed, and a repeated member keeps its last value. Pass pinned_public_key to also prove provenance.',
     { bundle: z.any(), pinned_public_key: z.string().optional() },
     async ({ bundle, pinned_public_key }) => {
-      try { return j(verifySepBundle(bundle, pinned_public_key)); }
+      try { return j(typeof bundle === 'string' ? verifySepBundleText(bundle, pinned_public_key) : verifySepBundle(bundle, pinned_public_key)); }
       catch (e) { return j({ verdict: 'FAILED', summary: 'FAILED: could not parse or verify the bundle', error: String(e) }); }
     }
   );
