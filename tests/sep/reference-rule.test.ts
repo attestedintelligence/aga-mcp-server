@@ -1,10 +1,11 @@
 // The JavaScript reference verifier (aga-receipt-spec/verify/verify-sep.mjs) against
 // VERIFICATION_RULE.md on every committed negative-corpus vector, through the same text path as
 // its command line: strict UTF-8, the unambiguous parser, then the rule's steps. Each cell must
-// equal the corpus's `expected` for the JS reference. Where this Node.js has no ML-DSA in
-// node:crypto (below 24.6.0), a vector whose envelope names the post-quantum suite must be
-// UNSUPPORTED_PROFILE/3 instead (design decision 6); the positive control proves the probe on a
-// Node.js that has ML-DSA, so a broken probe cannot pass as "no ML-DSA". CI runs this on 22 and 24.
+// equal the corpus's `expected` for the JS reference, which the corpus marks "needs": "node-mldsa":
+// where this Node.js has no ML-DSA in node:crypto (below 24.6.0), a vector's `without_node_mldsa`
+// value is expected instead (design decision 6). The positive control proves the probe on a
+// Node.js that has ML-DSA, so a broken probe cannot pass as "no ML-DSA". CI runs this on Node.js
+// 22 (without ML-DSA), 24 and 26.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,7 +16,10 @@ import {
 
 const S2 = 'ML-DSA-65+Ed25519-SHA256-JCS';
 const VECTORS = fileURLToPath(new URL('../../fixtures/negative/vectors', import.meta.url));
-const corpus = JSON.parse(readFileSync(join(VECTORS, '..', 'corpus.json'), 'utf8')) as { vectors: Array<{ id: string; expected: Record<string, string> }> };
+const corpus = JSON.parse(readFileSync(join(VECTORS, '..', 'corpus.json'), 'utf8')) as {
+  verifiers: Array<{ id: string; needs?: string }>;
+  vectors: Array<{ id: string; expected: Record<string, string>; without_node_mldsa?: string }>;
+};
 const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8')) as Record<string, string | null>;
 const NAMES: Record<number, string> = { 0: 'VERIFIED', 1: 'FAILED', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
 const cell = (r: unknown) => { const c = exitCodeFor(r); return `${NAMES[c]}/${c}`; };
@@ -34,17 +38,18 @@ describe('JS reference: capability probe', () => {
 });
 
 describe('JS reference meets the rule on the negative corpus', () => {
-  it('runs every vector the corpus lists', () => {
+  it('runs every vector the corpus lists, with the JS reference marked as needing ML-DSA in node:crypto', () => {
     expect(corpus.vectors.length).toBe(30);
+    expect(corpus.verifiers.find((x) => x.id === 'js-reference')?.needs).toBe('node-mldsa');
   });
   for (const v of corpus.vectors) {
     it(v.id, () => {
       const raw = read(v.id);
-      const envelopeSuite = (() => { try { return JSON.parse(raw).algorithm; } catch { return undefined; } })();
-      const want = !nodeHasMlDsa65() && envelopeSuite === S2 ? 'UNSUPPORTED_PROFILE/3' : v.expected['js-reference'];
+      const unsupportedHere = !nodeHasMlDsa65() && v.without_node_mldsa !== undefined;
+      const want = unsupportedHere ? v.without_node_mldsa : v.expected['js-reference'];
       const r = verifySepBundleText(raw, pins[v.id] ?? undefined);
       expect(cell(r)).toBe(want);
-      if (r.verdict === 'UNSUPPORTED_PROFILE' && envelopeSuite === S2) expect(r.note).toContain('Node.js 24.6.0 or later');
+      if (unsupportedHere) expect(r.note).toContain('Node.js 24.6.0 or later');
     });
   }
 });

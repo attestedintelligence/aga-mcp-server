@@ -1,9 +1,10 @@
 // aga-verify against VERIFICATION_RULE.md on every committed negative-corpus vector
 // (fixtures/negative/vectors), through the same text path as the command line: strict UTF-8,
 // the unambiguous parser, then the rule's steps. Each cell must equal the corpus's `expected`
-// for aga-verify. An S2 cell listed as "V or S" takes its first alternative when this Node.js has
-// ML-DSA in node:crypto and UNSUPPORTED_PROFILE/3 when it does not; the positive control below
-// proves the capability probe on a Node.js that has it, so a broken probe cannot pass as "no ML-DSA".
+// for aga-verify, which the corpus marks "needs": "node-mldsa": where this Node.js has no ML-DSA in
+// node:crypto, a vector's `without_node_mldsa` value is expected instead. The positive control
+// below proves the capability probe on a Node.js that has it, so a broken probe cannot pass as
+// "no ML-DSA".
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -12,7 +13,10 @@ import { verifyEvidenceBundle, verifySepBundle, exitCodeFor, nodeHasMlDsa65, typ
 
 const VECTORS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'fixtures', 'negative', 'vectors');
 const CORPUS = join(VECTORS, '..', 'corpus.json');
-const corpus = JSON.parse(readFileSync(CORPUS, 'utf8')) as { vectors: Array<{ id: string; expected: Record<string, string> }> };
+const corpus = JSON.parse(readFileSync(CORPUS, 'utf8')) as {
+  verifiers: Array<{ id: string; needs?: string }>;
+  vectors: Array<{ id: string; expected: Record<string, string>; without_node_mldsa?: string }>;
+};
 const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8')) as Record<string, string | null>;
 const NAMES: Record<number, string> = { 0: 'VERIFIED', 1: 'FAILED', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
 const cell = (r: VerificationResult) => `${NAMES[exitCodeFor(r)]}/${exitCodeFor(r)}`;
@@ -31,14 +35,13 @@ describe('capability probe', () => {
 });
 
 describe('aga-verify meets the rule on the negative corpus', () => {
-  it('runs every vector the corpus lists', () => {
+  it('runs every vector the corpus lists, with aga-verify marked as needing ML-DSA in node:crypto', () => {
     expect(corpus.vectors.length).toBe(30);
+    expect(corpus.verifiers.find((x) => x.id === 'aga-verify')?.needs).toBe('node-mldsa');
   });
   for (const v of corpus.vectors) {
     it(`${v.id}`, () => {
-      const alternatives = v.expected['aga-verify'].split('|');
-      const want = alternatives.length === 1 ? alternatives[0]
-        : nodeHasMlDsa65() ? alternatives[0] : 'UNSUPPORTED_PROFILE/3';
+      const want = !nodeHasMlDsa65() && v.without_node_mldsa ? v.without_node_mldsa : v.expected['aga-verify'];
       const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(join(VECTORS, `${v.id}.json`)));
       const r = verifyEvidenceBundle(raw, pins[v.id] ?? undefined);
       expect(cell(r)).toBe(want);

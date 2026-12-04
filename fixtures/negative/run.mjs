@@ -3,18 +3,25 @@
  * command line, and files what each returned beside the prediction and the expected result held
  * in corpus.json.
  *
- *   node fixtures/negative/run.mjs --vectors <dir> --results <dir>
+ *   node fixtures/negative/run.mjs --vectors <dir> --results <dir> [--gate]
  *
- * Needs `npm run build` at the root and in independent-verifier/, and go and python3 on PATH.
- * A verifier's result is its exit code, read as the rule's codes: 0 VERIFIED, 1 FAILED, 2 USAGE,
- * 3 UNSUPPORTED_PROFILE, 4 FAILED for policy. Any other exit, a signal or a timeout is ERROR.
+ * Needs `npm run build` at the root and in independent-verifier/, go 1.27 or later and python3 on
+ * PATH. A verifier's result is its exit code, read as the rule's codes: 0 VERIFIED, 1 FAILED,
+ * 2 USAGE, 3 UNSUPPORTED_PROFILE, 4 FAILED for policy. Any other exit, a signal or a timeout is ERROR.
  *
- * This run observes; it does not gate on the rule. It exits 1 only when the harness itself cannot
- * be trusted: a verifier errors, or the two controls do not come out as they must in the JS
- * reference (s1-valid-pinned VERIFIED, pin-wrong-key FAILED), which shows the harness can see both
- * outcomes.
+ * A verifier marked "needs": "node-mldsa" in corpus.json verifies S2 through node:crypto. Where the
+ * Node.js running this harness has no ML-DSA, a vector's "without_node_mldsa" value is expected from
+ * it instead of its expected cell. The harness probes node:crypto the way those verifiers do.
+ *
+ * Without --gate the run observes: a difference from the rule is reported, not failed (the mode the
+ * first run used). With --gate it also exits 1 when any cell held to the rule differs from what the
+ * rule expects. Either way it exits 1 when the harness itself cannot be trusted: a verifier errors;
+ * the two controls do not come out as they must in the JS reference (s1-valid-pinned VERIFIED,
+ * pin-wrong-key FAILED), which shows the harness can see both outcomes; or the ML-DSA probe finds
+ * nothing on a Node.js of 24.6.0 or later, where a broken probe would excuse S2 cells as unsupported.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createPublicKey } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -25,9 +32,32 @@ const ROOT = resolve(HERE, '..', '..');
 const option = (name) => { const i = process.argv.indexOf(name); return i === -1 ? undefined : process.argv[i + 1]; };
 const VECTORS = option('--vectors');
 const RESULTS = option('--results');
-if (!VECTORS || !RESULTS) { console.error('usage: run.mjs --vectors <dir> --results <dir>'); process.exit(2); }
+const GATE = process.argv.includes('--gate');
+if (!VECTORS || !RESULTS) { console.error('usage: run.mjs --vectors <dir> --results <dir> [--gate]'); process.exit(2); }
+
+// ML-DSA-65 in node:crypto: import 1952 zero bytes (a valid ML-DSA-65 public key encoding) as SPKI
+// DER under OID 2.16.840.1.101.3.4.3.18, as aga-verify and the JS reference do.
+const MLDSA65_SPKI_PREFIX = Buffer.from('308207b2300b0609608648016503040312038207a100', 'hex');
+const NODE_HAS_MLDSA = (() => {
+  try {
+    const k = createPublicKey({ key: Buffer.concat([MLDSA65_SPKI_PREFIX, Buffer.alloc(1952)]), format: 'der', type: 'spki' });
+    return k.asymmetricKeyType === 'ml-dsa-65';
+  } catch { return false; }
+})();
+const [major, minor] = process.versions.node.split('.').map((n) => parseInt(n, 10));
+const probeHolds = NODE_HAS_MLDSA || major < 24 || (major === 24 && minor < 6);
 
 const corpus = JSON.parse(readFileSync(join(HERE, 'corpus.json'), 'utf8'));
+const NEEDS = Object.fromEntries(corpus.verifiers.map((v) => [v.id, v.needs ?? null]));
+if (Object.values(NEEDS).some((n) => n !== null && n !== 'node-mldsa')) {
+  console.error('corpus.json names a capability this runner does not know'); process.exit(1);
+}
+// The expected cell for verifier id on vector v, on this Node.js.
+const expectedFor = (v, id) => {
+  if (!Object.prototype.hasOwnProperty.call(v.expected, id)) return null;
+  if (NEEDS[id] === 'node-mldsa' && !NODE_HAS_MLDSA && v.without_node_mldsa) return v.without_node_mldsa;
+  return v.expected[id];
+};
 const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8'));
 const work = mkdtempSync(join(tmpdir(), 'aga-negative-run-'));
 
@@ -57,7 +87,6 @@ if (order.length !== Object.keys(VERIFIERS).length || !order.every((id) => VERIF
 }
 
 const NAMES = { 0: 'VERIFIED', 1: 'FAILED', 2: 'USAGE', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
-const allows = (spec, observed) => typeof spec === 'string' && spec.split('|').includes(observed);
 const rows = [];
 let errors = 0;
 for (const v of corpus.vectors) {
@@ -66,7 +95,7 @@ for (const v of corpus.vectors) {
   const cells = {};
   for (const id of order) {
     const ver = VERIFIERS[id];
-    if (ver.skip) { cells[id] = { observed: 'NOT_RUN', note: ver.skip, predicted: v.predicted[id], expected: v.expected[id] ?? null }; continue; }
+    if (ver.skip) { cells[id] = { observed: 'NOT_RUN', note: ver.skip, predicted: v.predicted[id], expected: expectedFor(v, id) }; continue; }
     const r = spawnSync(ver.cmd, ver.args(file, pins[v.id]), { encoding: 'utf8', timeout: 120000, maxBuffer: 64 * 1024 * 1024 });
     let observed;
     if (r.error || r.status === null || !(r.status in NAMES)) {
@@ -77,7 +106,7 @@ for (const v of corpus.vectors) {
     }
     const said = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.split('\n').map((s) => s.trim()).filter(Boolean)
       .filter((s) => /OVERALL|VERIFIED|FAILED|UNSUPPORTED|error|usage/i.test(s)).pop() ?? '';
-    cells[id] = { observed, predicted: v.predicted[id], expected: v.expected[id] ?? null, said: said.slice(0, 300) };
+    cells[id] = { observed, predicted: v.predicted[id], expected: expectedFor(v, id), said: said.slice(0, 300) };
   }
   rows.push({ id: v.id, cells });
 }
@@ -98,7 +127,7 @@ for (const row of rows) {
     const asPredicted = c.observed === c.predicted;
     if (asPredicted) predictedMatch++;
     let held = true;
-    if (c.expected !== null) { heldCells++; held = allows(c.expected, c.observed); if (held) heldMatch++; }
+    if (c.expected !== null) { heldCells++; held = c.observed === c.expected; if (held) heldMatch++; }
     let cell = show(c.observed);
     if (!held) cell = `**${cell}**`;
     if (!asPredicted) cell += ` (predicted ${show(c.predicted)})`;
@@ -112,20 +141,24 @@ const commit = process.env.GITHUB_SHA || sh('git', ['-C', ROOT, 'rev-parse', 'HE
 const md = [
   '# Negative corpus: results',
   '',
-  `Commit \`${commit}\`; Node ${process.version}; ${sh('go', ['version'])}; ${sh('python3', ['--version'])}; run ${new Date().toISOString()}.`,
+  `Commit \`${commit}\`; Node ${process.version} (ML-DSA in node:crypto: ${NODE_HAS_MLDSA ? 'yes' : 'no'}); ${sh('go', ['version'])}; ${sh('python3', ['--version'])}; run ${new Date().toISOString()}; ${GATE ? 'gating on the rule' : 'observing'}.`,
   '',
-  'Each cell is the verdict and exit code the verifier returned (V verified, F failed, U usage error, S unsupported profile). Bold: differs from what VERIFICATION_RULE.md expects (Python columns are not held to the rule). "(predicted ...)": differs from the prediction filed before the first run.',
+  `Each cell is the verdict and exit code the verifier returned (V verified, F failed, U usage error, S unsupported profile). Bold: differs from what VERIFICATION_RULE.md expects (Python columns are not held to the rule).${NODE_HAS_MLDSA ? '' : ' This Node.js has no ML-DSA, so aga-verify and the JS reference are expected to return S 3 on the S2 vectors that give "without_node_mldsa".'} "(predicted ...)": differs from the prediction filed before the first run.`,
   '',
   `| Vector | ${order.join(' | ')} |`,
   `|---|${order.map(() => '---').join('|')}|`,
   ...table,
   '',
-  `Observed equals predicted in ${predictedMatch} of ${predictedCells} cells run. Observed meets the rule in ${heldMatch} of ${heldCells} cells held to it. Verifier errors: ${errors}. Controls in the JS reference: ${controlsHold ? 'hold' : 'DO NOT HOLD'}.`,
+  `Observed equals predicted in ${predictedMatch} of ${predictedCells} cells run. Observed meets the rule in ${heldMatch} of ${heldCells} cells held to it. Verifier errors: ${errors}. Controls in the JS reference: ${controlsHold ? 'hold' : 'DO NOT HOLD'}. ML-DSA probe: ${probeHolds ? 'holds' : 'FOUND NOTHING on a Node.js that has ML-DSA'}.`,
   '',
 ].join('\n');
 
 mkdirSync(RESULTS, { recursive: true });
-writeFileSync(join(RESULTS, 'results.json'), JSON.stringify({ commit, node: process.version, rows }, null, 2) + '\n', 'utf8');
+writeFileSync(join(RESULTS, 'results.json'), JSON.stringify({ commit, node: process.version, nodeHasMlDsa: NODE_HAS_MLDSA, gate: GATE, rows }, null, 2) + '\n', 'utf8');
 writeFileSync(join(RESULTS, 'RESULTS.md'), md, 'utf8');
 console.log(md);
-if (errors > 0 || !controlsHold) process.exit(1);
+if (errors > 0 || !controlsHold || !probeHolds) process.exit(1);
+if (GATE && heldMatch !== heldCells) {
+  console.error(`gate: ${heldCells - heldMatch} of ${heldCells} cells held to the rule differ from it`);
+  process.exit(1);
+}

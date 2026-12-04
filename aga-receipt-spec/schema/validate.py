@@ -173,9 +173,9 @@ def run_negative_tests(validator):
     c["public_key"] = "ZZZZ_not_hex_at_all"
     negative_cases.append((c, "Invalid public_key pattern (non-hex)"))
 
-    # Case 9: Invalid schema_version
+    # Case 9: Invalid schema_version (well-formed, not registered; 1.0 and 2.0 are)
     c = copy.deepcopy(base_internal)
-    c["schema_version"] = "2.0"
+    c["schema_version"] = "3.0"
     negative_cases.append((c, "Invalid schema_version (not in enum)"))
 
     # Case 10: Invalid hex in Merkle proof leaf_hash

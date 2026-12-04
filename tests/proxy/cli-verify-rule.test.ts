@@ -52,6 +52,13 @@ describe('aga-proxy verify: verdicts and exit codes', () => {
     expect(verify(vector('s1-valid-pinned'), '--pin', OTHER).status).toBe(1);
   }, 20_000);
 
+  it('the equals form --pin=KEY is read as the pin, never ignored: right key verifies, wrong key fails', () => {
+    const right = verify(vector('s1-valid-pinned'), `--pin=${PIN}`);
+    expect(right.status).toBe(0);
+    expect(right.stdout).toContain('key trust: pinned');
+    expect(verify(vector('s1-valid-pinned'), `--pin=${OTHER}`).status).toBe(1);
+  }, 20_000);
+
   it('a repeated member name is FAILED, exit 1', () => {
     expect(verify(vector('dup-receipt-member'), '--pin', PIN).status).toBe(1);
   }, 20_000);
@@ -68,6 +75,7 @@ describe('aga-proxy verify: verdicts and exit codes', () => {
 describe('aga-proxy verify: usage errors, exit 2', () => {
   it.each([
     ['--pin given twice', ['--pin', PIN, '--pin', OTHER]],
+    ['--pin given twice, once in the equals form', [`--pin=${PIN}`, '--pin', OTHER]],
     ['--allow given twice', ['--allow', 'post-quantum', '--allow', 'legacy-ok']],
     ['--pin whose value is another option', ['--pin', '--allow', 'legacy-ok']],
     ['--pin with no value at all', ['--pin']],

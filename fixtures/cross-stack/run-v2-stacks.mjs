@@ -73,9 +73,14 @@ const pyFile = resolve(ROOT, 'aga-receipt-spec/verify/verify.py');
 const refMod = await imp('aga-receipt-spec/verify/verify-sep.mjs');
 const NODE_HAS_MLDSA = refMod.nodeHasMlDsa65();
 // Without ML-DSA, VERIFICATION_RULE.md step 2 makes a bundle whose envelope names the v2 suite with a
-// well-formed schema_version UNSUPPORTED_PROFILE; any other case (e.g. relabelled to v1) keeps its verdict.
+// well-formed schema_version UNSUPPORTED_PROFILE. The bundle is first read unambiguously, so one
+// nesting deeper than 1024 is FAILED whatever its suite (the depth bomb); any other case, e.g. one
+// relabelled to v1, keeps its verdict. Both conditions are measured here, not asked of a verifier.
+const height = (v) => (v !== null && typeof v === 'object'
+  ? Object.values(v).reduce((h, x) => Math.max(h, 1 + height(x)), 0) : 0);
+const wellFormedFormatVersion = (s) => typeof s === 'string' && s.length <= 16 && /^[0-9]+[.][0-9]+$/.test(s);
 const nodeExpectFor = (c) => (!NODE_HAS_MLDSA && c.bundle?.algorithm === 'ML-DSA-65+Ed25519-SHA256-JCS'
-  && refMod.isWellFormedFormatVersion(c.bundle?.schema_version)) ? 'UNSUPPORTED_PROFILE' : c.expect;
+  && wellFormedFormatVersion(c.bundle?.schema_version) && height(c.bundle) <= 1024) ? 'UNSUPPORTED_PROFILE' : c.expect;
 console.log(`Node.js ${process.versions.node}: ML-DSA in node:crypto ${NODE_HAS_MLDSA ? 'present' : 'absent (reference and aga-verify must return UNSUPPORTED_PROFILE on v2)'}`);
 
 let caseNo = 0;

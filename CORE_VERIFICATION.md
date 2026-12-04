@@ -9,6 +9,16 @@ implementations ship in [`aga-receipt-spec/verify/`](aga-receipt-spec/verify/) (
 reference verifier wins; if you re-implement from this prose alone, the golden vectors in
 [`aga-receipt-spec/vectors/`](aga-receipt-spec/vectors/) are the conformance oracle.
 
+[`VERIFICATION_RULE.md`](VERIFICATION_RULE.md) fixes what a verifier decides around this procedure:
+the bundle is read as strict UTF-8 JSON with no member name repeated in any object; a malformed suite
+identifier, `schema_version` or pin is FAILED; a well-formed suite or format version the verifier does
+not implement is UNSUPPORTED_PROFILE; a suite outside the relying party's allow-list is FAILED for
+policy; every receipt and the checkpoint name the envelope's suite; and each Merkle proof has exactly
+its five members. This document describes the suite `Ed25519-SHA256-JCS`. The composite suite
+`ML-DSA-65+Ed25519-SHA256-JCS` (rule section 2) uses the same construction with a composite key and
+signatures, both of whose components must verify; [`fixtures/negative/`](fixtures/negative/) holds the
+rule's vectors.
+
 ## What a bundle is
 
 A JSON object with: a set of signed **receipts** (each receipt is the canonical 15-field record of one

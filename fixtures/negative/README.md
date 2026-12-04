@@ -15,16 +15,18 @@ The verifiers are the runtime (`aga-proxy verify`), `aga-verify`, and the JavaSc
 
 ## Running it
 
-The [`negative-corpus`](../../.github/workflows/negative-corpus.yml) workflow checks that the committed vectors equal a fresh generation (and, as a control, that the check fails on a changed vector), runs every verifier on them on Node 22 and 24, and uploads the results as an artifact. By hand, from the repository root, with Node, Go 1.26 and Python 3 on PATH:
+The [`negative-corpus`](../../.github/workflows/negative-corpus.yml) workflow checks that the committed vectors equal a fresh generation (and, as a control, that the check fails on a changed vector), runs every verifier on them on Node 22, 24 and 26 with Go 1.27, gates on the rule, and uploads the results as an artifact. By hand, from the repository root, with Node, Go 1.27 or later and Python 3 on PATH:
 
 ```sh
 npm ci && npm run build
 (cd independent-verifier && npm ci && npm run build)
 npx tsx fixtures/negative/generate.mjs --check
-node fixtures/negative/run.mjs --vectors fixtures/negative/vectors --results /tmp/negative-results
+node fixtures/negative/run.mjs --vectors fixtures/negative/vectors --results /tmp/negative-results --gate
 ```
 
-`run.mjs` reads each verifier's exit code as the rule's codes (0 verified, 1 failed, 2 usage error, 3 unsupported profile, 4 failed for policy). It observes: a difference from the rule is reported, not failed. It exits 1 only if a verifier errors or if the two controls (`s1-valid-pinned` verified and `pin-wrong-key` failed, in the JavaScript reference) do not hold, so that the run can always see both outcomes.
+`run.mjs` reads each verifier's exit code as the rule's codes (0 verified, 1 failed, 2 usage error, 3 unsupported profile, 4 failed for policy). With `--gate` it exits 1 when any cell held to the rule differs from what the rule expects. Without it the run only observes, as the first run did: a difference from the rule is reported, not failed. Either way it exits 1 if a verifier errors, if the two controls (`s1-valid-pinned` verified and `pin-wrong-key` failed, in the JavaScript reference) do not hold, so that the run can always see both outcomes, or if its ML-DSA probe finds nothing on a Node.js of 24.6.0 or later.
+
+aga-verify and the JavaScript reference verify ML-DSA-65+Ed25519-SHA256-JCS through `node:crypto`, which has ML-DSA from Node.js 24.6.0; `corpus.json` marks them `"needs": "node-mldsa"`. On a Node.js without it they do not implement that suite, so on the five S2 vectors that give `without_node_mldsa` they are expected to return that value, UNSUPPORTED_PROFILE (exit 3), and not their expected cell. The mark and the field replace the earlier notation, in which aga-verify's expected cells on those vectors listed both results separated by `|`; `PREDICTIONS.md`, filed before the first run, keeps it as filed ("V 0 or S 3"). Under the old notation the JavaScript reference had no such allowance, and an S3 from aga-verify on Node.js 24 would have been accepted.
 
 ## Keys
 

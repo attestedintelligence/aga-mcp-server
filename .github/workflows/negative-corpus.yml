@@ -1,7 +1,8 @@
 name: negative-corpus
-# Builds the negative corpus of VERIFICATION_RULE.md and runs every verifier on it.
-# The run observes and files its results; it fails only when the harness cannot be trusted
-# (a verifier errors, or the controls do not hold). See fixtures/negative/README.md.
+# Builds the negative corpus of VERIFICATION_RULE.md, runs every verifier on it and files the
+# results. It gates: it fails when a cell held to the rule differs from what the rule expects, and
+# when the harness cannot be trusted (a verifier errors, the controls do not hold, or the ML-DSA
+# probe finds nothing on a Node.js that has ML-DSA). See fixtures/negative/README.md.
 # The cross-stack job runs the two conformance harnesses that the publishing workflow also
 # runs as gates, so a disagreement between verifiers shows on the pull request, not first at
 # publication.
@@ -39,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [22, 24, 26]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -63,10 +64,10 @@ jobs:
         run: |
           set -euo pipefail
           npx tsx fixtures/negative/generate.mjs --check
-      - name: Run every verifier on every committed vector
+      - name: Run every verifier on every committed vector, gating on the rule
         run: |
           set -euo pipefail
-          node fixtures/negative/run.mjs --vectors fixtures/negative/vectors --results "$RUNNER_TEMP/results"
+          node fixtures/negative/run.mjs --vectors fixtures/negative/vectors --results "$RUNNER_TEMP/results" --gate
       - name: Control, the check fails on a changed vector
         run: |
           set -uo pipefail
@@ -92,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [22, 24, 26]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
