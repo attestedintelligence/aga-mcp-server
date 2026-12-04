@@ -76,7 +76,7 @@ A pin is a well-formed public key of the envelope's suite. In this version a pin
 |---|---|
 | 0 | VERIFIED |
 | 1 | FAILED, any reason other than `policy` (malformed input and malformed pins included) |
-| 2 | Usage error: no bundle given, or an unknown option |
+| 2 | Usage error: no bundle given, more than one bundle given, an unknown option, an option given without its value or given more than once, or an allow-list that is neither a defined shorthand nor a list of well-formed suite identifiers |
 | 3 | UNSUPPORTED_PROFILE |
 | 4 | FAILED, reason `policy` |
 
