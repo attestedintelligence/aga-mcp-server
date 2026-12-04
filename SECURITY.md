@@ -39,7 +39,7 @@ This policy covers:
 
 ### Cryptographic Considerations
 
-AGA relies on Ed25519 signatures, ML-DSA-65 (FIPS 204) signatures in the composite suite ML-DSA-65+Ed25519-SHA256-JCS, SHA-256 hashing, BLAKE2b-256 fingerprinting, and Merkle tree commitments; where the composite suite is used is set out in the statement below. If you identify a weakness in how these primitives are applied (not the primitives themselves), that is a valid report.318570cc64563123850a0a29dff11ff52
+AGA relies on Ed25519 signatures, ML-DSA-65 (FIPS 204) signatures in the composite suite ML-DSA-65+Ed25519-SHA256-JCS, SHA-256 hashing, BLAKE2b-256 fingerprinting, and Merkle tree commitments; where the composite suite is used is set out in the statement below. If you identify a weakness in how these primitives are applied (not the primitives themselves), that is a valid report.
 
 Key areas of concern:
 
