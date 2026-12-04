@@ -76,11 +76,21 @@ const NODE_HAS_MLDSA = refMod.nodeHasMlDsa65();
 // well-formed schema_version UNSUPPORTED_PROFILE. The bundle is first read unambiguously, so one
 // nesting deeper than 1024 is FAILED whatever its suite (the depth bomb); any other case, e.g. one
 // relabelled to v1, keeps its verdict. Both conditions are measured here, not asked of a verifier.
-const height = (v) => (v !== null && typeof v === 'object'
-  ? Object.values(v).reduce((h, x) => Math.max(h, 1 + height(x)), 0) : 0);
+// Depth is counted as the verifiers count it: the root value is at 0. The walk is iterative and stops at
+// the first value deeper than the limit, so the depth bomb cannot exhaust this process's stack (a
+// recursive walk did, on Node.js 22).
+const deeperThan = (root, limit) => {
+  const stack = [[root, 0]];
+  while (stack.length > 0) {
+    const [v, d] = stack.pop();
+    if (d > limit) return true;
+    if (v !== null && typeof v === 'object') for (const x of Object.values(v)) stack.push([x, d + 1]);
+  }
+  return false;
+};
 const wellFormedFormatVersion = (s) => typeof s === 'string' && s.length <= 16 && /^[0-9]+[.][0-9]+$/.test(s);
 const nodeExpectFor = (c) => (!NODE_HAS_MLDSA && c.bundle?.algorithm === 'ML-DSA-65+Ed25519-SHA256-JCS'
-  && wellFormedFormatVersion(c.bundle?.schema_version) && height(c.bundle) <= 1024) ? 'UNSUPPORTED_PROFILE' : c.expect;
+  && wellFormedFormatVersion(c.bundle?.schema_version) && !deeperThan(c.bundle, 1024)) ? 'UNSUPPORTED_PROFILE' : c.expect;
 console.log(`Node.js ${process.versions.node}: ML-DSA in node:crypto ${NODE_HAS_MLDSA ? 'present' : 'absent (reference and aga-verify must return UNSUPPORTED_PROFILE on v2)'}`);
 
 let caseNo = 0;
