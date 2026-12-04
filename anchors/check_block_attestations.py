@@ -57,6 +57,10 @@ def main(require, named):
             dtf = DetachedTimestampFile.deserialize(StreamDeserializationContext(f))
         with open(target, "rb") as f:
             data = f.read()
+        if not data:
+            print(f"FAIL {proof}: {target} is empty")
+            failures += 1
+            continue
         if file_digest(dtf, data) != dtf.file_digest:
             print(f"FAIL {proof}: the proof does not commit to {target}")
             failures += 1
