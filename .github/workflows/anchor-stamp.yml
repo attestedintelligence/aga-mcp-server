@@ -60,7 +60,10 @@ jobs:
       - name: Require a block attestation on every proof
         if: inputs.mode == 'check'
         run: python anchors/check_block_attestations.py --require
+      # Upload even when a check fails: an upgrade that completed is kept, and the
+      # failing check is still visible as the run's result.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
           name: anchors-ots-${{ inputs.mode }}-${{ github.run_id }}
           path: anchors/*/*.ots
