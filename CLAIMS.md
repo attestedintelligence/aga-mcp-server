@@ -642,10 +642,14 @@ if grep -rliE 'timestamp-query|timestamp-reply|rfc ?3161|opentimestamps' "$W/mcp
 
 > Key transition statements, each signed by an identity's old and new keys and anchored the same day, are planned, and until the company has an offline root identity such a statement cannot protect an identity whose old key was stolen or forged before the statement was anchored; today the company has published none.
 
-This line describes work that is not released, so its command checks only the clause about today: the only anchor this repository publishes is 0001, and its statement is the manifest statement of S20, not a key transition.
+This line describes work that is not released, so its command checks only the clause about today: no anchor statement in this repository is a key transition statement. The first line shows the pattern does match such a statement, so the loop's silence means something; release anchors added later keep the line true.
 
 ```sh
-test "$(ls -d anchors/[0-9]*)" = anchors/0001
-has 'This statement commits to a private manifest' < anchors/0001/statement.txt
-if grep -iF 'key transition' anchors/0001/statement.txt; then false; fi
+printf 'Key transition: the old key and the new key of aga-demo-001\n' | grep -iE 'key transition|transition statement|old key|new key' > /dev/null
+n=0
+for s in anchors/[0-9]*/statement.txt; do
+  if grep -iE 'key transition|transition statement|old key|new key' "$s"; then false; fi
+  n=$((n + 1))
+done
+test "$n" -ge 1
 ```
