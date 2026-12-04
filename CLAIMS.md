@@ -36,7 +36,7 @@ curl -fsS "$GATEWAY/bundle" -o "$W/gateway-bundle.json"
 curl -fsS "$GATEWAY/health" -o "$W/gateway-health.json"
 curl -fsS https://registry.npmjs.org/-/npm/v1/keys -o "$W/npm-keys.json"
 test "$(sha256sum fixtures/cross-stack/vectors-v2.json | cut -d ' ' -f 1)" = "$(cut -d ' ' -f 1 fixtures/cross-stack/vectors-v2.sha256)"
-node -e 'const fs = require("fs"); const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); fs.writeFileSync(process.argv[2], JSON.stringify(d.valid_bundle.bundle)); fs.writeFileSync(process.argv[3], d.valid_bundle.pinned_public_key); fs.writeFileSync(process.argv[4], JSON.stringify(d.adversarial[0].bundle));' fixtures/cross-stack/vectors-v2.json "$W/v2.json" "$W/v2.pin" "$W/v2-tampered.json"
+node -e 'const fs = require("fs"); const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); fs.writeFileSync(process.argv[2], JSON.stringify(d.valid_bundle.bundle)); fs.writeFileSync(process.argv[3], d.valid_bundle.pinned_public_key);' fixtures/cross-stack/vectors-v2.json "$W/v2.json" "$W/v2.pin"
 cat > "$W/sigs.py" <<'PY'
 """Signature checks through OpenSSL, each with a control that must fail."""
 import base64, json, subprocess, tempfile, textwrap
@@ -374,31 +374,39 @@ has 'if receipt.get("algorithm") != "Ed25519-SHA256-JCS":' < "$A/bundle/verify.p
 
 > This repository's JavaScript and Go reference verifiers in `aga-receipt-spec/verify`, and the Go verifier in `aga-receipt-spec/verify/v2`, implement the composite profile (the JavaScript one on Node.js 24.6.0 or later, whose `node:crypto` provides ML-DSA), and the Python reference verifier in `aga-receipt-spec/verify` reports a bundle under that profile as unsupported, with exit code 3.
 
-The bundle is the valid composite bundle of the pinned corpus `fixtures/cross-stack/vectors-v2.json`, whose hash the setup checks. Each of the three verifiers that implement the profile verifies it under its pinned key, reports the key as pinned, and fails the corpus's first tampered copy; the workflow runs Node.js 24, whose current release provides ML-DSA. The Python verifier exits 3 on it.
+The bundle is the valid composite bundle of the pinned corpus `fixtures/cross-stack/vectors-v2.json`, whose hash the setup checks. Each of the three verifiers that implement the profile verifies it under its pinned key and reports the key as pinned. Each then fails, at the signature check, the four S2 component vectors of the negative corpus (`fixtures/negative/vectors`, which the `negative-corpus` workflow regenerates and compares): in each, one component of one signature is wrong and the other is valid, in a receipt or in the checkpoint, with the chain, tree and checkpoint rebuilt so that only that signature's check can fail. A verifier that checked neither component, or skipped either one, would verify one of them. The workflow runs Node.js 24, whose current release provides ML-DSA. The Python verifier exits 3 on the valid bundle.
 
 ```sh
 V=aga-receipt-spec/verify
+N=fixtures/negative/vectors
 PIN="$(cat "$W/v2.pin")"
 node "$V/verify-sep.mjs" "$W/v2.json" --pubkey "$PIN" > "$W/s14.out"
 has 'OVERALL: VERIFIED' < "$W/s14.out"
 has 'key trust: pinned' < "$W/s14.out"
-rc=0
-node "$V/verify-sep.mjs" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
-test "$rc" = 1
 go build -o "$W/verify-go" "$V/verify.go"
 "$W/verify-go" "$W/v2.json" --pubkey "$PIN" > "$W/s14.out"
 has 'OVERALL: VERIFIED' < "$W/s14.out"
 has 'key trust: pinned' < "$W/s14.out"
-rc=0
-"$W/verify-go" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
-test "$rc" = 1
 GOFLAGS=-mod=mod go -C "$V/v2" build -o "$W/verify-go-v2" .
 "$W/verify-go-v2" "$W/v2.json" --pubkey "$PIN" > "$W/s14.out"
 has 'OVERALL: VERIFIED' < "$W/s14.out"
 has 'key trust: pinned' < "$W/s14.out"
-rc=0
-"$W/verify-go-v2" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
-test "$rc" = 1
+for pair in receipt_signatures/s2-receipt-mldsa-flipped receipt_signatures/s2-receipt-ed25519-flipped signed_checkpoint/s2-checkpoint-mldsa-flipped signed_checkpoint/s2-checkpoint-ed25519-flipped; do
+  step="${pair%/*}"
+  t="${pair#*/}"
+  rc=0
+  node "$V/verify-sep.mjs" "$N/$t.json" > "$W/s14.out" 2>&1 || rc=$?
+  test "$rc" = 1
+  has "FAIL  $step" < "$W/s14.out"
+  rc=0
+  "$W/verify-go" "$N/$t.json" > "$W/s14.out" 2>&1 || rc=$?
+  test "$rc" = 1
+  has "FAIL  $step" < "$W/s14.out"
+  rc=0
+  "$W/verify-go-v2" "$N/$t.json" > "$W/s14.out" 2>&1 || rc=$?
+  test "$rc" = 1
+  has "FAIL  $step" < "$W/s14.out"
+done
 rc=0
 python3 "$V/verify.py" "$W/v2.json" > "$W/s14.out" 2>&1 || rc=$?
 test "$rc" = 3

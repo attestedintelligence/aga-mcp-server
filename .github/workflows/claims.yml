@@ -16,6 +16,7 @@ on:
       - anchors/**
       - aga-receipt-spec/verify/**
       - fixtures/cross-stack/vectors-v2.*
+      - fixtures/negative/vectors/s2-*-flipped.json
       - .github/workflows/claims.yml
   push:
     branches: [main]
@@ -27,6 +28,7 @@ on:
       - anchors/**
       - aga-receipt-spec/verify/**
       - fixtures/cross-stack/vectors-v2.*
+      - fixtures/negative/vectors/s2-*-flipped.json
       - .github/workflows/claims.yml
   schedule:
     - cron: '17 6 * * 1'
