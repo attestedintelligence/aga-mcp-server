@@ -948,6 +948,9 @@ func checkUnambiguous(raw []byte) error {
 	if !utf8.Valid(raw) {
 		return errors.New("not valid UTF-8")
 	}
+	if hasUnpairedSurrogateEscape(raw) {
+		return errors.New("a string holds an unpaired surrogate escape")
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err := walkJSONValue(dec, 0); err != nil {
@@ -957,6 +960,78 @@ func checkUnambiguous(raw []byte) error {
 		return errors.New("content after the JSON value")
 	}
 	return nil
+}
+
+// hasUnpairedSurrogateEscape reports whether a JSON string in raw holds a \u escape in
+// D800-DFFF that is not one half of a high-low pair. encoding/json decodes such an escape to
+// U+FFFD, so two different texts would read as one value, while the JavaScript verifiers keep
+// the lone surrogate and fail it (VERIFICATION_RULE.md section 4, before step 1). Unescaped
+// surrogates cannot occur in valid UTF-8, which checkUnambiguous checks first. A malformed
+// escape returns false here and is refused by the decoder. Same as ../verify.go.
+func hasUnpairedSurrogateEscape(raw []byte) bool {
+	inString := false
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if !inString {
+			if c == '"' {
+				inString = true
+			}
+			continue
+		}
+		if c == '"' {
+			inString = false
+			continue
+		}
+		if c != '\\' {
+			continue
+		}
+		if i+1 >= len(raw) {
+			return false
+		}
+		if raw[i+1] != 'u' {
+			i++ // skip the escaped character
+			continue
+		}
+		u, ok := hex4(raw, i+2)
+		if !ok {
+			return false
+		}
+		if u >= 0xDC00 && u <= 0xDFFF {
+			return true // a low surrogate with no high surrogate before it
+		}
+		if u >= 0xD800 && u <= 0xDBFF {
+			if i+11 < len(raw) && raw[i+6] == '\\' && raw[i+7] == 'u' {
+				if l, ok := hex4(raw, i+8); ok && l >= 0xDC00 && l <= 0xDFFF {
+					i += 11 // the pair's two escapes
+					continue
+				}
+			}
+			return true // a high surrogate not followed at once by a low one
+		}
+		i += 5
+	}
+	return false
+}
+
+// hex4 reads the four hex digits of a \u escape starting at raw[at].
+func hex4(raw []byte, at int) (rune, bool) {
+	if at+4 > len(raw) {
+		return 0, false
+	}
+	var u rune
+	for _, c := range raw[at : at+4] {
+		switch {
+		case c >= '0' && c <= '9':
+			u = u<<4 | rune(c-'0')
+		case c >= 'a' && c <= 'f':
+			u = u<<4 | rune(c-'a'+10)
+		case c >= 'A' && c <= 'F':
+			u = u<<4 | rune(c-'A'+10)
+		default:
+			return 0, false
+		}
+	}
+	return u, true
 }
 
 func walkJSONValue(dec *json.Decoder, depth int) error {

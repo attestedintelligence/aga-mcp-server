@@ -3,10 +3,13 @@
  * compared after escape decoding, so "a" and "a" are one name), and input nested deeper than a
  * limit, before JSON.parse. JSON.parse, Go's encoding/json and Python's json keep the LAST of repeated
  * members while other readers keep the first, so a signed object with a repeated member can show two
- * readers two different values under one valid signature (VERIFICATION_RULE.md section 4, step 4).
+ * readers two different values under one valid signature (VERIFICATION_RULE.md section 4, before
+ * step 1). It also rejects a string or member name holding an unpaired surrogate (a lone \uD800-\uDFFF
+ * escape): Go's encoding/json decodes one to U+FFFD, so the same text would read differently there.
  *
- * The proxy parses policies and wire messages with the default limits. Bundle verification passes
- * no node limit, because a large bundle legitimately has more than 100000 values.
+ * Inside this package, bundle verification (verifySepBundleText) is its only caller, and passes no
+ * node limit, because a large bundle legitimately has more than 100000 values; the proxy parses
+ * policies and wire messages with its own copy, src/proxy/strict-json.ts.
  */
 export interface StrictJsonLimits {
   /** Deepest nesting accepted. Default 1024. */
@@ -17,6 +20,7 @@ export interface StrictJsonLimits {
 
 const NUMBER_OR_LITERAL = /(?:null|true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/y;
 const WHITESPACE = /[\x20\t\r\n]/;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 export function parseUnambiguousJson(raw: string, limits: StrictJsonLimits = {}): unknown {
   // Higher than the signed-argument canonicalization limit so attributable tool
@@ -30,7 +34,10 @@ export function parseUnambiguousJson(raw: string, limits: StrictJsonLimits = {})
     const start = at++;
     while (at < raw.length) {
       const c = raw[at++]!;
-      if (c === '"') return JSON.parse(raw.slice(start, at)) as string;
+      if (c === '"') {
+        const s = JSON.parse(raw.slice(start, at)) as string;
+        return LONE_SURROGATE.test(s) ? fail() : s;
+      }
       if (c === '\\') at++;
     }
     return fail();

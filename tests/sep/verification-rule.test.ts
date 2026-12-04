@@ -122,7 +122,7 @@ describe('pins (rule section 5)', () => {
   });
 });
 
-describe('repeated member names (step 4)', () => {
+describe('repeated member names (reading the text, before step 1)', () => {
   it('are FAILED on the text, whichever value a parser keeps', () => {
     const text = JSON.stringify(build(ED));
     expect(verifySepBundleText(text).verdict).toBe('VERIFIED');
@@ -150,5 +150,15 @@ describe('the unambiguous parser', () => {
     expect(() => parseUnambiguousJson(deep, { maxNodes: Infinity })).toThrow();
     expect(proxyParse('{"a":1,"b":[true,null,-2.5e3]}')).toEqual({ a: 1, b: [true, null, -2500] });
     expect(() => proxyParse('{"a":1,"a":1}')).toThrow();
+  });
+  it('refuses an unpaired surrogate escape in a value or a name, and keeps a pair', () => {
+    for (const bad of ['"\\ud800"', '"\\udfff"', '"a\\ud83d"', '"\\ude00b"', '{"\\ud800":1}', '["x","\\udbff\\u0041"]']) {
+      expect(() => parseUnambiguousJson(bad, { maxNodes: Infinity }), bad).toThrow();
+    }
+    expect(parseUnambiguousJson('"\\ud83d\\ude00"')).toBe('\u{1F600}');
+    expect(parseUnambiguousJson('{"\\ud83d\\ude00":"\\ufffd"}')).toEqual({ '\u{1F600}': '\u{FFFD}' });
+    // A lone surrogate in a signed value is refused before step 1, whatever the signature covers.
+    const text = JSON.stringify(build(ED)).replace('"reason":"', '"reason":"\\ud800');
+    expect(verifySepBundleText(text)).toMatchObject({ verdict: 'FAILED', reason: 'malformed' });
   });
 });

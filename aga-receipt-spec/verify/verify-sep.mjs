@@ -52,10 +52,12 @@ const PROOF_FIELDS = ['leaf_hash', 'leaf_index', 'siblings', 'directions', 'merk
 // instead of crashing. Mirrors src/sep/canonical.ts byte-for-byte (string concat, lexicographic keys).
 const MAX_CANON_DEPTH = 100;
 // Lone (unpaired) UTF-16 surrogate detector: a high surrogate not followed by a low surrogate, or a
-// low surrogate not preceded by a high surrogate. Such a string is INVALID Unicode that Go and Python
-// cannot UTF-8-encode (so they reject the bundle). JS would otherwise map it to U+FFFD self-consistently
-// and VERIFY: a cross-stack split. Throw on it (caught by verifySepBundle's try/catch -> FAILED) so all
-// six agree. Valid surrogate PAIRS (astral chars / emoji) do NOT match and canonicalize unchanged. [C2]
+// low surrogate not preceded by a high surrogate. Such a string is invalid Unicode. Go's encoding/json
+// does NOT reject a lone \uD800-\uDFFF escape: it decodes it to U+FFFD, so the text parser
+// (parseUnambiguousJson below) and both Go verifiers refuse it before decoding, and every verifier
+// reads the bytes the same way (VERIFICATION_RULE.md section 4, before step 1). canon throws on it
+// too, for a value handed to verifySepBundle already parsed. Valid surrogate PAIRS (astral chars,
+// emoji) do not match and canonicalize unchanged. [C2]
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 // Safe-integer floor (cross-stack numeric agreement, R3): reject any JSON number that is not a
 // JS SAFE INTEGER, an integer with |value| <= 2^53-1 (Number.MAX_SAFE_INTEGER). JS JSON.parse
@@ -210,7 +212,10 @@ const structuralOk = (env, suite) => {
  */
 export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
   const allow = opts.allow ?? ALLOW_LISTS['legacy-ok'];
-  const pinned = expectedPublicKey !== undefined && expectedPublicKey !== null;
+  // Only an omitted pin (undefined) means "no pin". Any other value, null included, is a pin and is
+  // judged at step 1, as in src/sep/verify.ts and aga-verify, so a caller's failed key lookup can
+  // never turn into an integrity-only check.
+  const pinned = expectedPublicKey !== undefined;
   const env = isObject(bundle) ? bundle : {};
   const alg = env.algorithm;
   const fv = env.schema_version;
@@ -348,7 +353,8 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
 
 /**
  * Unambiguous JSON: rejects any object with two members of the same name (compared after escape
- * decoding) and nesting deeper than 1024, then JSON.parse. Mirrors src/sep/strict-json.ts.
+ * decoding), any string or member name holding an unpaired surrogate, and nesting deeper than 1024,
+ * then JSON.parse. Mirrors src/sep/strict-json.ts.
  */
 export function parseUnambiguousJson(raw) {
   let at = 0;
@@ -359,7 +365,10 @@ export function parseUnambiguousJson(raw) {
     const start = at++;
     while (at < raw.length) {
       const c = raw[at++];
-      if (c === '"') return JSON.parse(raw.slice(start, at));
+      if (c === '"') {
+        const s = JSON.parse(raw.slice(start, at));
+        return LONE_SURROGATE.test(s) ? fail() : s;
+      }
       if (c === '\\') at++;
     }
     return fail();
@@ -398,7 +407,7 @@ export function verifySepBundleText(raw, expectedPublicKey, opts = {}) {
   try { bundle = parseUnambiguousJson(raw); }
   catch {
     return { verdict: 'FAILED', reason: 'malformed', note: 'the bundle is not JSON, repeats a member name in some object, or nests too deeply',
-      issuerVerified: false, pinned: expectedPublicKey !== undefined && expectedPublicKey !== null, suiteClass: null, keyTrust: 'none',
+      issuerVerified: false, pinned: expectedPublicKey !== undefined, suiteClass: null, keyTrust: 'none',
       timeEvidence: 'signer-clock', continuity: 'not-applicable', steps: [{ name: 'unambiguous_json', ok: false }] };
   }
   return verifySepBundle(bundle, expectedPublicKey, opts);

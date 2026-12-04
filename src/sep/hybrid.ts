@@ -10,21 +10,24 @@
  *   composite    : len32(a) || a || len32(b) || b   (len32 = 4-byte big-endian uint32)
  *                  a = ML-DSA-65 component, b = Ed25519 component (for both keys and signatures)
  *   ML-DSA-65    : FIPS 204, EXTERNAL interface, EMPTY context, DETERMINISTIC (rnd = zeros).
- *   Ed25519      : RFC 8032, strict (zip215:false) with small-order public-key rejection.
+ *   Ed25519      : RFC 8032, signed with @noble/ed25519 and verified through node:crypto (the
+ *                  cofactorless equation, as the v1 suite and every other verifier), with
+ *                  small-order and non-canonical public-key rejection.
  *   acceptance   : AND — both component signatures must verify; no partial acceptance.
  *
  * The zero-dependency verifiers (aga-receipt-spec/verify/verify-sep.mjs and aga-verify) do NOT import
  * this: they verify the same composite through node:crypto, which has ML-DSA from Node.js 24.6.0. The
- * agile engine verifies it here, through the @noble dependency, on every supported Node.js.
+ * agile engine verifies it here on every supported Node.js: the ML-DSA-65 component through
+ * @noble/post-quantum, the Ed25519 component through node:crypto.
  */
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import * as ed from '@noble/ed25519';
 import { sha512 } from '@noble/hashes/sha512';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
-import type { SepSigner } from './crypto.js';
+import { verifyEd25519, type SepSigner } from './crypto.js';
 
-// @noble/ed25519 v2 needs a synchronous SHA-512 hook for synchronous sign/verify. Wiring it from
-// @noble/hashes keeps the stack dependency-pure (no node:crypto in the composite path).
+// @noble/ed25519 v2 needs a synchronous SHA-512 hook for synchronous signing. It is wired from
+// @noble/hashes; the Ed25519 component is verified through node:crypto (edVerifyHardened below).
 ed.etc.sha512Sync = (...m: Uint8Array[]): Uint8Array => sha512(ed.etc.concatBytes(...m));
 
 /** The composite algorithm identifier, shared with AGA Go + VerifyBundle. */
@@ -119,16 +122,15 @@ export function signHybrid(message: string, sk: HybridSecretKey): string {
   return bytesToHex(signHybridBytes(utf8ToBytes(message), sk));
 }
 
-/** Strict, hardened Ed25519 verification over bytes (mirrors the v1 verifyHex hardening). */
+/**
+ * The Ed25519 component, verified exactly as the v1 suite is: through verifyEd25519 (node:crypto,
+ * the cofactorless equation, with the same key floor). @noble/ed25519's verify checks the cofactored
+ * equation, which accepts a signature whose R carries a small-order component that node:crypto and Go
+ * reject, so it is used here for signing only.
+ */
 function edVerifyHardened(edPub: Uint8Array, message: Uint8Array, edSig: Uint8Array): boolean {
   if (edPub.length !== ED25519_PUBLIC_KEY_BYTES || edSig.length !== ED25519_SIGNATURE_BYTES) return false;
-  if (edPub.every((x) => x === 0)) return false; // reject the all-zero (identity) key
-  try {
-    if (ed.ExtendedPoint.fromHex(edPub).isSmallOrder()) return false; // reject small-order
-    return ed.verify(edSig, message, edPub, { zip215: false });
-  } catch {
-    return false;
-  }
+  return verifyEd25519(bytesToHex(edPub), message, bytesToHex(edSig));
 }
 
 /**

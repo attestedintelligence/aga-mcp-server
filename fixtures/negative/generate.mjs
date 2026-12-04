@@ -17,13 +17,14 @@
  *   other  Ed25519 seed of 32 bytes 0x08, for the wrong-pin control
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey, verify as nodeVerify } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import * as ed from '@noble/ed25519';
 import {
   signerFromSeed, hybridSignerFromSeeds, leafHash, merkleRoot, merkleProof,
-  SEP_RECEIPT_VERSION, ALG_HYBRID, ALG_ED25519,
+  SEP_RECEIPT_VERSION, ALG_HYBRID, ALG_ED25519, verifySepBundle, verifySepBundleText,
 } from '../../src/sep/index.ts';
 import { canonicalize } from '../../src/sep/canonical.ts';
 import { encodeComposite, decodeComposite } from '../../src/sep/hybrid.ts';
@@ -124,9 +125,11 @@ function mapSignatures(bundle, f) {
 }
 
 const vectors = new Map();
+// body: a bundle object (written as JSON text), the exact text, or a Buffer of exact bytes (for a
+// vector that is not valid UTF-8).
 function add(id, body, pin) {
   if (vectors.has(id)) throw new Error(`duplicate vector ${id}`);
-  vectors.set(id, { text: typeof body === 'string' ? body : asText(body), pin: pin ?? null });
+  vectors.set(id, { text: typeof body === 'string' || Buffer.isBuffer(body) ? body : asText(body), pin: pin ?? null });
 }
 
 // Controls
@@ -162,7 +165,8 @@ const upper = ED.publicKeyHex.toUpperCase();
 if (upper === ED.publicKeyHex) throw new Error('the test key has no hex letters');
 add('pin-63-hex', s1, ED.publicKeyHex.slice(0, 63));
 add('pin-uppercase', s1, upper);
-add('pin-not-a-point', s1, 'f'.repeat(64));
+// 64 f characters: y = 2^255 - 1, which is at least p. Named pin-not-a-point in the first run.
+add('pin-noncanonical-y', s1, 'f'.repeat(64));
 
 // Non-canonical Ed25519
 {
@@ -227,6 +231,169 @@ add('s2-swapped-components', mapSignatures(s2, (s) => recompose(s, (mldsa, ed) =
 }
 add('s2-receipt-labelled-s1', build(HY, { receiptOver: (i) => (i === 0 ? { algorithm: ALG_ED25519 } : {}) }), HY.publicKeyHex);
 add('s2-pin-ed-half', s2, edOfComposite);
+
+// ---------------------------------------------------------------------------------------------------
+// Added on 2026-12-04 for the section 8 read of T1.1 and T1.2; corpus.json marks each "added".
+
+// The library's own verdict, as a self-check before anything is written: the only step that fails
+// is the one the vector is about. Unpinned, so gateway_key_match does not join in.
+function onlyStepFails(id, bundle, step) {
+  const r = verifySepBundle(bundle);
+  const failing = r.verdict === 'FAILED' ? r.steps.filter((s) => !s.ok).map((s) => s.name) : [`verdict ${r.verdict}`];
+  if (failing.length !== 1 || failing[0] !== step) throw new Error(`${id}: expected only ${step} to fail in the library, got ${failing.join(', ')}`);
+  return bundle;
+}
+// The library's text reader must refuse the text before step 1.
+function refusedAsText(id, text) {
+  const r = verifySepBundleText(text);
+  if (r.verdict !== 'FAILED' || r.reason !== 'malformed') throw new Error(`${id}: the library's text reader did not refuse it (${r.verdict})`);
+  return text;
+}
+
+// A signer that hands signature number `call` (counting from 0: the receipts in order, then the
+// checkpoint) and its message to f. build() rebuilds the chain, the tree and the checkpoint over
+// what f returns, so the changed signature is the only check that can fail.
+function signerChanging(base, call, f) {
+  let n = 0;
+  return {
+    algorithm: base.algorithm, publicKeyHex: base.publicKeyHex,
+    sign: (m) => { const s = base.sign(m); return n++ === call ? f(s, m) : s; },
+  };
+}
+
+// S2 components. One bit of byte 1000 of the ML-DSA-65 signature, or of byte 40 of the Ed25519
+// signature (in S), flipped; the other component is untouched. A verifier that skipped either
+// component would return VERIFIED on the matching vectors (fixtures/negative/component-control.mjs).
+const flipBit = (u8, at) => { const c = Uint8Array.from(u8); c[at] ^= 0x01; return c; };
+const wrongMldsa = (hex) => recompose(hex, (mldsa, edSig) => encodeComposite(flipBit(mldsa, 1000), edSig));
+const wrongEd = (hex) => recompose(hex, (mldsa, edSig) => encodeComposite(mldsa, flipBit(edSig, 40)));
+add('s2-receipt-mldsa-flipped', onlyStepFails('s2-receipt-mldsa-flipped', build(signerChanging(HY, 0, wrongMldsa)), 'receipt_signatures'), HY.publicKeyHex);
+add('s2-receipt-ed25519-flipped', onlyStepFails('s2-receipt-ed25519-flipped', build(signerChanging(HY, 0, wrongEd)), 'receipt_signatures'), HY.publicKeyHex);
+add('s2-checkpoint-mldsa-flipped', onlyStepFails('s2-checkpoint-mldsa-flipped', build(signerChanging(HY, 2, wrongMldsa)), 'signed_checkpoint'), HY.publicKeyHex);
+add('s2-checkpoint-ed25519-flipped', onlyStepFails('s2-checkpoint-ed25519-flipped', build(signerChanging(HY, 2, wrongEd)), 'signed_checkpoint'), HY.publicKeyHex);
+
+// Ed25519 in BigInt, only to build signatures whose R carries the point of order 2 (VERIFICATION_RULE.md
+// section 2). Twisted Edwards curve -x^2 + y^2 = 1 + d x^2 y^2 over p = 2^255 - 19 (RFC 8032 section 5.1).
+const FIELD_P = (1n << 255n) - 19n;
+const fmod = (a) => ((a % FIELD_P) + FIELD_P) % FIELD_P;
+const fpow = (b, e) => { let r = 1n; let x = fmod(b); for (let k = e; k > 0n; k >>= 1n) { if (k & 1n) r = fmod(r * x); x = fmod(x * x); } return r; };
+const finv = (a) => fpow(a, FIELD_P - 2n);
+const CURVE_D = fmod(-121665n * finv(121666n));
+const BASE = [
+  15112221349535400772501151409588531511454012693041857206046113283949847762202n,
+  46316835694926478169428394003475163141307993866256225615783033603165251855960n,
+];
+const onCurve = ([x, y]) => fmod(y * y - x * x - 1n - CURVE_D * x * x * y * y) === 0n;
+if (!onCurve(BASE)) throw new Error('the base point constant is not on the curve');
+const padd = ([x1, y1], [x2, y2]) => {
+  const t = fmod(CURVE_D * x1 * x2 * y1 * y2);
+  return [fmod((x1 * y2 + y1 * x2) * finv(1n + t)), fmod((y1 * y2 + x1 * x2) * finv(1n - t))];
+};
+const pmul = (scalar, point) => {
+  let r = [0n, 1n];
+  let q = point;
+  for (let k = scalar; k > 0n; k >>= 1n) { if (k & 1n) r = padd(r, q); q = padd(q, q); }
+  return r;
+};
+const leInt = (b) => { let v = 0n; for (let i = b.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(b[i]); return v; };
+const le32 = (value) => { const b = Buffer.alloc(32); let v = value; for (let i = 0; i < 32; i++) { b[i] = Number(v & 0xffn); v >>= 8n; } return b; };
+const encodePoint = ([x, y]) => { const b = le32(y); if (x & 1n) b[31] |= 0x80; return b; };
+const sha512 = (...parts) => createHash('sha512').update(Buffer.concat(parts)).digest();
+const ED25519_SPKI = Buffer.from('302a300506032b6570032100', 'hex');
+
+/**
+ * RFC 8032 signing, except that R is r*B plus (0, -1), the point of order 2, and S = r + k*a is
+ * computed over that R. Then [S]B - [k]A = r*B, whose encoding is not R, so the check of
+ * VERIFICATION_RULE.md section 2 fails it, while [8]([S]B - [k]A - R) = [8](0, -1) = 0, so a
+ * cofactored check passes it. Before writing, it checks both: node:crypto must reject the signature
+ * and @noble/ed25519, which the library used to verify S2's Ed25519 component, must accept it.
+ */
+function torsionSignature(seed, publicKeyHex, message) {
+  const h = sha512(Buffer.from(seed));
+  const head = Buffer.from(h.subarray(0, 32));
+  head[0] &= 248; head[31] &= 127; head[31] |= 64;
+  const a = leInt(head);
+  const A = encodePoint(pmul(a, BASE));
+  if (A.toString('hex') !== publicKeyHex) throw new Error('torsion: the BigInt arithmetic does not give the public key');
+  const M = Buffer.from(message, 'utf8');
+  const r = leInt(sha512(h.subarray(32), M)) % ORDER_L;
+  const [rx, ry] = pmul(r, BASE);
+  const R = encodePoint([fmod(-rx), fmod(-ry)]); // (x, y) + (0, -1) = (-x, -y)
+  const k = leInt(sha512(R, A, M)) % ORDER_L;
+  const signature = Buffer.concat([R, le32((r + k * a) % ORDER_L)]);
+  const key = createPublicKey({ key: Buffer.concat([ED25519_SPKI, A]), format: 'der', type: 'spki' });
+  if (nodeVerify(null, M, key, signature)) throw new Error('torsion: node:crypto accepted the signature');
+  if (!ed.verify(signature, M, A, { zip215: false })) {
+    throw new Error('torsion: @noble/ed25519 rejected the signature, so its verify is not cofactored and the vector shows nothing new');
+  }
+  return signature.toString('hex');
+}
+const SEED_S1 = new Uint8Array(32).fill(0x07);    // the seed of ED
+const SEED_S2_ED = new Uint8Array(32).fill(0x0d); // the Ed25519 seed of HY
+add('s1-ed25519-torsion-r', onlyStepFails('s1-ed25519-torsion-r',
+  build(signerChanging(ED, 0, (_s, m) => torsionSignature(SEED_S1, ED.publicKeyHex, m))), 'receipt_signatures'), ED.publicKeyHex);
+add('s2-ed25519-torsion-r', onlyStepFails('s2-ed25519-torsion-r',
+  build(signerChanging(HY, 0, (s, m) => recompose(s, (mldsa) => encodeComposite(mldsa, fromHex(torsionSignature(SEED_S2_ED, edOfComposite, m)))))),
+  'receipt_signatures'), HY.publicKeyHex);
+
+// Reading the text (VERIFICATION_RULE.md section 4, before step 1).
+const withEnvelopeMember = (text, member) => replaceOnce(text, '"bundle_id":"negative-corpus",', `"bundle_id":"negative-corpus",${member},`);
+const nested = (levels) => '['.repeat(levels) + ']'.repeat(levels);
+const repeatDecision = (text) => replaceOnce(text, '"decision":"PERMITTED"', '"decision":"DENIED","decision":"PERMITTED"');
+{
+  // Receipt 0's reason is U+FFFD when signed; the text writes it as the lone escape \ud800, which
+  // Go's encoding/json decodes to U+FFFD again.
+  const signed = build(ED, { receiptOver: (i) => (i === 0 ? { reason: '\u{FFFD}' } : {}) });
+  const id = 'lone-surrogate-signed-value';
+  add(id, refusedAsText(id, replaceOnce(asText(signed), '"reason":"\u{FFFD}"', '"reason":"\\ud800"')), ED.publicKeyHex);
+}
+add('lone-surrogate-member-names',
+  refusedAsText('lone-surrogate-member-names', withEnvelopeMember(asText(s1), '"\\ud800":1,"\\udbff":2')), ED.publicKeyHex);
+{
+  const bytes = Buffer.from(asText(s1), 'utf8');
+  const needle = Buffer.from('"reason":"negative-corpus-0', 'utf8');
+  const at = bytes.indexOf(needle);
+  if (at === -1 || bytes.indexOf(needle, at + 1) !== -1) throw new Error('expected one reason of receipt 0');
+  const cut = at + needle.length;
+  add('invalid-utf8', Buffer.concat([bytes.subarray(0, cut), Buffer.from([0xff]), bytes.subarray(cut)]), ED.publicKeyHex);
+}
+// The envelope is level 0, so the innermost of n nested arrays in one of its members is at level n.
+{
+  const text = withEnvelopeMember(asText(s1), `"nested":${nested(1024)}`);
+  const r = verifySepBundleText(text, ED.publicKeyHex);
+  if (r.verdict !== 'VERIFIED') throw new Error(`depth-1024-accepted: the library returned ${r.verdict}`);
+  add('depth-1024-accepted', text, ED.publicKeyHex);
+}
+add('depth-1025', refusedAsText('depth-1025', withEnvelopeMember(asText(s1), `"nested":${nested(1025)}`)), ED.publicKeyHex);
+const unknownSuite = build(ED, { alg: UNKNOWN_SUITE });
+add('suite-unknown-depth-1025',
+  refusedAsText('suite-unknown-depth-1025', withEnvelopeMember(asText(unknownSuite), `"nested":${nested(1025)}`)), ED.publicKeyHex);
+add('suite-unknown-dup-member', refusedAsText('suite-unknown-dup-member', repeatDecision(asText(unknownSuite))), ED.publicKeyHex);
+
+// Pins. y = 2 is canonical and not of small order, but (y^2 - 1) / (d y^2 + 1) is not a square
+// modulo p, so no point has this encoding (checked here by Euler's criterion).
+const NOT_ON_CURVE = '02' + '00'.repeat(31);
+{
+  const x2 = fmod(3n * finv(CURVE_D * 4n + 1n));
+  if (fpow(x2, (FIELD_P - 1n) / 2n) !== FIELD_P - 1n) throw new Error('y = 2 is the y of a point after all');
+}
+add('pin-not-on-curve', s1, NOT_ON_CURVE);
+add('pin-not-on-curve-schema-unknown', { ...clone(s1), schema_version: '9.0' }, NOT_ON_CURVE);
+add('pin-malformed-schema-unknown', { ...clone(s1), schema_version: '9.0' }, ED.publicKeyHex.slice(0, 63));
+
+// Allow-lists and usage errors: corpus.json gives the options ("args") the runner passes after
+// the bundle and the pin.
+add('allow-post-quantum-s1', s1, ED.publicKeyHex);
+add('allow-post-quantum-s2', s2, HY.publicKeyHex);
+add('allow-post-quantum-suite-unknown', unknownSuite, ED.publicKeyHex);
+add('allow-post-quantum-pin-malformed', s1, ED.publicKeyHex.slice(0, 63));
+add('allow-post-quantum-pin-not-on-curve', s1, NOT_ON_CURVE);
+add('allow-post-quantum-dup-member', repeatDecision(asText(s1)), ED.publicKeyHex);
+add('allow-list-s1', s1, ED.publicKeyHex);
+add('allow-list-s2-on-s1', s1, ED.publicKeyHex);
+add('allow-legacy-ok-s2', s2, HY.publicKeyHex);
+for (const id of ['usage-allow-empty', 'usage-allow-trailing-comma', 'usage-allow-space', 'usage-allow-twice',
+  'usage-allow-no-value', 'usage-unknown-option']) add(id, s1, ED.publicKeyHex);
 
 // Every corpus id is generated, and nothing else.
 const ids = corpus.vectors.map((v) => v.id);

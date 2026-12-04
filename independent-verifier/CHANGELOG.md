@@ -11,6 +11,8 @@ UNSUPPORTED_PROFILE except the first:
   with zero dependencies (they were FAILED). Where `node:crypto` has no ML-DSA, such a bundle is
   UNSUPPORTED_PROFILE, exit 3, naming that version.
 - A member name repeated in any object is FAILED (it verified, reading the last copy).
+- A string or member name holding an unpaired surrogate escape (a lone `\ud800` to `\udfff`) is FAILED wherever it
+  appears (it was FAILED only inside a signed object; elsewhere, such as an added envelope member, it verified).
 - A missing or malformed `schema_version`, a receipt whose suite differs from the envelope's, and a Merkle
   proof without exactly its five members (`directions` included) are FAILED.
 - A well-formed suite or format version this verifier does not implement is UNSUPPORTED_PROFILE, exit 3 (an
