@@ -12,6 +12,7 @@ It needs no Bitcoin node and no company key. Usage:
     python check_block_attestations.py --require  # also fail if any proof is still pending
 """
 import glob
+import io
 import json
 import sys
 import urllib.request
@@ -30,6 +31,14 @@ def block_merkle_root(base, height):
         return json.load(r)["merkle_root"]
 
 
+def file_digest(dtf, data):
+    # hash_fd is how the reference client hashes a whole file. Calling the op on
+    # the bytes treats them as one message, which the library caps at 4096 bytes;
+    # both token files are larger (digicert.tsr 6074, freetsa.tsr 4675), and the
+    # first upgrade run, 47285773961, failed on the first of them.
+    return dtf.file_hash_op.hash_fd(io.BytesIO(data))
+
+
 def main(require):
     failures, attested, pending = 0, 0, 0
     proofs = sorted(glob.glob("anchors/*/*.ots"))
@@ -42,12 +51,12 @@ def main(require):
             dtf = DetachedTimestampFile.deserialize(StreamDeserializationContext(f))
         with open(target, "rb") as f:
             data = f.read()
-        if dtf.file_hash_op(data) != dtf.file_digest:
+        if file_digest(dtf, data) != dtf.file_digest:
             print(f"FAIL {proof}: the proof does not commit to {target}")
             failures += 1
             continue
         altered = bytes([data[0] ^ 1]) + data[1:]
-        if dtf.file_hash_op(altered) == dtf.file_digest:
+        if file_digest(dtf, altered) == dtf.file_digest:
             print(f"FAIL {proof}: control did not detect a changed byte")
             failures += 1
             continue
