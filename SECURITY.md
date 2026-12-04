@@ -58,7 +58,7 @@ Key areas of concern:
 - `@attested-intelligence/aga-verify`: the first release after 2.2.3, the latest published version.
 - The reference verifiers in `aga-receipt-spec/verify/`, from the commit on this repository's main branch that brings the rule's implementation: `verify-sep.mjs`, `verify.go` (which needs Go 1.27 or later to build) and `v2/verify-v2.go`.
 
-aga-verify and `verify-sep.mjs` verify ML-DSA-65 through `node:crypto`, which has it from Node.js 24.6.0. On an older Node.js they return UNSUPPORTED_PROFILE (exit 3) for a bundle in the post-quantum suite, never VERIFIED. Earlier versions do not apply the rule; [`fixtures/negative/FIRST-RUN.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/fixtures/negative/FIRST-RUN.md) records how each verifier in this repository differed from it before the change.
+aga-verify and `verify-sep.mjs` verify ML-DSA-65 through `node:crypto`, which has it from Node.js 24.6.0. On an older Node.js they return UNSUPPORTED_PROFILE (exit 3) for an otherwise well-formed bundle in the post-quantum suite, and never VERIFIED for any such bundle. Earlier versions do not apply the rule; [`fixtures/negative/FIRST-RUN.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/fixtures/negative/FIRST-RUN.md) records how each verifier in this repository differed from it before the change.
 
 ### Disclosure
 

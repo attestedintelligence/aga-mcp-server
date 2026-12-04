@@ -67,13 +67,13 @@ describe('JS reference: library contract kept for its callers', () => {
     expect(r.keyTrust).toBe('pinned');
   });
 
-  it('an undefined or null pin is no pin (integrity only)', () => {
-    for (const pin of [undefined, null]) {
-      const r = verifySepBundle(s1(), pin);
-      expect(r.verdict).toBe('VERIFIED');
-      expect(r.pinned).toBe(false);
-      expect(r.keyTrust).toBe('none');
-    }
+  it('an omitted pin is no pin (integrity only); a null pin is a malformed pin, as in the library', () => {
+    const none = verifySepBundle(s1(), undefined);
+    expect(none.verdict).toBe('VERIFIED');
+    expect(none.pinned).toBe(false);
+    expect(none.keyTrust).toBe('none');
+    const nul = verifySepBundle(s1(), null);
+    expect(nul).toMatchObject({ verdict: 'FAILED', reason: 'malformed', pinned: true, keyTrust: 'none' });
   });
 
   it('parseAllowList takes the two named lists and well-formed identifiers, and refuses anything else', () => {

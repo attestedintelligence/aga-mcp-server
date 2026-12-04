@@ -95,9 +95,10 @@ export interface VerifyOptions {
 // ── primitives (CANONICAL_CONSTRUCTION_v2.md §1,§3,§5) ────────────────────────
 // Lone (unpaired) UTF-16 surrogate detector: a high surrogate U+D800..U+DBFF not immediately
 // followed by a low surrogate, or a low surrogate not immediately preceded by a high surrogate.
-// Such a string is INVALID Unicode that Go and Python cannot UTF-8-encode (they reject the
-// bundle); JS would otherwise silently map it to U+FFFD and self-consistently VERIFY; a cross-
-// stack split. We throw a CONTROLLED error so the never-throw try/catch -> FAILED on all six.
+// Such a string is invalid Unicode. Go's encoding/json does NOT reject a lone \uD800-\uDFFF
+// escape: it decodes it to U+FFFD. So parseUnambiguousJson (below) and both Go verifiers refuse
+// it before decoding, and every verifier reads the bytes the same way (VERIFICATION_RULE.md
+// section 4, before step 1); canon throws on it too, for a value handed in already parsed.
 // Valid surrogate PAIRS (astral chars / emoji) are NOT matched and canonicalize unchanged.
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
@@ -412,7 +413,8 @@ export function verifySepBundle(bundle: unknown, expectedPublicKey?: string, opt
 
 /**
  * Unambiguous JSON: rejects any object with two members of the same name (compared after escape
- * decoding) and nesting deeper than 1024, then JSON.parse. JSON.parse keeps the LAST of repeated
+ * decoding), any string or member name holding an unpaired surrogate, and nesting deeper than 1024,
+ * then JSON.parse. JSON.parse keeps the LAST of repeated
  * members while other readers keep the first, so a signed object with a repeated member could show
  * two readers two values. Mirrors src/sep/strict-json.ts.
  */
@@ -425,7 +427,10 @@ export function parseUnambiguousJson(raw: string): unknown {
     const start = at++;
     while (at < raw.length) {
       const c = raw[at++]!;
-      if (c === '"') return JSON.parse(raw.slice(start, at)) as string;
+      if (c === '"') {
+        const s = JSON.parse(raw.slice(start, at)) as string;
+        return LONE_SURROGATE.test(s) ? fail() : s;
+      }
       if (c === '\\') at++;
     }
     return fail();

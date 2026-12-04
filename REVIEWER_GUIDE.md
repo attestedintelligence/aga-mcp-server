@@ -70,7 +70,7 @@ npm run conformance:cross-stack    # JS reference + in-server engine + aga-verif
 npm run conformance:cross-stack-v2 # ML-DSA-65+Ed25519-SHA256-JCS: noble engine + Go (CIRCL) + Go (crypto/mldsa),
 #    plus the node:crypto JS reference and aga-verify on Node.js 24.6.0 or later; needs Go 1.27
 node fixtures/negative/run.mjs --vectors fixtures/negative/vectors --results /tmp/negative --gate
-#    VERIFICATION_RULE.md's negative corpus: every verifier's command line on 30 vectors, exit 1 if
+#    VERIFICATION_RULE.md's negative corpus: every verifier's command line on 60 vectors, exit 1 if
 #    any verifier held to the rule departs from it
 ```
 

@@ -1,6 +1,6 @@
 # Negative corpus for the verification rule
 
-Vectors for [`VERIFICATION_RULE.md`](../../VERIFICATION_RULE.md): for each case, a bundle, the pin passed with it, the verdict and exit code the rule expects from each verifier, and what each verifier was predicted to return before the corpus was first run.
+Vectors for [`VERIFICATION_RULE.md`](../../VERIFICATION_RULE.md): for each case, a bundle, the pin passed with it, any options passed after them, the verdict and exit code the rule expects from each verifier, and, for the 30 vectors of the first run, what each verifier was predicted to return before that run. The 30 vectors added on 2026-12-04 for the second reader's findings are marked `added` and carry no prediction; `pin-noncanonical-y` was named `pin-not-a-point` in the first run, whose files keep that name.
 
 | File | What it is |
 |---|---|
@@ -8,6 +8,8 @@ Vectors for [`VERIFICATION_RULE.md`](../../VERIFICATION_RULE.md): for each case,
 | [`PREDICTIONS.md`](PREDICTIONS.md) | The predictions as a table, filed before the first run. |
 | [`generate.mjs`](generate.mjs) | Builds every vector, deterministically, from public test keys. |
 | [`run.mjs`](run.mjs) | Runs every verifier's command line on every vector and writes `RESULTS.md` and `results.json`. |
+| [`component-control.mjs`](component-control.mjs) | Shows that the S2 component vectors fail a verifier that checks only one component: two copies of the JavaScript reference, each skipping one component, return VERIFIED on the vectors whose wrong component they skip. |
+| [`gate-control.mjs`](gate-control.mjs) | Shows that the gate can fail: a changed expected cell fails it and a deleted one stops the run. |
 | [`vectors/`](vectors/) | The generated bundles, `pins.json` (the pin passed with each, or null) and `vectors.sha256`. |
 | [`FIRST-RUN.md`](FIRST-RUN.md) | The first run's results, against the verifiers before any change, and the investigation of every cell that differed from the predictions. |
 
@@ -15,7 +17,7 @@ The verifiers are the runtime (`aga-proxy verify`), `aga-verify`, and the JavaSc
 
 ## Running it
 
-The [`negative-corpus`](../../.github/workflows/negative-corpus.yml) workflow checks that the committed vectors equal a fresh generation (and, as a control, that the check fails on a changed vector), runs every verifier on them on Node 22, 24 and 26 with Go 1.27, gates on the rule, and uploads the results as an artifact. By hand, from the repository root, with Node, Go 1.27 or later and Python 3 on PATH:
+The [`negative-corpus`](../../.github/workflows/negative-corpus.yml) workflow checks that the committed vectors equal a fresh generation (and, as a control, that the check fails on a changed vector), runs every verifier on them on Node 22, 24 and 26 with Go 1.27, gates on the rule, runs both control scripts, and uploads the results and the fresh generation as artifacts. By hand, from the repository root, with Node, Go 1.27 or later and Python 3 on PATH:
 
 ```sh
 npm ci && npm run build
@@ -24,9 +26,9 @@ npx tsx fixtures/negative/generate.mjs --check
 node fixtures/negative/run.mjs --vectors fixtures/negative/vectors --results /tmp/negative-results --gate
 ```
 
-`run.mjs` reads each verifier's exit code as the rule's codes (0 verified, 1 failed, 2 usage error, 3 unsupported profile, 4 failed for policy). With `--gate` it exits 1 when any cell held to the rule differs from what the rule expects. Without it the run only observes, as the first run did: a difference from the rule is reported, not failed. Either way it exits 1 if a verifier errors, if the two controls (`s1-valid-pinned` verified and `pin-wrong-key` failed, in the JavaScript reference) do not hold, so that the run can always see both outcomes, or if its ML-DSA probe finds nothing on a Node.js of 24.6.0 or later.
+`run.mjs` reads each verifier's exit code as the rule's codes (0 verified, 1 failed, 2 usage error, 3 unsupported profile, 4 failed for policy). With `--gate` it exits 1 when any cell held to the rule differs from what the rule expects. Without it the run only observes, as the first run did: a difference from the rule is reported, not failed. Either way it exits 1 if a verifier errors, if the two controls (`s1-valid-pinned` verified and `pin-wrong-key` failed, in the JavaScript reference) do not hold, so that the run can always see both outcomes, if its ML-DSA probe finds nothing on a Node.js of 24.6.0 or later, if a vector lacks an expected cell for a verifier held to the rule, or if the held cells that ran are not every vector times every held verifier run. A vector's `args` (an allow-list, or a usage error) are passed after the bundle and the pin; the Python verifiers do not take them and are not run on those vectors.
 
-aga-verify and the JavaScript reference verify ML-DSA-65+Ed25519-SHA256-JCS through `node:crypto`, which has ML-DSA from Node.js 24.6.0; `corpus.json` marks them `"needs": "node-mldsa"`. On a Node.js without it they do not implement that suite, so on the five S2 vectors that give `without_node_mldsa` they are expected to return that value, UNSUPPORTED_PROFILE (exit 3), and not their expected cell. The mark and the field replace the earlier notation, in which aga-verify's expected cells on those vectors listed both results separated by `|`; `PREDICTIONS.md`, filed before the first run, keeps it as filed ("V 0 or S 3"). Under the old notation the JavaScript reference had no such allowance, and an S3 from aga-verify on Node.js 24 would have been accepted.
+aga-verify and the JavaScript reference verify ML-DSA-65+Ed25519-SHA256-JCS through `node:crypto`, which has ML-DSA from Node.js 24.6.0; `corpus.json` marks them `"needs": "node-mldsa"`. On a Node.js without it they do not implement that suite, so on the twelve S2 vectors that give `without_node_mldsa` they are expected to return that value, UNSUPPORTED_PROFILE (exit 3), and not their expected cell. The mark and the field replace the earlier notation, in which aga-verify's expected cells on the first five of those vectors listed both results separated by `|`; `PREDICTIONS.md`, filed before the first run, keeps it as filed ("V 0 or S 3"). Under the old notation the JavaScript reference had no such allowance, and an S3 from aga-verify on Node.js 24 would have been accepted.
 
 ### On the published bytes
 

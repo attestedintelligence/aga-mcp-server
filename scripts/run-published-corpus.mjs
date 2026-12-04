@@ -12,7 +12,9 @@
  * reported, not gated. So the job passes before those releases and holds each to the rule once it is
  * `latest`.
  * --candidate runs the same path on tarballs packed from this checkout, gating both: the control that
- * the path can see a verifier meet the rule, and fail one that does not.
+ * the path can see a verifier meet the rule. That the gate fails a verifier departing from the rule
+ * is shown on run.mjs itself (fixtures/negative/gate-control.mjs), and a registry run of a version
+ * before the rule shows departures being seen and reported without gating.
  * The runtime's tarball is installed with its dependencies and with install scripts disabled;
  * aga-verify has no dependencies and is only unpacked. Exits 1 if a gated run fails or any run finds
  * the harness untrustworthy, 2 on a usage error.

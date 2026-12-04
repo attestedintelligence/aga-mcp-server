@@ -14,6 +14,7 @@ on:
       - 'fixtures/cross-stack/**'
       - 'src/sep/**'
       - 'src/proxy/index.ts'
+      - 'src/server.ts'
       - 'independent-verifier/**'
       - 'aga-receipt-spec/verify/**'
       - 'package-lock.json'
@@ -26,6 +27,7 @@ on:
       - 'fixtures/cross-stack/**'
       - 'src/sep/**'
       - 'src/proxy/index.ts'
+      - 'src/server.ts'
       - 'independent-verifier/**'
       - 'aga-receipt-spec/verify/**'
       - 'package-lock.json'
@@ -63,11 +65,27 @@ jobs:
       - name: The committed vectors equal a fresh generation
         run: |
           set -euo pipefail
+          npx tsx fixtures/negative/generate.mjs --out "$RUNNER_TEMP/fresh-vectors"
           npx tsx fixtures/negative/generate.mjs --check
+      - name: Keep the fresh generation
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: negative-vectors-fresh-node${{ matrix.node }}
+          path: ${{ runner.temp }}/fresh-vectors
+          if-no-files-found: warn
       - name: Run every verifier on every committed vector, gating on the rule
         run: |
           set -euo pipefail
           node fixtures/negative/run.mjs --vectors fixtures/negative/vectors --results "$RUNNER_TEMP/results" --gate
+      - name: Control, each S2 component vector fails a verifier that skips that component
+        run: |
+          set -euo pipefail
+          node fixtures/negative/component-control.mjs --vectors fixtures/negative/vectors
+      - name: Control, the gate fails on a changed or a deleted expected cell
+        run: |
+          set -euo pipefail
+          node fixtures/negative/gate-control.mjs --vectors fixtures/negative/vectors
       - name: Control, the check fails on a changed vector
         run: |
           set -uo pipefail
