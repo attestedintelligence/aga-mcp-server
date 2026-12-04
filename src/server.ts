@@ -179,7 +179,7 @@ export async function createAGAServer(): Promise<McpServer> {
       evidence_items: z.array(z.object({ label: z.string(), content: z.string() })).default([]),
       behavioral_baseline: z.object({
         permitted_tools: z.array(z.string()),
-        rate_limits: z.record(z.number()),
+        rate_limits: z.record(z.string(), z.number()),
         forbidden_sequences: z.array(z.array(z.string())),
         window_ms: z.number(),
       }).optional(),
@@ -337,7 +337,7 @@ export async function createAGAServer(): Promise<McpServer> {
     { bundle: z.any(), pinned_public_key: z.string().optional() },
     async ({ bundle, pinned_public_key }) => {
       try { return j(verifySepBundle(bundle, pinned_public_key)); }
-      catch (e) { return j({ verdict: 'FAILED', summary: 'FAILED — could not parse or verify the bundle', error: String(e) }); }
+      catch (e) { return j({ verdict: 'FAILED', summary: 'FAILED: could not parse or verify the bundle', error: String(e) }); }
     }
   );
 
