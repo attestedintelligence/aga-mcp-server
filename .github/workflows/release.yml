@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = attestedintelligence/aga-mcp-server
-          case "$GITHUB_REF" in refs/heads/main|refs/heads/rc/*) ;; *) echo 'Release requires main or a reviewed rc branch'; exit 1;; esac
+          case "$GITHUB_REF" in refs/heads/main) ;; *) echo 'Publication requires main; rc branches are frozen'; exit 1;; esac
           case "$TAG" in rc|latest) ;; *) exit 1;; esac
           test "$PROMOTE" = false || { echo 'A tag move is not publication. Use an authenticated registry tag operation.'; exit 1; }
           test "$PROVENANCE" = true
@@ -133,6 +133,9 @@ jobs:
     needs: qualify
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
+    # The owner approves every publication in this protected environment,
+    # which admits branch main only and cannot be bypassed by administrators.
+    environment: publish
     timeout-minutes: 15
     permissions:
       contents: read
