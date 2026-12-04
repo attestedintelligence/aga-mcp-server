@@ -1,6 +1,7 @@
-"""Check OpenTimestamps proofs under anchors/ against Bitcoin block headers.
+"""Check OpenTimestamps proofs against Bitcoin block headers.
 
-For each anchors/<n>/<file>.ots this script:
+For each proof named on the command line, or with none named for each
+anchors/<n>/<file>.ots, this script:
 1. re-hashes <file> and requires the digest the proof commits to (and, as a
    control, requires that the same file with one byte changed does NOT match);
 2. for every Bitcoin block header attestation in the proof, computes the merkle
@@ -10,6 +11,7 @@ For each anchors/<n>/<file>.ots this script:
 It needs no Bitcoin node and no company key. Usage:
     python check_block_attestations.py            # report; fail only on a mismatch
     python check_block_attestations.py --require  # also fail if any proof is still pending
+    python check_block_attestations.py --require record.json.ots  # your own proofs (ANCHOR-YOUR-RECORDS.md)
 """
 import glob
 import io
@@ -39,18 +41,26 @@ def file_digest(dtf, data):
     return dtf.file_hash_op.hash_fd(io.BytesIO(data))
 
 
-def main(require):
+def main(require, named):
     failures, attested, pending = 0, 0, 0
-    proofs = sorted(glob.glob("anchors/*/*.ots"))
+    proofs = sorted(named) if named else sorted(glob.glob("anchors/*/*.ots"))
     if not proofs:
         print("no proofs found under anchors/")
         return 1
+    for proof in proofs:
+        if not proof.endswith(".ots"):
+            print(f"FAIL {proof}: a proof file name ends in .ots")
+            return 1
     for proof in proofs:
         target = proof[: -len(".ots")]
         with open(proof, "rb") as f:
             dtf = DetachedTimestampFile.deserialize(StreamDeserializationContext(f))
         with open(target, "rb") as f:
             data = f.read()
+        if not data:
+            print(f"FAIL {proof}: {target} is empty")
+            failures += 1
+            continue
         if file_digest(dtf, data) != dtf.file_digest:
             print(f"FAIL {proof}: the proof does not commit to {target}")
             failures += 1
@@ -84,4 +94,5 @@ def main(require):
 
 
 if __name__ == "__main__":
-    sys.exit(main("--require" in sys.argv[1:]))
+    args = sys.argv[1:]
+    sys.exit(main("--require" in args, [a for a in args if a != "--require"]))

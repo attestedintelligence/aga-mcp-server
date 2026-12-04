@@ -1,10 +1,22 @@
 # The OpenTimestamps reference client and its full dependency closure, pinned
-# by version and wheel hash for CPython 3.12 on Linux x86_64 (the CI runner).
+# by version and wheel hash. Every package is a pure-Python wheel except
+# pycryptodomex, which lists its CPython (abi3) wheel for each platform PyPI
+# publishes: macOS, Linux (glibc and musl, x86_64 and aarch64) and Windows.
+# The client needs CPython 3.11 or later. CI runs it on Linux x86_64 and macOS.
 # Installed with: pip install --no-deps --only-binary :all: --require-hashes -r
 opentimestamps-client==0.8.0 --hash=sha256:dff3e7a0a6c22ce9ef841a51edc9251580c0c829aee4581c43107f4e428a8154
 opentimestamps==0.5.0 --hash=sha256:bbe386274469292b54bb1d2e3af29b3e17f30025f12516bfc4aea3474b12e848
 python-bitcoinlib==0.12.2 --hash=sha256:2f29a9f475f21c12169b3a6cc8820f34f11362d7ff1200a5703dce3e4e903a44
-pycryptodomex==3.24.2 --hash=sha256:e340408a601003f235b50117cd16f87b2a5b4760765aafe93340eeaadeb0414d
+pycryptodomex==3.24.2 \
+    --hash=sha256:e340408a601003f235b50117cd16f87b2a5b4760765aafe93340eeaadeb0414d \
+    --hash=sha256:18a41772bae7b876d84c768bdec6afb95c3d16da50200956ddcc5fccd2d84549 \
+    --hash=sha256:3d8997bd78eb64f8ec708c556c7cefe0ea90423c05e9c64da6f532c0c7f38695 \
+    --hash=sha256:97dc6ea02ec1ed55dca0fbc98758ac23d0ca8ce9d7ea32d538c2851e23b8b27f \
+    --hash=sha256:4625b5dbecb87f935febb790de09ed654daff2931dff051ffa47779ea36f6934 \
+    --hash=sha256:b6b327cb30a96c13965892be0a06717bb2cbdbf5e9b26fc4e9389a040b4b0047 \
+    --hash=sha256:54eb39451f7c8e90c9757a0a9e83b175c38c6f343ea21183f0892b40b92e9ecb \
+    --hash=sha256:6e912e3a21061bf8f4ce89223cb46f5e98a6b32420d08d770605891a2be266c6 \
+    --hash=sha256:8e1b919d116ef7cfc4af189abfed0687ac52805f020e83ff1980fe53919eb88b
 platformdirs==4.14.9 --hash=sha256:d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea
 GitPython==3.2.1 --hash=sha256:d66b0832aa8755c1a84892937282df0befb16c97e5a64aeebd68be9c5e323f53
 gitdb==4.0.12 --hash=sha256:67073e15955400952c6565cc3e707c554a4eea2e428946f7a4c162fab9bd9bcf
