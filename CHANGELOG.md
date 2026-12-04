@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased | the release after 3.6.7
+
+Verification applies `VERIFICATION_RULE.md`. Verdict changes are toward FAILED or UNSUPPORTED_PROFILE, except that the reference verifier now verifies the post-quantum suite it reported as unsupported:
+
+- `verifySepBundle` checks, in order: a malformed suite identifier, an absent or malformed `schema_version`, or a pin that is not a well-formed key of the bundle's suite is FAILED (reason `malformed`); a well-formed suite or format version not implemented is UNSUPPORTED_PROFILE (an unregistered suite was FAILED); a suite outside the allow-list is FAILED (reason `policy`); then the existing checks, plus one suite across the envelope, receipts and checkpoint, and exact Merkle proof members with `directions` required. Results also report suite class, key trust, time evidence and continuity.
+- A well-formed ML-DSA-65+Ed25519 key is now the composite of the rule's section 2, length prefixes included, whose Ed25519 component is itself well-formed (any 3984 lowercase hex characters were accepted as the key's shape).
+- `verifySepBundleText` and `aga-proxy verify` read the bundle as strict UTF-8 text and fail a member name repeated in any object. `aga-proxy verify` takes `--allow` and exits 0 VERIFIED, 1 FAILED, 2 usage error, 3 UNSUPPORTED_PROFILE, 4 FAILED for policy.
+- The reference verifier `aga-receipt-spec/verify/verify-sep.mjs` applies the same rule and verifies ML-DSA-65+Ed25519-SHA256-JCS through `node:crypto` on Node.js 24.6.0 or later, still without dependencies; on an older Node.js such a bundle is UNSUPPORTED_PROFILE. A malformed `--pubkey` is FAILED (exit 1) after the bundle is read, no longer a usage error before it.
+
 ## Unreleased | 3.6.7 candidate
 
 - Remove em dashes from shipped documentation and runtime messages. CLI guidance now describes an independently expected signing key rather than claiming to prove a person or organization's identity. Verification verdicts and signed-format checks are unchanged.

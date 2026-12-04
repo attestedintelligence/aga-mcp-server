@@ -3,7 +3,7 @@
   "synced_at": "2026-09-25",
   "authority_repo": "aga-receipt-spec (private)",
   "authority_commit": "5436bba1a1c1e9b5077301a37e87389db653a10a",
-  "note": "pinned from the current vendored bytes (freeze-what-ships); authority drift, if any, is recorded by --report, not resolved by this pin",
+  "note": "verify/verify-sep.mjs re-pinned from the vendored bytes on 2026-12-04 (T1.2: it applies VERIFICATION_RULE.md and verifies ML-DSA-65+Ed25519-SHA256-JCS through node:crypto); the authority repo does not have this change yet, so authority drift is expected and is recorded by --report, not resolved by this pin",
   "files": {
     "aga-receipt-spec/.gitignore": "5f9a14fe0b83d4693464d0ac4036fe7abcab8e573890b05df52d21be568bf510",
     "aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md": "cdcbbcba2010c7b1d92fef03fb08dc8194d8691341d771cb5e3d9b065e866858",
@@ -29,7 +29,7 @@
     "aga-receipt-spec/verify/v2/go.mod": "47347d890ee22d8472cdca328afd36b2ce7e829eceb739309e95bce57f417228",
     "aga-receipt-spec/verify/v2/go.sum": "63cb5d0ce0c0a0a358413663972b5256492e8afc046f2df8749d3346059ba3a6",
     "aga-receipt-spec/verify/v2/verify-v2.go": "d9a33f393cd5dfb0c31bfc527338f6db4afe440293d5475c78a5d570c4c7e77a",
-    "aga-receipt-spec/verify/verify-sep.mjs": "6c3dea4c8ff2306322ea47bfa4da6158f62713f504b3a916e21e74037987f617",
+    "aga-receipt-spec/verify/verify-sep.mjs": "0cd5c20805e40d3bda77c2b73002d83b268d9f884d9303afa59ac1c5479615f1",
     "aga-receipt-spec/verify/verify.go": "6e4e14e003a1d2b685da5cea92acf1c227d84412fbfa795e119c22500f9959fc",
     "aga-receipt-spec/verify/verify.py": "d83ac50806d05fc56e92b70188a073973a7d81ebfbf0e40a14f57762ea790b9e"
   }

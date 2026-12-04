@@ -1,0 +1,104 @@
+// aga-verify against VERIFICATION_RULE.md on every committed negative-corpus vector
+// (fixtures/negative/vectors), through the same text path as the command line: strict UTF-8,
+// the unambiguous parser, then the rule's steps. Each cell must equal the corpus's `expected`
+// for aga-verify. An S2 cell listed as "V or S" takes its first alternative when this Node.js has
+// ML-DSA in node:crypto and UNSUPPORTED_PROFILE/3 when it does not; the positive control below
+// proves the capability probe on a Node.js that has it, so a broken probe cannot pass as "no ML-DSA".
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { verifyEvidenceBundle, verifySepBundle, exitCodeFor, nodeHasMlDsa65, type VerificationResult } from '../verify';
+
+const VECTORS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'fixtures', 'negative', 'vectors');
+const CORPUS = join(VECTORS, '..', 'corpus.json');
+const corpus = JSON.parse(readFileSync(CORPUS, 'utf8')) as { vectors: Array<{ id: string; expected: Record<string, string> }> };
+const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8')) as Record<string, string | null>;
+const NAMES: Record<number, string> = { 0: 'VERIFIED', 1: 'FAILED', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
+const cell = (r: VerificationResult) => `${NAMES[exitCodeFor(r)]}/${exitCodeFor(r)}`;
+
+function atLeast(version: string, min: [number, number, number]): boolean {
+  const v = version.split('.').map((n) => parseInt(n, 10));
+  for (let i = 0; i < 3; i++) { if (v[i] !== min[i]) return v[i] > min[i]; }
+  return true;
+}
+
+describe('capability probe', () => {
+  it('finds ML-DSA-65 in node:crypto on Node.js 24.6.0 or later (positive control)', () => {
+    if (atLeast(process.versions.node, [24, 6, 0])) expect(nodeHasMlDsa65()).toBe(true);
+    else expect(nodeHasMlDsa65()).toBe(false);
+  });
+});
+
+describe('aga-verify meets the rule on the negative corpus', () => {
+  it('runs every vector the corpus lists', () => {
+    expect(corpus.vectors.length).toBe(30);
+  });
+  for (const v of corpus.vectors) {
+    it(`${v.id}`, () => {
+      const alternatives = v.expected['aga-verify'].split('|');
+      const want = alternatives.length === 1 ? alternatives[0]
+        : nodeHasMlDsa65() ? alternatives[0] : 'UNSUPPORTED_PROFILE/3';
+      const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(join(VECTORS, `${v.id}.json`)));
+      const r = verifyEvidenceBundle(raw, pins[v.id] ?? undefined);
+      expect(cell(r)).toBe(want);
+      if (r.verdict === 'VERIFIED') expect(r.keyTrust).toBe(pins[v.id] ? 'pinned' : 'none');
+    });
+  }
+});
+
+describe('the rule on parsed values', () => {
+  const s1 = () => JSON.parse(readFileSync(join(VECTORS, 's1-valid-pinned.json'), 'utf8'));
+  const PIN = pins['s1-valid-pinned']!;
+
+  it('a genuine bundle verifies with provenance and reports its class (control)', () => {
+    const r = verifySepBundle(s1(), PIN);
+    expect(r.verdict).toBe('VERIFIED');
+    expect(r.suiteClass).toBe('classical');
+    expect(r.keyTrust).toBe('pinned');
+    expect(r.timeEvidence).toBe('signer-clock');
+    expect(r.continuity).toBe('not-applicable');
+  });
+
+  it('the allow-list: post-quantum only refuses a classical bundle with reason policy (exit 4)', () => {
+    const r = verifySepBundle(s1(), PIN, { allow: ['ML-DSA-65+Ed25519-SHA256-JCS'] });
+    expect(r.verdict).toBe('FAILED');
+    expect(r.reason).toBe('policy');
+    expect(exitCodeFor(r)).toBe(4);
+  });
+
+  it('a format version not registered is UNSUPPORTED_PROFILE even when the allow-list would refuse the suite', () => {
+    const b = s1(); b.schema_version = '3.0';
+    const r = verifySepBundle(b, PIN, { allow: ['ML-DSA-65+Ed25519-SHA256-JCS'] });
+    expect(r.verdict).toBe('UNSUPPORTED_PROFILE');
+    expect(exitCodeFor(r)).toBe(3);
+  });
+
+  it('a malformed pin is FAILED before the unregistered format version is reported', () => {
+    const b = s1(); b.schema_version = '3.0';
+    const r = verifySepBundle(b, 'deadbeef');
+    expect(r.verdict).toBe('FAILED');
+    expect(r.reason).toBe('malformed');
+  });
+
+  it.each([
+    ['a receipt names the other suite', (b: any) => { b.receipts[0].algorithm = 'ML-DSA-65+Ed25519-SHA256-JCS'; }, 'one_suite'],
+    ['a proof lacks directions', (b: any) => { delete b.merkle_proofs[0].directions; }, 'proof_shape'],
+    ['a proof carries an extra member', (b: any) => { b.merkle_proofs[0].note = 'x'; }, 'proof_shape'],
+  ])('%s: FAILED at the named step', (_label, mutate, step) => {
+    const b = s1(); mutate(b);
+    const r = verifySepBundle(b, PIN);
+    expect(r.verdict).toBe('FAILED');
+    expect(r.steps.find((s) => s.name === step)?.ok).toBe(false);
+  });
+
+  it('a member name repeated in a receipt fails as text, and verifies only through JSON.parse (why the text path exists)', () => {
+    const raw = readFileSync(join(VECTORS, 's1-valid-pinned.json'), 'utf8');
+    const dup = raw.replace('"decision":', '"decision": "PERMITTED", "decision":');
+    expect(dup).not.toBe(raw);
+    const text = verifyEvidenceBundle(dup, PIN);
+    expect(text.verdict).toBe('FAILED');
+    expect(text.reason).toBe('malformed');
+    expect(verifySepBundle(JSON.parse(dup), PIN).verdict).toBe('VERIFIED');
+  });
+});

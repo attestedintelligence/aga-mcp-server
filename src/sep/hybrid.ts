@@ -13,8 +13,9 @@
  *   Ed25519      : RFC 8032, strict (zip215:false) with small-order public-key rejection.
  *   acceptance   : AND — both component signatures must verify; no partial acceptance.
  *
- * The v1 zero-dependency reference verifier (aga-receipt-spec/verify/verify-sep.mjs, node:crypto only)
- * does NOT import this; v2 lives in the agile engine, which carries the @noble dependency.
+ * The zero-dependency verifiers (aga-receipt-spec/verify/verify-sep.mjs and aga-verify) do NOT import
+ * this: they verify the same composite through node:crypto, which has ML-DSA from Node.js 24.6.0. The
+ * agile engine verifies it here, through the @noble dependency, on every supported Node.js.
  */
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import * as ed from '@noble/ed25519';

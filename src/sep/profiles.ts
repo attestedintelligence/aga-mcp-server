@@ -27,9 +27,9 @@ export const REGISTERED_PROFILES: Readonly<Record<string, string>> = {
 /** The profiles the agile engine implements (both). A v1-only verifier passes a restricted set. */
 export const ALL_PROFILES: readonly string[] = [ALG_ED25519, ALG_HYBRID];
 
-/** Composite public key = len32(1952)||mldsa||len32(32)||ed = 1992 bytes -> 3984 lower-hex chars. */
-const COMPOSITE_PUBLIC_KEY_HEX_LEN = 1992 * 2;
-const COMPOSITE_PUBKEY_RE = new RegExp(`^[0-9a-f]{${COMPOSITE_PUBLIC_KEY_HEX_LEN}}$`);
+/** Composite public key = len32(1952)||mldsa||len32(32)||ed = 1992 bytes -> 3984 lower-hex chars:
+ *  the prefix 000007a0, 3904 hex of ML-DSA-65 key, the prefix 00000020, 64 hex of Ed25519 key. */
+const COMPOSITE_PUBKEY_RE = /^000007a0[0-9a-f]{3904}00000020([0-9a-f]{64})$/;
 
 /** True iff `algorithm` is a profile the registry knows about (regardless of which verifier implements it). */
 export function isRegisteredProfile(algorithm: unknown): boolean {
@@ -39,11 +39,15 @@ export function isRegisteredProfile(algorithm: unknown): boolean {
 /**
  * Profile-parameterized public-key well-formedness (the H1 floor, per profile):
  *  - v1: 64 lower-hex, canonical-y, small-order rejected (node:crypto wellFormedKey).
- *  - v2: 3984 lower-hex, non-zero (the composite's component small-order rejection is enforced at verify).
+ *  - v2: the composite key of VERIFICATION_RULE.md section 2 in 3984 lower-hex, whose Ed25519
+ *    component meets the v1 condition (section 5).
  */
 export function validPublicKeyForProfile(algorithm: string, pub: unknown): boolean {
   if (algorithm === ALG_ED25519) return wellFormedKey(pub);
-  if (algorithm === ALG_HYBRID) return typeof pub === 'string' && !/^0+$/.test(pub) && COMPOSITE_PUBKEY_RE.test(pub);
+  if (algorithm === ALG_HYBRID) {
+    const m = typeof pub === 'string' ? COMPOSITE_PUBKEY_RE.exec(pub) : null;
+    return m !== null && wellFormedKey(m[1]);
+  }
   return false;
 }
 

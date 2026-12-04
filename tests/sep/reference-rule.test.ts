@@ -1,0 +1,88 @@
+// The JavaScript reference verifier (aga-receipt-spec/verify/verify-sep.mjs) against
+// VERIFICATION_RULE.md on every committed negative-corpus vector, through the same text path as
+// its command line: strict UTF-8, the unambiguous parser, then the rule's steps. Each cell must
+// equal the corpus's `expected` for the JS reference. Where this Node.js has no ML-DSA in
+// node:crypto (below 24.6.0), a vector whose envelope names the post-quantum suite must be
+// UNSUPPORTED_PROFILE/3 instead (design decision 6); the positive control proves the probe on a
+// Node.js that has ML-DSA, so a broken probe cannot pass as "no ML-DSA". CI runs this on 22 and 24.
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  verifySepBundle, verifySepBundleText, exitCodeFor, nodeHasMlDsa65, parseAllowList,
+} from '../../aga-receipt-spec/verify/verify-sep.mjs';
+
+const S2 = 'ML-DSA-65+Ed25519-SHA256-JCS';
+const VECTORS = fileURLToPath(new URL('../../fixtures/negative/vectors', import.meta.url));
+const corpus = JSON.parse(readFileSync(join(VECTORS, '..', 'corpus.json'), 'utf8')) as { vectors: Array<{ id: string; expected: Record<string, string> }> };
+const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8')) as Record<string, string | null>;
+const NAMES: Record<number, string> = { 0: 'VERIFIED', 1: 'FAILED', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
+const cell = (r: unknown) => { const c = exitCodeFor(r); return `${NAMES[c]}/${c}`; };
+const read = (id: string) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(join(VECTORS, `${id}.json`)));
+
+function atLeast(version: string, min: [number, number, number]): boolean {
+  const v = version.split('.').map((n) => parseInt(n, 10));
+  for (let i = 0; i < 3; i++) { if (v[i] !== min[i]) return v[i] > min[i]; }
+  return true;
+}
+
+describe('JS reference: capability probe', () => {
+  it('finds ML-DSA-65 in node:crypto exactly on Node.js 24.6.0 or later (positive control)', () => {
+    expect(nodeHasMlDsa65()).toBe(atLeast(process.versions.node, [24, 6, 0]));
+  });
+});
+
+describe('JS reference meets the rule on the negative corpus', () => {
+  it('runs every vector the corpus lists', () => {
+    expect(corpus.vectors.length).toBe(30);
+  });
+  for (const v of corpus.vectors) {
+    it(v.id, () => {
+      const raw = read(v.id);
+      const envelopeSuite = (() => { try { return JSON.parse(raw).algorithm; } catch { return undefined; } })();
+      const want = !nodeHasMlDsa65() && envelopeSuite === S2 ? 'UNSUPPORTED_PROFILE/3' : v.expected['js-reference'];
+      const r = verifySepBundleText(raw, pins[v.id] ?? undefined);
+      expect(cell(r)).toBe(want);
+      if (r.verdict === 'UNSUPPORTED_PROFILE' && envelopeSuite === S2) expect(r.note).toContain('Node.js 24.6.0 or later');
+    });
+  }
+});
+
+describe('JS reference: library contract kept for its callers', () => {
+  const s1 = () => JSON.parse(read('s1-valid-pinned'));
+  const PIN = pins['s1-valid-pinned']!;
+
+  it('verifySepBundle(bundle, pin) keeps verdict, issuerVerified, pinned and steps', () => {
+    const r = verifySepBundle(s1(), PIN);
+    expect(r.verdict).toBe('VERIFIED');
+    expect(r.issuerVerified).toBe(true);
+    expect(r.pinned).toBe(true);
+    expect(r.steps.every((s: { ok: boolean }) => s.ok)).toBe(true);
+    expect(r.keyTrust).toBe('pinned');
+  });
+
+  it('an undefined or null pin is no pin (integrity only)', () => {
+    for (const pin of [undefined, null]) {
+      const r = verifySepBundle(s1(), pin);
+      expect(r.verdict).toBe('VERIFIED');
+      expect(r.pinned).toBe(false);
+      expect(r.keyTrust).toBe('none');
+    }
+  });
+
+  it('parseAllowList takes the two named lists and well-formed identifiers, and refuses anything else', () => {
+    expect(parseAllowList('legacy-ok')).toEqual(['Ed25519-SHA256-JCS', S2]);
+    expect(parseAllowList('post-quantum')).toEqual([S2]);
+    expect(parseAllowList('Ed25519-SHA256-JCS')).toEqual(['Ed25519-SHA256-JCS']);
+    expect(parseAllowList('has space')).toBeNull();
+    expect(parseAllowList('a,,b')).toBeNull();
+  });
+
+  it('the allow-list refuses a classical bundle with reason policy, exit code 4', () => {
+    const r = verifySepBundle(s1(), PIN, { allow: parseAllowList('post-quantum') });
+    expect(r.verdict).toBe('FAILED');
+    expect(r.reason).toBe('policy');
+    expect(exitCodeFor(r)).toBe(4);
+  });
+});
