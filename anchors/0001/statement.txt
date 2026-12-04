@@ -1,0 +1,6 @@
+Attested Intelligence anchor statement 0001
+This statement commits to a private manifest of records, vectors, fixtures, release archives and published verifiers: one line per file (SHA-512 hex, size in bytes, path), sorted by path in byte order, each line ending in LF.
+manifest-sha512: 65ec6f542cd04b27775759a072b62254ffe99a723de48dbdaf680270aeeba95499f81c7e5b35969ca3f4b92fdac63fe645cb764fe5880ff9968b7967eb8bfc90
+manifest-lines: 104
+rfc9162-sha256-root: 3f2090aafdc04263403d976ce0df0a4d274292ca160ae922a5b79196baf199e5
+The tree's leaves are the manifest's lines without their LF terminators, so one line can later be proven without showing the others.

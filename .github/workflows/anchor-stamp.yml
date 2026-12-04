@@ -1,0 +1,67 @@
+name: anchor-stamp
+
+# Program AI-2027, task T0.2. Stamps anchor statements and their RFC 3161 token
+# files with OpenTimestamps (the reference client, pinned by version and hash),
+# or upgrades existing proofs and checks their Bitcoin block attestations
+# against two public explorers. Results are uploaded as an artifact; they enter
+# the repository through a pull request that adds files under anchors/ only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'stamp: new files; upgrade: complete pending proofs; check: require block attestations'
+        required: true
+        default: stamp
+        type: choice
+        options: [stamp, upgrade, check]
+
+permissions:
+  contents: read
+
+jobs:
+  ots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install the OpenTimestamps reference client (pinned by version and hash)
+        run: python -m pip install --no-deps --only-binary :all: --require-hashes -r anchors/ots-requirements.txt
+      - name: Stamp files that have no proof yet
+        if: inputs.mode == 'stamp'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          n=0
+          for f in anchors/*/statement.txt anchors/*/*.tsr; do
+            [ -e "$f.ots" ] && continue
+            ots stamp "$f"
+            n=$((n+1))
+          done
+          echo "stamped $n files"
+          test "$n" -gt 0
+      - name: Upgrade pending proofs
+        if: inputs.mode == 'upgrade' || inputs.mode == 'check'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for f in anchors/*/*.ots; do
+            ots upgrade "$f" || echo "still pending: $f"
+          done
+      - name: Check block attestations against two explorers
+        if: inputs.mode == 'upgrade'
+        run: python anchors/check_block_attestations.py
+      - name: Require a block attestation on every proof
+        if: inputs.mode == 'check'
+        run: python anchors/check_block_attestations.py --require
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anchors-ots-${{ inputs.mode }}-${{ github.run_id }}
+          path: anchors/*/*.ots
+          if-no-files-found: error
+          retention-days: 90
