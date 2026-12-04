@@ -101,7 +101,7 @@ cases.push({ name: 'NEGATIVE CONTROL: valid-but-wrong pin must FAIL on every sta
 // discarded the pin and read VERIFIED (integrity only), while the others honored it, mismatched and
 // read FAILED. VERIFICATION_RULE.md sections 4 and 5 now rule it: a pin that is not a well-formed
 // key of the bundle's suite is FAILED (reason malformed), never a silent downgrade. The negative
-// corpus holds every verifier to that ruling on its pin vectors (pin-not-a-point, pin-63-hex,
+// corpus holds every verifier to that ruling on its pin vectors (pin-noncanonical-y, pin-63-hex,
 // pin-uppercase, s2-pin-ed-half), gating in CI, so this harness keeps its published case count.
 for (const [i, a] of vectors.adversarial.entries()) cases.push({ name: `adversarial[${i}] ${a.desc}`, bundle: a.bundle, pin: undefined, expect: 'FAILED' });
 
