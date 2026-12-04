@@ -43,7 +43,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install the pinned OpenTimestamps client
-        run: python -m pip install --no-deps --only-binary :all: --require-hashes -r anchors/ots-requirements.txt
+        run: |
+          python -m pip install --no-deps --only-binary :all: --require-hashes -r anchors/ots-requirements.txt
       - name: Runner self-test (each defect must be caught)
         run: python scripts/check_claims.py --self-test
       - name: Every statement line has its section, and every command passes
