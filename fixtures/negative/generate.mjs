@@ -387,6 +387,7 @@ add('allow-post-quantum-s1', s1, ED.publicKeyHex);
 add('allow-post-quantum-s2', s2, HY.publicKeyHex);
 add('allow-post-quantum-suite-unknown', unknownSuite, ED.publicKeyHex);
 add('allow-post-quantum-pin-malformed', s1, ED.publicKeyHex.slice(0, 63));
+add('allow-post-quantum-pin-not-on-curve', s1, NOT_ON_CURVE);
 add('allow-post-quantum-dup-member', repeatDecision(asText(s1)), ED.publicKeyHex);
 add('allow-list-s1', s1, ED.publicKeyHex);
 add('allow-list-s2-on-s1', s1, ED.publicKeyHex);

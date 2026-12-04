@@ -1,6 +1,6 @@
 # Negative corpus for the verification rule
 
-Vectors for [`VERIFICATION_RULE.md`](../../VERIFICATION_RULE.md): for each case, a bundle, the pin passed with it, any options passed after them, the verdict and exit code the rule expects from each verifier, and, for the 30 vectors of the first run, what each verifier was predicted to return before that run. The 30 vectors added on 2026-12-04 for the second reader's findings are marked `added` and carry no prediction; `pin-noncanonical-y` was named `pin-not-a-point` in the first run, whose files keep that name.
+Vectors for [`VERIFICATION_RULE.md`](../../VERIFICATION_RULE.md): for each case, a bundle, the pin passed with it, any options passed after them, the verdict and exit code the rule expects from each verifier, and, for the 30 vectors of the first run, what each verifier was predicted to return before that run. The 31 vectors added on 2026-12-04 for the second reader's findings are marked `added` and carry no prediction; `pin-noncanonical-y` was named `pin-not-a-point` in the first run, whose files keep that name.
 
 | File | What it is |
 |---|---|

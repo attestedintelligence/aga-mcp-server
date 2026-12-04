@@ -1221,6 +1221,24 @@
         "go-reference": "USAGE/2",
         "go-v2": "USAGE/2"
       }
+    },
+    {
+      "id": "allow-post-quantum-pin-not-on-curve",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 5 (a pin that is not a point); section 4, step 3",
+      "source": "Section 8 read of 2026-12-04, finding F7",
+      "construction": "A valid S1 bundle pinned with the y = 2 encoding of pin-not-on-curve, under --allow post-quantum: the pin is well-formed (section 5 does not decode the point), so step 3 refuses the suite. A verifier that decoded the point at step 1 would return FAILED, exit 1.",
+      "args": [
+        "--allow",
+        "post-quantum"
+      ],
+      "expected": {
+        "runtime": "FAILED/4",
+        "aga-verify": "FAILED/4",
+        "js-reference": "FAILED/4",
+        "go-reference": "FAILED/4",
+        "go-v2": "FAILED/4"
+      }
     }
   ]
 }

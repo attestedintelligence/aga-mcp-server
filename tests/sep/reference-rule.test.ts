@@ -50,7 +50,7 @@ describe('JS reference: capability probe', () => {
 
 describe('JS reference meets the rule on the negative corpus', () => {
   it('runs every vector the corpus lists, with the JS reference marked as needing ML-DSA in node:crypto', () => {
-    expect(corpus.vectors.length).toBe(60);
+    expect(corpus.vectors.length).toBe(61);
     expect(corpus.verifiers.find((x) => x.id === 'js-reference')?.needs).toBe('node-mldsa');
   });
   for (const v of corpus.vectors) {

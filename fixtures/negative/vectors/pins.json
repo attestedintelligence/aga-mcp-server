@@ -58,5 +58,6 @@
   "usage-allow-space": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
   "usage-allow-twice": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
   "usage-allow-no-value": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
-  "usage-unknown-option": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+  "usage-unknown-option": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "allow-post-quantum-pin-not-on-curve": "0200000000000000000000000000000000000000000000000000000000000000"
 }
