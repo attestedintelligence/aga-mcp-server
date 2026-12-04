@@ -6,13 +6,25 @@
 // bundle the engine rejects FAILS, and a hostile/malformed bundle yields FAILED
 // (never a panic).
 //
+// It applies VERIFICATION_RULE.md: (1) a malformed suite identifier, an absent or
+// malformed schema_version, or a pin that is not a well-formed key of the bundle's
+// suite is FAILED (reason malformed); (2) a well-formed suite or format version it
+// does not implement is UNSUPPORTED_PROFILE; (3) a suite outside the allow-list is
+// FAILED (reason policy); (4) the steps below, plus one suite and exact proof shape.
+// Suites: Ed25519-SHA256-JCS and ML-DSA-65+Ed25519-SHA256-JCS (the ML-DSA-65
+// component through the standard library's crypto/mldsa, so this file needs Go 1.27
+// or later and still has zero dependencies). The bundle is read as strict UTF-8 and
+// parsed unambiguously: a member name repeated in any object is FAILED.
+//
 // Steps (CANONICAL_CONSTRUCTION_v2 §6 over §1-5), mirroring src/sep/verify.ts:
 //
-//	§6.1 structural floor   algorithm == "Ed25519-SHA256-JCS", well-formed gateway
-//	                        public key (incl. small-order + non-canonical-y rejection),
+//	§6.1 structural floor   well-formed gateway public key for the bundle's suite
+//	                        (incl. small-order + non-canonical-y rejection),
 //	                        receipts>0, merkle_proofs.len == receipts.len, AND every
 //	                        receipt carries EXACTLY the 15 canonical fields (D1).
-//	§6.2 receipt signatures Ed25519 over canon(receipt minus "signature")
+//	     proof shape        every proof has exactly its five members, directions included.
+//	     one suite          every receipt and the checkpoint name the envelope's suite.
+//	§6.2 receipt signatures the suite's signature over canon(receipt minus "signature")
 //	§6.3 chain + ordering   previous_receipt_hash == prior leaf (first == ""),
 //	                        STRICT non-decreasing timestamps: every receipt's
 //	                        timestamp must be the CANONICAL .sssZ form (regex +
@@ -24,7 +36,7 @@
 //	                        claimed merkle_root must equal what it walks to (D4);
 //	                        index 0..N-1.
 //	§6.5 signed checkpoint   EXACTLY the 7 canonical fields (D2) AND
-//	                        algorithm == "Ed25519-SHA256-JCS"; Ed25519 over
+//	                        algorithm == the envelope's; the suite's signature over
 //	                        canon(checkpoint minus "signature"); merkle_root ==
 //	                        recomputed root; leaf_count == receipts.len; head_leaf_hash
 //	                        == last leaf.
@@ -35,42 +47,103 @@
 //	                        bundle.merkle_root == recomputed root (D5).
 //	§6.6 provenance         only when a key is pinned: bundle public_key == pinned.
 //
-// Robustness: the verification function never throws — any panic (type confusion,
+// Robustness: the verification function never throws; any panic (type confusion,
 // missing structure, a depth-bomb that trips the depth-bounded canon) is recovered
 // and mapped to a FAILED verdict (D6/D7). The CLI maps a malformed-JSON or
-// unreadable bundle to a FAILED line and exit 1 (D8); only a missing-file/usage
-// error (no bundle argument) exits 2.
+// unreadable bundle to a FAILED line and exit 1 (D8). Exit codes: 0 VERIFIED,
+// 1 FAILED, 2 usage error, 3 UNSUPPORTED_PROFILE, 4 FAILED for policy.
 //
 // Canonicalization is byte-identical to the engine `canonicalize`: objects emit
 // {"key":value,...} with keys sorted lexicographically; arrays preserve order;
 // scalars use JSON encoding without HTML-escaping; an INTEGRAL number is emitted
-// as its shortest integer form (JCS/RFC 8785, T2 — "2", never "2.0"/"2e0"),
+// as its shortest integer form (JCS/RFC 8785, T2: "2", never "2.0"/"2e0"),
 // matching JS JSON.stringify for the all-integer SEP numeric fields, while a
 // non-integral number keeps its source literal. It is DEPTH-BOUNDED at
-// MAX_CANON_DEPTH=100 — input nested
+// MAX_CANON_DEPTH=100: input nested
 // deeper trips a controlled panic that D6 turns into FAILED (anti-DoS).
 //
-// Library:  result := VerifySepBundle(bundle, &pinnedHex)
-// CLI:      go run verify.go <bundle.json> [--pubkey <64-hex>]
-//           prints PASS/FAIL per step, "OVERALL: VERIFIED|FAILED", exits 0|1.
+// Library:  result := VerifySepBundle(bundle, &pinnedHex)            (allow-list legacy-ok)
+//           result := VerifyWithRule(bundle, &pinnedHex, allowList)
+// CLI:      go run verify.go <bundle.json> [--pubkey <key>] [--allow <list>]
+//           prints PASS/FAIL per step, "OVERALL: <verdict>", the suite class, key
+//           trust, time evidence and continuity, and exits 0|1|3|4 (2 on usage).
 package main
 
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"os"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
-const algo = "Ed25519-SHA256-JCS"
+// The suites this verifier implements (VERIFICATION_RULE.md section 2).
+const (
+	suiteS1 = "Ed25519-SHA256-JCS"
+	suiteS2 = "ML-DSA-65+Ed25519-SHA256-JCS"
+)
+
+// suiteClass reports each implemented suite's class (rule section 6).
+var suiteClass = map[string]string{suiteS1: "classical", suiteS2: "post-quantum"}
+
+// allowLists are the named allow-lists of rule section 4; legacy-ok is the default.
+var allowLists = map[string][]string{
+	"legacy-ok":    {suiteS1, suiteS2},
+	"post-quantum": {suiteS2},
+}
+
+// formatVersions are the registered format versions (rule section 3).
+var formatVersions = map[string]struct{}{"1.0": {}, "2.0": {}}
+
+var suiteIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._-]{0,127}$`)
+var formatVersionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
+
+func isWellFormedSuiteID(v interface{}) bool {
+	s, ok := v.(string)
+	return ok && suiteIDRe.MatchString(s)
+}
+
+func isWellFormedFormatVersion(v interface{}) bool {
+	s, ok := v.(string)
+	return ok && len(s) <= 16 && formatVersionRe.MatchString(s)
+}
+
+// parseAllowList reads legacy-ok, post-quantum, or comma-separated well-formed suite
+// identifiers; ok is false when the list is malformed.
+func parseAllowList(spec string) ([]string, bool) {
+	if l, named := allowLists[spec]; named {
+		return l, true
+	}
+	ids := strings.Split(spec, ",")
+	for _, id := range ids {
+		if !suiteIDRe.MatchString(id) {
+			return nil, false
+		}
+	}
+	return ids, true
+}
+
+// suite is one implemented signature suite: its key well-formedness and its signature check.
+type suite struct {
+	keyOK func(pub string) bool
+	sigOK func(pub, msg, sig string) bool
+}
+
+var suites = map[string]suite{
+	suiteS1: {keyOK: wellFormedKey, sigOK: sigOk},
+	suiteS2: {keyOK: wellFormedCompositeKey, sigOK: compositeSigOk},
+}
 
 // MaxCanonDepth bounds canonicalization recursion (anti-DoS). Mirrors the engine
 // canonical.ts MAX_CANON_DEPTH: input nested deeper than this trips a controlled
@@ -79,7 +152,7 @@ const MaxCanonDepth = 100
 
 // sepReceiptFields is the EXACT canonical field set of a signed SEP receipt
 // (mirrors src/sep/receipt.ts SEP_RECEIPT_FIELDS). The structural floor requires
-// a receipt to carry exactly these 15 keys — no more, no less, no rename, no
+// a receipt to carry exactly these 15 keys: no more, no less, no rename, no
 // "__proto__" injection.
 var sepReceiptFields = []string{
 	"receipt_id", "receipt_version", "algorithm", "timestamp", "request_id",
@@ -94,7 +167,7 @@ var sepCheckpointFields = []string{
 }
 
 // ---------------------------------------------------------------------------
-// Canonicalization (mirror of engine `canonicalize`) — depth-bounded.
+// Canonicalization (mirror of engine `canonicalize`), depth-bounded.
 // ---------------------------------------------------------------------------
 
 // canon serializes a decoded JSON value to the canonical byte string. The input
@@ -168,7 +241,7 @@ func canonRec(v interface{}, depth int) string {
 }
 
 // maxSafeInteger is Number.MAX_SAFE_INTEGER = 2^53 - 1. A JS-safe integer is an
-// integer whose absolute value does not exceed this — the exact set JS's
+// integer whose absolute value does not exceed this: the exact set JS's
 // Number.isSafeInteger accepts and the exact set that round-trips identically
 // through JSON.parse (IEEE-754 double) on every stack.
 const maxSafeInteger = 9007199254740991 // 2^53 - 1
@@ -177,8 +250,8 @@ const maxSafeInteger = 9007199254740991 // 2^53 - 1
 // json.Number's source literal AND the R3 safe-integer floor. If the value is a
 // JS-safe integer, return its shortest integer form ("2", never "2.0" / "2e0" /
 // "2.0e0" / "2E0"), matching JS JSON.stringify of an integer byte-for-byte. Any
-// number that is NOT a JS-safe integer — |value| > 2^53-1, non-integral, or
-// non-finite — PANICS with a controlled error (recovered by VerifySepBundle ->
+// number that is NOT a JS-safe integer (|value| > 2^53-1, non-integral, or
+// non-finite) PANICS with a controlled error (recovered by VerifySepBundle ->
 // FAILED), so a literal JS silently rounds (e.g. 9007199254740993 -> 2^53) cannot
 // VERIFY here while FAILing on JS: all six stacks reject it identically.
 func normalizeNumber(lit string) string {
@@ -190,8 +263,8 @@ func normalizeNumber(lit string) string {
 		}
 		return strconv.FormatInt(i, 10)
 	}
-	// Float path: JCS / RFC 8785 serializes numbers as IEEE-754 doubles — exactly what JS
-	// JSON.parse and Python json.loads produce — so round via float64, NOT big.Float, or a
+	// Float path: JCS / RFC 8785 serializes numbers as IEEE-754 doubles (exactly what JS
+	// JSON.parse and Python json.loads produce), so round via float64, NOT big.Float, or a
 	// sub-ULP literal like "2.0000000000000001" would canonicalize differently here than on the
 	// JS/Python stacks (a cross-stack divergence). A parse error (e.g. "1e400" -> ±Inf with
 	// ErrRange) fails closed, matching JS Infinity/isSafeInteger rejection.
@@ -204,8 +277,8 @@ func normalizeNumber(lit string) string {
 
 // safeIntegerFormat enforces the R3 safe-integer floor on an already-parsed
 // float64 and returns its shortest integer form. It PANICS (recovered -> FAILED)
-// when f is non-finite, non-integral, or outside [-(2^53-1), 2^53-1] — i.e.
-// whenever JS's Number.isSafeInteger(f) would be false — so a stray float64
+// when f is non-finite, non-integral, or outside [-(2^53-1), 2^53-1], i.e.
+// whenever JS's Number.isSafeInteger(f) would be false, so a stray float64
 // (Inf/NaN/2.5/2^53) rejects on every stack identically. Because the range check
 // runs before the int64 conversion, int64(f) is always well-defined here.
 func safeIntegerFormat(f float64) string {
@@ -278,13 +351,13 @@ func strip(m map[string]interface{}, f string) map[string]interface{} {
 	return out
 }
 
-// hasExactKeys reports whether m carries EXACTLY the given canonical fields — no
+// hasExactKeys reports whether m carries EXACTLY the given canonical fields: no
 // extra, missing, renamed, duplicate, or "__proto__"-injected key. Mirrors the
 // engine hasExactKeys: own-key-count == len(fields) AND each field present as an
 // own property. A nil/non-object value fails. (A JSON-parsed "__proto__" is an
 // ordinary Go map key, so a 16th key fails the count; a duplicate JSON key is
 // collapsed by the decoder, dropping the count below the required size, which
-// also fails — both reject, matching the engine's intent.)
+// also fails; both reject, matching the engine's intent.)
 func hasExactKeys(m map[string]interface{}, fields []string) bool {
 	if m == nil {
 		return false
@@ -407,6 +480,149 @@ func sigOk(pubHex, msg, sigHex string) bool {
 }
 
 // ---------------------------------------------------------------------------
+// ML-DSA-65+Ed25519 composite (VERIFICATION_RULE.md section 2)
+// ---------------------------------------------------------------------------
+
+// The composite is len32(a)||a||len32(b)||b, a the ML-DSA-65 component and b the Ed25519
+// one, big-endian 32-bit lengths. With the lengths fixed, the length fields are fixed hex.
+const (
+	compositeKeyHexLen = 2 * (4 + mldsa.MLDSA65PublicKeySize + 4 + ed25519.PublicKeySize) // 3984
+	compositeSigHexLen = 2 * (4 + mldsa.MLDSA65SignatureSize + 4 + ed25519.SignatureSize) // 6762
+	keyMLDSALen        = "000007a0"                                                       // 1952
+	keyEdLen           = "00000020"                                                       // 32
+	sigMLDSALen        = "00000ced"                                                       // 3309
+	sigEdLen           = "00000040"                                                       // 64
+)
+
+// splitCompositeKey returns the ML-DSA-65 and Ed25519 key halves (hex) of a well-formed
+// composite key encoding; ok is false otherwise.
+func splitCompositeKey(h string) (mlHex, edHex string, ok bool) {
+	const m = 2 * mldsa.MLDSA65PublicKeySize
+	if !isHex(h, compositeKeyHexLen) || h[0:8] != keyMLDSALen || h[8+m:16+m] != keyEdLen {
+		return "", "", false
+	}
+	return h[8 : 8+m], h[16+m:], true
+}
+
+// wellFormedCompositeKey: the composite key of rule section 2 in lowercase hex, whose
+// Ed25519 component meets the Ed25519 condition (rule section 5).
+func wellFormedCompositeKey(h string) bool {
+	_, ed, ok := splitCompositeKey(h)
+	return ok && wellFormedKey(ed)
+}
+
+// compositeSigOk verifies a composite signature: the ML-DSA-65 component (pure ML-DSA,
+// empty context) AND the Ed25519 component through the strict sigOk path.
+func compositeSigOk(pubHex, msg, sigHex string) bool {
+	const s = 2 * mldsa.MLDSA65SignatureSize
+	mlKeyHex, edKeyHex, ok := splitCompositeKey(pubHex)
+	if !ok || !wellFormedKey(edKeyHex) {
+		return false
+	}
+	if !isHex(sigHex, compositeSigHexLen) || sigHex[0:8] != sigMLDSALen || sigHex[8+s:16+s] != sigEdLen {
+		return false
+	}
+	mlKey, err := hex.DecodeString(mlKeyHex)
+	if err != nil {
+		return false
+	}
+	mlSig, err := hex.DecodeString(sigHex[8 : 8+s])
+	if err != nil {
+		return false
+	}
+	pk, err := mldsa.NewPublicKey(mldsa.MLDSA65(), mlKey)
+	if err != nil {
+		return false
+	}
+	if mldsa.Verify(pk, []byte(msg), mlSig, nil) != nil { // nil options: the empty context
+		return false
+	}
+	return sigOk(edKeyHex, msg, sigHex[16+s:])
+}
+
+// ---------------------------------------------------------------------------
+// Unambiguous JSON (VERIFICATION_RULE.md section 4): strict UTF-8, no member name
+// repeated in any object (names compared after escape decoding), nesting at most 1024,
+// nothing after the value. Mirrors src/sep/strict-json.ts.
+// ---------------------------------------------------------------------------
+
+const maxJSONDepth = 1024
+
+func checkUnambiguous(raw []byte) error {
+	if !utf8.Valid(raw) {
+		return errors.New("not valid UTF-8")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := walkJSONValue(dec, 0); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("content after the JSON value")
+	}
+	return nil
+}
+
+func walkJSONValue(dec *json.Decoder, depth int) error {
+	if depth > maxJSONDepth {
+		return errors.New("nesting deeper than 1024")
+	}
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	d, isDelim := tok.(json.Delim)
+	if !isDelim {
+		return nil
+	}
+	switch d {
+	case '{':
+		names := map[string]struct{}{}
+		for dec.More() {
+			k, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			name, ok := k.(string)
+			if !ok {
+				return errors.New("member name is not a string")
+			}
+			if _, repeated := names[name]; repeated {
+				return fmt.Errorf("member name %q repeated in one object", name)
+			}
+			names[name] = struct{}{}
+			if err := walkJSONValue(dec, depth+1); err != nil {
+				return err
+			}
+		}
+	case '[':
+		for dec.More() {
+			if err := walkJSONValue(dec, depth+1); err != nil {
+				return err
+			}
+		}
+	default:
+		return errors.New("unexpected delimiter")
+	}
+	_, err = dec.Token() // the closing delimiter
+	return err
+}
+
+// parseBundleText applies checkUnambiguous, then decodes with UseNumber.
+func parseBundleText(raw []byte) (interface{}, error) {
+	if err := checkUnambiguous(raw); err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v interface{}
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// ---------------------------------------------------------------------------
 // Verification
 // ---------------------------------------------------------------------------
 
@@ -418,10 +634,123 @@ type Step struct {
 
 // Result is the verdict plus per-step detail.
 type Result struct {
-	Verdict        string // "VERIFIED" | "FAILED"
+	Verdict        string // "VERIFIED" | "FAILED" | "UNSUPPORTED_PROFILE"
+	Reason         string // for FAILED: "malformed" (rule step 1), "policy" (step 3), "verification" (step 4)
+	Note           string // why a step 1 to 3 verdict was reached
 	IssuerVerified bool
 	Pinned         bool
+	SuiteClass     string // "classical", "post-quantum", or "" for a suite this verifier does not know
+	KeyTrust       string // "pinned" only for a VERIFIED bundle whose key equals the pin; else "none"
 	Steps          []Step
+}
+
+// ExitCode maps a result to the exit codes of rule section 6.
+func (r Result) ExitCode() int {
+	switch {
+	case r.Verdict == "VERIFIED":
+		return 0
+	case r.Verdict == "UNSUPPORTED_PROFILE":
+		return 3
+	case r.Reason == "policy":
+		return 4
+	}
+	return 1
+}
+
+// hasProofShape: exactly the five proof members; siblings and directions arrays of equal
+// length (present and empty in a one-receipt bundle); siblings 64 lowercase hex;
+// directions "left" or "right".
+func hasProofShape(p map[string]interface{}) bool {
+	if !hasExactKeys(p, []string{"leaf_hash", "leaf_index", "siblings", "directions", "merkle_root"}) {
+		return false
+	}
+	sibs, ok1 := asSlice(p["siblings"])
+	dirs, ok2 := asSlice(p["directions"])
+	if !ok1 || !ok2 || len(sibs) != len(dirs) {
+		return false
+	}
+	for _, s := range sibs {
+		if ss, ok := asString(s); !ok || !isHex(ss, 64) {
+			return false
+		}
+	}
+	for _, d := range dirs {
+		if ds, ok := asString(d); !ok || (ds != "left" && ds != "right") {
+			return false
+		}
+	}
+	return true
+}
+
+// structuralOK is the §6.1 floor under a suite: a well-formed bundle key, receipts > 0,
+// one proof per receipt, every receipt with exactly the 15 canonical fields.
+func structuralOK(bundle map[string]interface{}, s suite) bool {
+	pub, _ := asString(bundle["public_key"])
+	receipts, _ := asSlice(bundle["receipts"])
+	proofs, _ := asSlice(bundle["merkle_proofs"])
+	if !s.keyOK(pub) || len(receipts) == 0 || len(proofs) != len(receipts) {
+		return false
+	}
+	for _, r := range receipts {
+		m, _ := asMap(r)
+		if !hasExactKeys(m, sepReceiptFields) {
+			return false
+		}
+	}
+	return true
+}
+
+// VerifySepBundle verifies under the default allow-list, legacy-ok (both suites).
+func VerifySepBundle(bundle map[string]interface{}, expectedPublicKey *string) Result {
+	return VerifyWithRule(bundle, expectedPublicKey, allowLists["legacy-ok"])
+}
+
+// VerifyWithRule applies VERIFICATION_RULE.md steps 1 to 3, then the verification of step 4.
+// expectedPublicKey may be nil (integrity only) or the pinned key, which must be a
+// well-formed key of the bundle's suite.
+func VerifyWithRule(v interface{}, expectedPublicKey *string, allow []string) Result {
+	bundle, _ := asMap(v)
+	if bundle == nil {
+		bundle = map[string]interface{}{}
+	}
+	pinned := expectedPublicKey != nil
+	alg, _ := asString(bundle["algorithm"])
+	decided := func(verdict, reason, step, note string) Result {
+		return Result{Verdict: verdict, Reason: reason, Note: note, Pinned: pinned, SuiteClass: suiteClass[alg],
+			KeyTrust: "none", Steps: []Step{{Name: step, OK: false}}}
+	}
+	// Step 1: malformed input is FAILED before anything else is read.
+	if !isWellFormedSuiteID(bundle["algorithm"]) {
+		return decided("FAILED", "malformed", "suite_identifier", "the envelope suite identifier is absent or malformed")
+	}
+	if !isWellFormedFormatVersion(bundle["schema_version"]) {
+		return decided("FAILED", "malformed", "format_version", "schema_version is absent or malformed")
+	}
+	s, implemented := suites[alg]
+	if implemented && pinned && !s.keyOK(*expectedPublicKey) {
+		r := decided("FAILED", "malformed", "gateway_key_match", fmt.Sprintf("the pin is invalid: not a well-formed public key of suite %q", alg))
+		r.Steps = []Step{{Name: "structural", OK: structuralOK(bundle, s)}, {Name: "gateway_key_match", OK: false}}
+		return r
+	}
+	// Step 2: a well-formed suite or format version this verifier does not implement.
+	if !implemented {
+		return decided("UNSUPPORTED_PROFILE", "", "suite_support", fmt.Sprintf("this verifier does not implement suite %q", alg))
+	}
+	fv, _ := asString(bundle["schema_version"])
+	if _, ok := formatVersions[fv]; !ok {
+		return decided("UNSUPPORTED_PROFILE", "", "format_version_support", fmt.Sprintf("this verifier does not implement format version %q", fv))
+	}
+	// Step 3: the relying party's allow-list.
+	allowed := false
+	for _, a := range allow {
+		if a == alg {
+			allowed = true
+		}
+	}
+	if !allowed {
+		return decided("FAILED", "policy", "allow_list", fmt.Sprintf("suite %q is not in the allow-list", alg))
+	}
+	return verifyBundle(bundle, alg, s, expectedPublicKey)
 }
 
 func asString(v interface{}) (string, bool) {
@@ -441,7 +770,7 @@ func asSlice(v interface{}) ([]interface{}, bool) {
 
 // canonicalTimestampRe is the EXACT canonical SEP timestamp grammar (T1a): a
 // 4-digit year, 2-digit month/day, 'T', 2-digit hour/minute/second, a literal
-// '.', EXACTLY 3 fractional digits, and a literal uppercase 'Z' — precisely what
+// '.', EXACTLY 3 fractional digits, and a literal uppercase 'Z', precisely what
 // Date.prototype.toISOString() emits. The character class is the LITERAL [0-9]
 // (NOT \d): Go's \d, like Python's, matches Unicode digits, which would diverge
 // across stacks. Anchored ^...$ so no leading/trailing slop is accepted.
@@ -454,7 +783,7 @@ func isLeap(y int) bool {
 }
 
 // daysInMonth returns the number of days in month m (1..12) of year y, by PURE
-// INTEGER ARITHMETIC (T1b) — NO date library.
+// INTEGER ARITHMETIC (T1b): NO date library.
 func daysInMonth(y, m int) int {
 	days := [12]int{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 	if m == 2 && isLeap(y) {
@@ -504,20 +833,23 @@ func validTimestamp(v interface{}) bool {
 	return true
 }
 
-// VerifySepBundle is the library entry point. expectedPublicKey may be nil
-// (integrity-only) or a pointer to a pinned 64-hex gateway key (provenance).
+// verifyBundle is step 4 under the bundle's suite. The pin, if any, is already known to be
+// a well-formed key of that suite.
 //
-// It NEVER throws (D6): any panic — type confusion, missing structure, or the
-// depth-bounded canon tripping on a depth-bomb (D7) — is recovered and mapped to
+// It NEVER throws (D6): any panic (type confusion, missing structure, or the
+// depth-bounded canon tripping on a depth-bomb, D7) is recovered and mapped to
 // a FAILED verdict, never propagated to the caller.
-func VerifySepBundle(bundle map[string]interface{}, expectedPublicKey *string) (res Result) {
+func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, expectedPublicKey *string) (res Result) {
 	// D6/D7: catch ALL panics and return FAILED instead of crashing.
 	defer func() {
 		if r := recover(); r != nil {
 			res = Result{
 				Verdict:        "FAILED",
+				Reason:         "verification",
 				IssuerVerified: false,
-				Pinned:         expectedPublicKey != nil && isHex(*expectedPublicKey, 64),
+				Pinned:         expectedPublicKey != nil,
+				SuiteClass:     suiteClass[bundleAlgo],
+				KeyTrust:       "none",
 				Steps:          []Step{{Name: "verifier_exception", OK: false}},
 			}
 		}
@@ -553,21 +885,34 @@ func VerifySepBundle(bundle map[string]interface{}, expectedPublicKey *string) (
 		}
 	}
 	pub, _ := asString(bundle["public_key"])
-	bundleAlgo, _ := asString(bundle["algorithm"])
 	bundleGatewayID, _ := asString(bundle["gateway_id"])
+	cp, cpIsMap := asMap(bundle["checkpoint"])
 
-	// §6.1 structural floor — incl. STRICT receipt schema (D1): every receipt must
+	// §6.1 structural floor, incl. STRICT receipt schema (D1): every receipt must
 	// carry EXACTLY the 15 canonical fields (rejects extra/missing/renamed/duplicate
 	// or "__proto__"-injected keys on every signed receipt).
-	receiptsExact := len(receipts) > 0
-	for _, r := range receipts {
-		if !hasExactKeys(r, sepReceiptFields) {
-			receiptsExact = false
+	add("structural", structuralOK(bundle, su))
+
+	// Proof shape: every proof has exactly its five members, in their exact shapes.
+	proofShape := len(proofs) > 0
+	for _, p := range proofs {
+		if !hasProofShape(p) {
+			proofShape = false
 		}
 	}
-	structural := bundleAlgo == algo && wellFormedKey(pub) &&
-		len(receipts) > 0 && len(proofs) == len(receipts) && receiptsExact
-	add("structural", structural)
+	add("proof_shape", proofShape)
+
+	// One suite: every receipt and the checkpoint name the envelope's suite.
+	oneSuite := len(receipts) > 0 && cpIsMap
+	for _, r := range receipts {
+		if ra, _ := asString(r["algorithm"]); r == nil || ra != bundleAlgo {
+			oneSuite = false
+		}
+	}
+	if ca, _ := asString(cp["algorithm"]); ca != bundleAlgo {
+		oneSuite = false
+	}
+	add("one_suite", oneSuite)
 
 	// §6.2 receipt signatures
 	recSigs := len(receipts) > 0
@@ -577,7 +922,7 @@ func VerifySepBundle(bundle map[string]interface{}, expectedPublicKey *string) (
 			continue
 		}
 		sig, _ := asString(r["signature"])
-		if !sigOk(pub, canon(strip(r, "signature")), sig) {
+		if !su.sigOK(pub, canon(strip(r, "signature")), sig) {
 			recSigs = false
 		}
 	}
@@ -595,7 +940,7 @@ func VerifySepBundle(bundle map[string]interface{}, expectedPublicKey *string) (
 	// receipt the timestamp must be VALID under the canonical SEP grammar +
 	// integer calendar check (validTimestamp); an invalid one => FAIL. ORDERING:
 	// because the canonical form is fixed-width zero-padded UTC, timestamps are
-	// compared as PLAIN STRINGS (lexicographic) — for i>0, ts[i] >= ts[i-1] as a
+	// compared as PLAIN STRINGS (lexicographic): for i>0, ts[i] >= ts[i-1] as a
 	// string compare (EQUAL allowed). The first receipt only needs to be VALID; no
 	// epoch/Date conversion is used for ordering. prevTs holds the prior receipt's
 	// timestamp string (havePrev guards the first iteration / a prior nil receipt).
@@ -728,10 +1073,9 @@ func VerifySepBundle(bundle map[string]interface{}, expectedPublicKey *string) (
 	}
 	add("merkle_and_bijection", merkle && bijection)
 
-	// §6.5 mandatory signed checkpoint — STRICT schema (D2): EXACTLY the 7 canonical
-	// fields AND algorithm == "Ed25519-SHA256-JCS", then signature + root/count/head
+	// §6.5 mandatory signed checkpoint, STRICT schema (D2): EXACTLY the 7 canonical
+	// fields AND algorithm == the envelope's suite, then signature + root/count/head
 	// binding.
-	cp, cpIsMap := asMap(bundle["checkpoint"])
 	cpOK := false
 	if cpIsMap && hasExactKeys(cp, sepCheckpointFields) {
 		cpAlgo, _ := asString(cp["algorithm"])
@@ -743,8 +1087,8 @@ func VerifySepBundle(bundle map[string]interface{}, expectedPublicKey *string) (
 		if len(leaves) > 0 {
 			lastLeaf = leaves[len(leaves)-1]
 		}
-		cpOK = cpAlgo == algo &&
-			sigOk(pub, canon(strip(cp, "signature")), sig) &&
+		cpOK = cpAlgo == bundleAlgo &&
+			su.sigOK(pub, canon(strip(cp, "signature")), sig) &&
 			rootSet && mr == root &&
 			lcOK && lc == len(receipts) &&
 			hlh == lastLeaf
@@ -794,21 +1138,25 @@ func VerifySepBundle(bundle map[string]interface{}, expectedPublicKey *string) (
 	}
 	add("envelope_consistency", envelopeOK)
 
-	// §6.6 provenance (only when pinned)
-	pinned := expectedPublicKey != nil && isHex(*expectedPublicKey, 64)
+	// §6.6 provenance (only when pinned; the pin was checked well-formed in step 1)
+	pinned := expectedPublicKey != nil
 	issuerVerified := pinned && pub == *expectedPublicKey
 	if pinned {
 		add("gateway_key_match", issuerVerified)
 	}
 
-	verdict := "VERIFIED"
-	for _, s := range steps {
-		if !s.OK {
-			verdict = "FAILED"
+	verdict, reason, keyTrust := "VERIFIED", "", "none"
+	for _, st := range steps {
+		if !st.OK {
+			verdict, reason = "FAILED", "verification"
 			break
 		}
 	}
-	return Result{Verdict: verdict, IssuerVerified: issuerVerified, Pinned: pinned, Steps: steps}
+	if verdict == "VERIFIED" && issuerVerified {
+		keyTrust = "pinned"
+	}
+	return Result{Verdict: verdict, Reason: reason, IssuerVerified: issuerVerified, Pinned: pinned,
+		SuiteClass: suiteClass[bundleAlgo], KeyTrust: keyTrust, Steps: steps}
 }
 
 // numToInt converts a json.Number (or rare float64) to an int, requiring an
@@ -837,68 +1185,76 @@ func numToInt(v interface{}) (int, bool) {
 }
 
 // ---------------------------------------------------------------------------
-// CLI
+// CLI (VERIFICATION_RULE.md section 6)
 // ---------------------------------------------------------------------------
 
+const usageLine = "usage: verify-sep <bundle.json> [--pubkey <key>] [--allow legacy-ok|post-quantum|<suite>[,<suite>]]"
+
+func usage(msg string) {
+	fmt.Fprintf(os.Stderr, "error: %s\n%s\n", msg, usageLine)
+	os.Exit(2)
+}
+
+// A usage error (exit 2) is no bundle, an unknown option, an option without its value or
+// given twice, a malformed --allow, or a second bundle. Everything on the read/parse/verify
+// path ends in a verdict (D8): an unreadable or malformed bundle and a malformed pin are
+// FAILED (exit 1), never a silent downgrade to an integrity-only check.
 func main() {
 	args := os.Args[1:]
 	var file string
-	var pubkey *string
+	var pubkey, allowSpec *string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if a == "--pubkey" {
-			if i+1 < len(args) {
-				v := args[i+1]
-				pubkey = &v
-				i++
+		switch {
+		case a == "--pubkey" || a == "--allow":
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
+				usage(a + " needs a value")
 			}
-			continue
-		}
-		if !strings.HasPrefix(a, "--") && file == "" {
+			v := args[i+1]
+			i++
+			if a == "--pubkey" {
+				if pubkey != nil {
+					usage("--pubkey given twice")
+				}
+				pubkey = &v
+			} else {
+				if allowSpec != nil {
+					usage("--allow given twice")
+				}
+				allowSpec = &v
+			}
+		case strings.HasPrefix(a, "--"):
+			usage("unknown option " + a)
+		default:
+			if file != "" {
+				usage("expected one bundle file")
+			}
 			file = a
 		}
 	}
-	// Missing-file / usage error (no bundle argument): MAY exit 2 (D8).
 	if file == "" {
-		fmt.Fprintln(os.Stderr, "usage: go run verify.go <bundle.json> [--pubkey <64-hex>]")
-		os.Exit(2)
+		usage("no bundle given")
 	}
-	// D8: an unreadable bundle or malformed JSON on the bundle is a FAILED verdict
-	// (exit 1), NOT an uncaught error / exit 2. Only the missing-arg usage case above
-	// exits 2.
+	spec := "legacy-ok"
+	if allowSpec != nil {
+		spec = *allowSpec
+	}
+	allow, ok := parseAllowList(spec)
+	if !ok {
+		usage("--allow must be legacy-ok, post-quantum, or comma-separated suite identifiers")
+	}
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		fmt.Printf("OVERALL: FAILED (could not read bundle: %v)\n", err)
 		os.Exit(1)
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var bundle map[string]interface{}
-	if err := dec.Decode(&bundle); err != nil {
-		fmt.Printf("OVERALL: FAILED (malformed bundle JSON: %v)\n", err)
+	bundle, err := parseBundleText(raw)
+	if err != nil {
+		fmt.Printf("  FAIL  unambiguous_json\nOVERALL: FAILED (the bundle is not UTF-8 JSON, repeats a member name in some object, or nests too deeply: %v)\n", err)
+		fmt.Println("suite class: unknown; key trust: none; time evidence: signer clock; continuity: not applicable")
 		os.Exit(1)
 	}
-	// Whole-document parse: reject any trailing content after the bundle value (a second JSON
-	// document, junk, etc.). JS JSON.parse and Python json.load are whole-document parsers and
-	// reject this; a streaming Decode alone silently ignores it — a cross-stack divergence where a
-	// Go relying party would accept a file every other verifier rejects. (Trailing whitespace is
-	// fine: More() skips it and reports false at EOF.)
-	if dec.More() {
-		fmt.Println("OVERALL: FAILED (trailing content after bundle JSON)")
-		os.Exit(1)
-	}
-	// Trichotomy pre-gate (CLI only; the library VerifySepBundle is byte-unchanged): this
-	// zero-dependency reference implements ONLY the v1 profile. A bundle declaring a REGISTERED
-	// profile this verifier does not implement (the v2 ML-DSA-65+Ed25519 composite) returns
-	// UNSUPPORTED_PROFILE (exit 3) with NO soundness claim — never a misleading FAILED. STRICTLY
-	// ADDITIVE: it runs BEFORE §6 and can ONLY convert a would-be FAILED(v2) into exit 3; an unknown/
-	// unregistered algorithm still falls through to the §6.1 structural floor and FAILS. The §1–6
-	// construction, canon, and v1 verification are byte-unchanged.
-	if ba, _ := bundle["algorithm"].(string); ba == "ML-DSA-65+Ed25519-SHA256-JCS" {
-		fmt.Printf("OVERALL: UNSUPPORTED_PROFILE (this v1-only reference does not implement profile %q)\n", ba)
-		os.Exit(3)
-	}
-	res := VerifySepBundle(bundle, pubkey)
+	res := VerifyWithRule(bundle, pubkey, allow)
 	for _, s := range res.Steps {
 		status := "FAIL"
 		if s.OK {
@@ -906,24 +1262,24 @@ func main() {
 		}
 		fmt.Printf("  %s  %s\n", status, s.Name)
 	}
-	// T5: the OVERALL suffix must reflect the VERDICT. Print a provenance/integrity
-	// suffix ONLY when the verdict is VERIFIED; on FAILED print just FAILED (so a
-	// failed+pinned bundle never prints "(provenance verified)"). Exit code is
-	// unchanged.
+	// T5: the OVERALL suffix reflects the VERDICT: a provenance/integrity suffix only on
+	// VERIFIED; otherwise the note of a step 1 to 3 verdict, if any.
 	suffix := ""
-	if res.Verdict == "VERIFIED" {
+	switch {
+	case res.Verdict == "VERIFIED" && res.Pinned:
+		suffix = " (provenance verified)"
+	case res.Verdict == "VERIFIED":
 		suffix = " (integrity only; no key pinned)"
-		if res.Pinned {
-			if res.IssuerVerified {
-				suffix = " (provenance verified)"
-			} else {
-				suffix = " (provenance FAILED)"
-			}
-		}
+	case res.Reason == "policy":
+		suffix = " (policy: " + res.Note + ")"
+	case res.Note != "":
+		suffix = " (" + res.Note + ")"
 	}
 	fmt.Printf("OVERALL: %s%s\n", res.Verdict, suffix)
-	if res.Verdict == "VERIFIED" {
-		os.Exit(0)
+	class := res.SuiteClass
+	if class == "" {
+		class = "unknown"
 	}
-	os.Exit(1)
+	fmt.Printf("suite class: %s; key trust: %s; time evidence: signer clock; continuity: not applicable\n", class, res.KeyTrust)
+	os.Exit(res.ExitCode())
 }

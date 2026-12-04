@@ -15,7 +15,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { Command } from 'commander';
+import { Command, InvalidArgumentError } from 'commander';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
@@ -262,12 +262,23 @@ program
 
 // ── verify ───────────────────────────────────────────────────
 
+/** Commander option parser for verify's --pin and --allow. Commander would take the next argument as
+ *  the value even when it is another option, and would let a later value replace an earlier one; both
+ *  are usage errors (exit 2) under VERIFICATION_RULE.md section 6, as in the other verifiers' CLIs.
+ *  No pin and no allow-list can begin with "--", so refusing that prefix loses nothing. */
+function onlyOnce(value: string, previous: string | undefined): string {
+  if (value.startsWith('--')) throw new InvalidArgumentError('needs a value');
+  if (previous !== undefined) throw new InvalidArgumentError('given more than once');
+  return value;
+}
+
 program
   .command('verify <bundle>')
   .description('Verify an SEP evidence bundle offline under VERIFICATION_RULE.md (suites Ed25519-SHA256-JCS and ML-DSA-65+Ed25519-SHA256-JCS). Pass --pin <key> to also prove provenance against a key obtained independently.')
-  .option('--pin <hex>', "expected signing key, obtained independently: the suite's full public key in lowercase hex (64 characters for Ed25519-SHA256-JCS, 3984 for ML-DSA-65+Ed25519-SHA256-JCS)")
-  .option('--allow <list>', 'accepted suites: legacy-ok (both, the default), post-quantum, or comma-separated suite identifiers', 'legacy-ok')
-  // VERIFICATION_RULE.md section 6: a usage error (no bundle, an unknown option) is exit 2.
+  .option('--pin <hex>', "expected signing key, obtained independently: the suite's full public key in lowercase hex (64 characters for Ed25519-SHA256-JCS, 3984 for ML-DSA-65+Ed25519-SHA256-JCS)", onlyOnce)
+  .option('--allow <list>', 'accepted suites: legacy-ok (both, the default), post-quantum, or comma-separated suite identifiers', onlyOnce)
+  // VERIFICATION_RULE.md section 6: a usage error (no bundle, an unknown option, an option without
+  // its value or given twice, a malformed --allow) is exit 2.
   .exitOverride((err) => { process.exit(err.exitCode === 0 ? 0 : 2); })
   .action(async (bundlePath, opts) => {
     // ONE canonical, sound verifier for the whole package (src/sep §6): recomputes every
@@ -276,7 +287,7 @@ program
     // which trusted each receipt's own embedded key and skipped the checkpoint, was removed.)
     // The bundle is verified as TEXT, so a repeated member name in any object is FAILED.
     const { verifySepBundleText, parseAllowList } = await import('../sep/index.js');
-    const allow = parseAllowList(opts.allow);
+    const allow = parseAllowList(opts.allow ?? 'legacy-ok');
     if (allow === null) {
       console.error('Usage error: --allow must be legacy-ok, post-quantum, or comma-separated suite identifiers');
       process.exit(2);
@@ -292,7 +303,7 @@ program
     for (const s of result.steps) console.log(`${s.ok ? 'PASS' : 'FAIL'}  ${s.name}`);
     console.log(`\n${result.summary}`);
     console.log(`suite class: ${result.suiteClass ?? 'unknown'}; key trust: ${result.keyTrust}; time evidence: signer clock; continuity: not applicable (the present format does not link checkpoints)`);
-    if (!opts.pin) console.log('(no --pin given: integrity only; use --pin <expected_public_key> with an independently obtained key)');
+    if (opts.pin === undefined) console.log('(no --pin given: integrity only; use --pin <expected_public_key> with an independently obtained key)');
     // VERIFICATION_RULE.md section 6: VERIFIED 0, FAILED 1, UNSUPPORTED_PROFILE 3 (a suite or format
     // version this build does not implement; NOT a failure of the bundle's content), FAILED for policy 4.
     process.exit(result.verdict === 'VERIFIED' ? 0
