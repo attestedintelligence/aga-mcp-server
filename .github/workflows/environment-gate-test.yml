@@ -1,0 +1,20 @@
+name: environment-gate-test
+
+# Proves the publication lock (program AI-2027, task T0.3) without publishing.
+# One job names the protected `publish` environment and does nothing else.
+# Dispatched from any branch other than main, GitHub rejects it before any step.
+# Dispatched from main, it waits for the owner's review, and the owner rejects it.
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    environment: publish
+    timeout-minutes: 5
+    steps:
+      - name: Environment admitted this run
+        run: echo "The publish environment admitted this run. Nothing is built, signed or published."
