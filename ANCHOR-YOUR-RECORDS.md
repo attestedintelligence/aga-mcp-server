@@ -16,6 +16,7 @@ OpenSSL and curl ship with most systems. Fetch the OpenTimestamps client's pinne
 
 ```sh step
 python3 -c 'import sys; assert sys.version_info >= (3, 11), "CPython 3.11 or later is needed, found " + sys.version'
+openssl version
 curl -fsSLO https://raw.githubusercontent.com/attestedintelligence/aga-mcp-server/594c694a0e694e69e5a9ea04974df5346119cc43/anchors/ots-requirements.txt
 curl -fsSLO https://raw.githubusercontent.com/attestedintelligence/aga-mcp-server/594c694a0e694e69e5a9ea04974df5346119cc43/anchors/check_block_attestations.py
 cat > tools.sha256 <<'EOF'

@@ -403,7 +403,7 @@ test "$rc" = 1
 
 > npm's registry signs the tarballs of aga-mcp-server 3.6.6 and aga-verify 2.2.3 with the ECDSA P-256 key `SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U`, and each of those signatures verifies.
 
-The key comes from npm's published key set, where it has no expiry. Each signature covers `name@version:integrity` as npm defines it, and a changed message does not verify.
+The key comes from npm's published key set, where it has no expiry. A tarball can carry more than one registry signature under the key, and every one is checked: each covers `name@version:integrity` as npm defines it, and a changed message does not verify.
 
 ```sh
 K='SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U'
@@ -417,9 +417,11 @@ w, keyid = sys.argv[1], sys.argv[2]
 m = json.load(open(w + "/manifest.json"))
 key = sigs.npm_key(w + "/npm-keys.json", keyid)
 s = m["dist"]["signatures"]
-assert [x["keyid"] for x in s] == [keyid], s
+assert s and all(x["keyid"] == keyid for x in s), s
 message = (m["name"] + "@" + m["version"] + ":" + m["dist"]["integrity"]).encode()
-sigs.checked("ecdsa", key, message, base64.b64decode(s[0]["sig"]), m["name"])
+for x in s:
+    sigs.checked("ecdsa", key, message, base64.b64decode(x["sig"]), m["name"])
+print(m["name"], len(s), "registry signature(s), each verifies")
 PY
 done
 ```
