@@ -1,25 +1,38 @@
 // aga-verify against VERIFICATION_RULE.md on every committed negative-corpus vector
 // (fixtures/negative/vectors), through the same text path as the command line: strict UTF-8,
-// the unambiguous parser, then the rule's steps. Each cell must equal the corpus's `expected`
+// the unambiguous parser, then the rule's steps. A vector with options, or whose bytes are not
+// UTF-8, runs through the command line itself. Each cell must equal the corpus's `expected`
 // for aga-verify, which the corpus marks "needs": "node-mldsa": where this Node.js has no ML-DSA in
 // node:crypto, a vector's `without_node_mldsa` value is expected instead. The positive control
 // below proves the capability probe on a Node.js that has it, so a broken probe cannot pass as
 // "no ML-DSA".
 import { describe, it, expect } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyEvidenceBundle, verifySepBundle, exitCodeFor, nodeHasMlDsa65, type VerificationResult } from '../verify';
 
-const VECTORS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'fixtures', 'negative', 'vectors');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const VECTORS = join(ROOT, '..', 'fixtures', 'negative', 'vectors');
 const CORPUS = join(VECTORS, '..', 'corpus.json');
 const corpus = JSON.parse(readFileSync(CORPUS, 'utf8')) as {
   verifiers: Array<{ id: string; needs?: string }>;
-  vectors: Array<{ id: string; expected: Record<string, string>; without_node_mldsa?: string }>;
+  vectors: Array<{ id: string; expected: Record<string, string>; without_node_mldsa?: string; args?: string[] }>;
 };
 const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8')) as Record<string, string | null>;
-const NAMES: Record<number, string> = { 0: 'VERIFIED', 1: 'FAILED', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
+const NAMES: Record<number, string> = { 0: 'VERIFIED', 1: 'FAILED', 2: 'USAGE', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
 const cell = (r: VerificationResult) => `${NAMES[exitCodeFor(r)]}/${exitCodeFor(r)}`;
+const bytes = (id: string) => readFileSync(join(VECTORS, `${id}.json`));
+const isUtf8 = (id: string) => { try { new TextDecoder('utf-8', { fatal: true }).decode(bytes(id)); return true; } catch { return false; } };
+// The command line, as fixtures/negative/run.mjs runs it (from source, as cli-pubkey-guard.test.ts
+// does): the bundle, the pin, then the vector's options.
+const viaCommandLine = (id: string, args: string[]) => {
+  const pin = pins[id];
+  const p = spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'verify.ts'), join(VECTORS, `${id}.json`),
+    ...(pin === null ? [] : ['--pubkey', pin]), ...args], { cwd: ROOT, encoding: 'utf8', timeout: 25_000 });
+  return `${p.status !== null && p.status in NAMES ? NAMES[p.status] : 'ERROR'}/${p.status ?? p.signal}`;
+};
 
 function atLeast(version: string, min: [number, number, number]): boolean {
   const v = version.split('.').map((n) => parseInt(n, 10));
@@ -36,17 +49,23 @@ describe('capability probe', () => {
 
 describe('aga-verify meets the rule on the negative corpus', () => {
   it('runs every vector the corpus lists, with aga-verify marked as needing ML-DSA in node:crypto', () => {
-    expect(corpus.vectors.length).toBe(30);
+    expect(corpus.vectors.length).toBe(60);
     expect(corpus.verifiers.find((x) => x.id === 'aga-verify')?.needs).toBe('node-mldsa');
   });
   for (const v of corpus.vectors) {
     it(`${v.id}`, () => {
       const want = !nodeHasMlDsa65() && v.without_node_mldsa ? v.without_node_mldsa : v.expected['aga-verify'];
-      const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(join(VECTORS, `${v.id}.json`)));
+      // Options (an allow-list, a usage error) and bytes that are not UTF-8 are the command line's
+      // to judge; every other vector goes through the API the command line calls.
+      if (v.args !== undefined || !isUtf8(v.id)) {
+        expect(viaCommandLine(v.id, v.args ?? [])).toBe(want);
+        return;
+      }
+      const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes(v.id));
       const r = verifyEvidenceBundle(raw, pins[v.id] ?? undefined);
       expect(cell(r)).toBe(want);
       if (r.verdict === 'VERIFIED') expect(r.keyTrust).toBe(pins[v.id] ? 'pinned' : 'none');
-    });
+    }, 30_000);
   }
 });
 
