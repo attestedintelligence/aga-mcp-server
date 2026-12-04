@@ -1,0 +1,31 @@
+# Negative corpus for the verification rule
+
+Vectors for [`VERIFICATION_RULE.md`](../../VERIFICATION_RULE.md): for each case, a bundle, the pin passed with it, the verdict and exit code the rule expects from each verifier, and what each verifier was predicted to return before the corpus was first run.
+
+| File | What it is |
+|---|---|
+| [`corpus.json`](corpus.json) | Every vector: the rule it tests, where the case comes from, how it is built, the predicted and expected result per verifier, and the source lines behind each prediction. |
+| [`PREDICTIONS.md`](PREDICTIONS.md) | The predictions as a table, filed before the first run. |
+| [`generate.mjs`](generate.mjs) | Builds every vector, deterministically, from public test keys. |
+| [`run.mjs`](run.mjs) | Runs every verifier's command line on every vector and writes `RESULTS.md` and `results.json`. |
+| [`vectors/`](vectors/) | The generated bundles, `pins.json` (the pin passed with each, or null) and `vectors.sha256`. |
+| [`FIRST-RUN.md`](FIRST-RUN.md) | The first run's results, against the verifiers before any change, and the investigation of every cell that differed from the predictions. |
+
+The verifiers are the runtime (`aga-proxy verify`), `aga-verify`, and the JavaScript, Go and Python reference verifiers under [`aga-receipt-spec/verify/`](../../aga-receipt-spec/verify/), where `v2/verify-v2.go` is the Go verifier that also implements S2. The Python columns are reported for information; the rule does not yet hold the Python verifiers.
+
+## Running it
+
+The [`negative-corpus`](../../.github/workflows/negative-corpus.yml) workflow checks that the committed vectors equal a fresh generation (and, as a control, that the check fails on a changed vector), runs every verifier on them on Node 22 and 24, and uploads the results as an artifact. By hand, from the repository root, with Node, Go 1.26 and Python 3 on PATH:
+
+```sh
+npm ci && npm run build
+(cd independent-verifier && npm ci && npm run build)
+npx tsx fixtures/negative/generate.mjs --check
+node fixtures/negative/run.mjs --vectors fixtures/negative/vectors --results /tmp/negative-results
+```
+
+`run.mjs` reads each verifier's exit code as the rule's codes (0 verified, 1 failed, 2 usage error, 3 unsupported profile, 4 failed for policy). It observes: a difference from the rule is reported, not failed. It exits 1 only if a verifier errors or if the two controls (`s1-valid-pinned` verified and `pin-wrong-key` failed, in the JavaScript reference) do not hold, so that the run can always see both outcomes.
+
+## Keys
+
+The bundles are signed with public test keys that protect nothing: the Ed25519 seed of 32 bytes `0x07` that the specification's example vectors use, the composite seeds of [`../cross-stack/generate-v2.mjs`](../cross-stack/generate-v2.mjs) (32 bytes `0x0b` for ML-DSA-65, 32 bytes `0x0d` for Ed25519), and the Ed25519 seed of 32 bytes `0x08` for the wrong-pin control. Never use them for anything else.
