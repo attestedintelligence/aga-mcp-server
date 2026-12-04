@@ -2,7 +2,7 @@
 
 A record from AGA or VerifyBundle is signed, and today every such signature rests on Ed25519, alone or beside ML-DSA-65 (see the statement in [`SECURITY.md`](SECURITY.md)). A signature shows who signed. It does not fix when, and if its algorithm is broken later, a forger could make a new record that looks just as valid. Anchoring gets third parties to attest now that the exact bytes of your file existed, so a record anchored before a break stays distinguishable from one forged after it.
 
-This procedure uses stock tools: OpenSSL (or LibreSSL, as macOS ships it), curl, CPython 3.11 or later and the OpenTimestamps reference client. It needs no account and no Attested Intelligence key. The commands are for a POSIX shell on Linux or macOS; on Windows, run them in WSL. This repository runs every command block from "The tools" through section 2, in order, on a sample record in its `claims` workflow, on Linux and on macOS, so a change that breaks them fails there. The block under "A few hours later" waits on Bitcoin and is not run there.
+This procedure uses stock tools: OpenSSL (or LibreSSL, as macOS ships it), curl, CPython 3.11 or later and the OpenTimestamps reference client. It needs no account and no Attested Intelligence key. The commands are for a POSIX shell on Linux or macOS; on Windows, run them in WSL. This repository runs every command block from "The tools" through section 2, in order, on a sample record in its `claims` workflow: on Linux, on macOS with OpenSSL, and on macOS with the LibreSSL it ships as `/usr/bin/openssl`, so a change that breaks them fails there. The block under "A few hours later" waits on Bitcoin and is not run there.
 
 ## What to anchor
 

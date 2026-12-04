@@ -570,13 +570,14 @@ has 'Bitcoin block 978715' < "$W/ots.out"
 
 > [`ANCHOR-YOUR-RECORDS.md`](ANCHOR-YOUR-RECORDS.md) shows how to anchor records you hold so that they keep third-party time evidence if a signature algorithm they rely on is later broken, and this repository's `claims` workflow runs its steps on a sample record.
 
-The workflow's `procedure` job runs the file's step blocks in order on Linux and macOS, so this command checks that the job runs them; whether they pass is that job's result, reported beside this one.
+The workflow's `procedure` job runs the file's step blocks in order on Linux, on macOS with the runner's OpenSSL, and on macOS with the LibreSSL that macOS ships as `/usr/bin/openssl`. This command checks that the job is set up to run them; whether they pass is that job's result, reported beside this one.
 
 ```sh
 has 'This repository runs every command block from "The tools" through section 2' < ANCHOR-YOUR-RECORDS.md
 test "$(grep -c '^```sh step$' ANCHOR-YOUR-RECORDS.md)" -ge 5
 grep -qxF '        run: python scripts/check_claims.py --procedure ANCHOR-YOUR-RECORDS.md' .github/workflows/claims.yml
 grep -qxF '        os: [ubuntu-latest, macos-latest]' .github/workflows/claims.yml
+grep -qxF '          ln -s /usr/bin/openssl "$RUNNER_TEMP/system-openssl/openssl"' .github/workflows/claims.yml
 ```
 
 ## S22
