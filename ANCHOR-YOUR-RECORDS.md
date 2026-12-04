@@ -2,7 +2,7 @@
 
 A record from AGA or VerifyBundle is signed, and today every such signature rests on Ed25519, alone or beside ML-DSA-65 (see the statement in [`SECURITY.md`](SECURITY.md)). A signature shows who signed. It does not fix when, and if its algorithm is broken later, a forger could make a new record that looks just as valid. Anchoring gets third parties to attest now that the exact bytes of your file existed, so a record anchored before a break stays distinguishable from one forged after it.
 
-This procedure uses stock tools: OpenSSL, curl, Python 3 and the OpenTimestamps reference client. It needs no account and no Attested Intelligence key. The blocks marked as steps below are run in this order on a sample record by this repository's `claims` workflow, so a change that breaks them fails there.
+This procedure uses stock tools: OpenSSL (or LibreSSL, as macOS ships it), curl, CPython 3.11 or later and the OpenTimestamps reference client. It needs no account and no Attested Intelligence key. The commands are for a POSIX shell on Linux or macOS; on Windows, run them in WSL. This repository runs every command block from "The tools" through section 2, in order, on a sample record in its `claims` workflow, on Linux and on macOS, so a change that breaks them fails there. The block under "A few hours later" waits on Bitcoin and is not run there.
 
 ## What to anchor
 
@@ -12,13 +12,23 @@ To anchor many files at once, and to reveal less, list them in a manifest (one l
 
 ## The tools
 
-OpenSSL and curl ship with most systems. Fetch the OpenTimestamps client's pinned requirements and this repository's proof checker, then install the client by hash:
+OpenSSL and curl ship with most systems. Fetch the OpenTimestamps client's pinned requirements and this repository's proof checker at a fixed commit, check both against the SHA-256 values below, then install the client by hash into its own virtual environment:
 
-```sh
-curl -fsSLO https://raw.githubusercontent.com/attestedintelligence/aga-mcp-server/main/anchors/ots-requirements.txt
-curl -fsSLO https://raw.githubusercontent.com/attestedintelligence/aga-mcp-server/main/anchors/check_block_attestations.py
+```sh step
+python3 -c 'import sys; assert sys.version_info >= (3, 11), "CPython 3.11 or later is needed, found " + sys.version'
+curl -fsSLO https://raw.githubusercontent.com/attestedintelligence/aga-mcp-server/594c694a0e694e69e5a9ea04974df5346119cc43/anchors/ots-requirements.txt
+curl -fsSLO https://raw.githubusercontent.com/attestedintelligence/aga-mcp-server/594c694a0e694e69e5a9ea04974df5346119cc43/anchors/check_block_attestations.py
+cat > tools.sha256 <<'EOF'
+018eedbb5fe0cbd843eb87461c47ecee5113c388ddd9e993056249408d95fe43  ots-requirements.txt
+acd35cc708b787586eafd32d5d3255332bbabb08f85c919e7ebda6d1b4588bf0  check_block_attestations.py
+EOF
+shasum -a 256 -c tools.sha256
+python3 -m venv ots-venv
+. ots-venv/bin/activate
 python3 -m pip install --no-deps --only-binary :all: --require-hashes -r ots-requirements.txt
 ```
+
+The requirements list a hash for every wheel PyPI publishes for these versions, so pip finds a wheel it can check on Linux (x86_64 and aarch64, glibc and musl), macOS and Windows; the `claims` workflow installs it on Linux x86_64 and macOS. In a later shell, run `. ots-venv/bin/activate` again before using `ots` or the checker.
 
 ## 1. An RFC 3161 time-stamp token
 
@@ -81,10 +91,19 @@ Anyone holding these can check the time evidence with the commands above, withou
 
 ## What anchoring reveals
 
-Only a hash leaves your machine, never the file. The authority and each OpenTimestamps calendar see your network address and the time of the request, and anyone who already holds the file can confirm that its hash was anchored. A hash does not hide content that can be guessed, such as a short or predictable file; if that matters, anchor a manifest that also lists a file of random bytes you keep.
+The file itself never leaves your machine. What each service learns:
+
+- The time-stamp authority receives the file's SHA-512, your network address and the time of the request. The token it returns holds that hash, so anyone you give the token to learns it too.
+- `ots stamp` appends a random value to the file's hash and hashes again before it sends anything, so the OpenTimestamps calendars receive a digest that does not reveal the file's hash. They do see your network address and the time, and `ots upgrade` contacts them again.
+- The checker asks two public block explorers for the blocks it checks, so they see your network address and those block heights.
+
+A hash does not hide content that can be guessed, such as a short or predictable file: anyone holding the token can test guesses against it. If that matters, anchor a manifest that also lists a file of random bytes you keep, instead of the file itself.
 
 ## Limits
 
 - A time-stamp token is a classical signature by the authority (FreeTSA signs with ECDSA P-384, DigiCert with RSA 4096). It counts as third-party time only while that algorithm holds, which is why the token is stamped too.
+- The authority's signing certificate expires: FreeTSA's current one on 2040-02-02, and the DigiCert certificate that signed anchor 0001 on 2037-11-04. After that, `openssl ts -verify` fails unless you add `-attime` with a moment inside the certificate's validity, such as the token's own time in seconds since 1970; the OpenTimestamps proof of the token is what shows the token existed before the certificate expired.
+- `openssl ts -verify` does not check whether the authority's certificate was revoked.
+- FreeTSA is a free service that is not an accredited (qualified) time-stamp authority, and its tokens carry the policy identifier 1.2.3.4.1, a placeholder from OpenSSL's sample configuration. Where accredited time matters, use an accredited authority as well.
 - An OpenTimestamps attestation rests on SHA-256, Bitcoin's proof of work and the OpenTimestamps proof format.
 - Anchoring shows that these exact bytes existed by a time. It does not show who made the file, that its content is true, or that no other version was anchored as well.
