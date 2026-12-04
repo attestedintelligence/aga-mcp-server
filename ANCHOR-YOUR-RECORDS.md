@@ -27,7 +27,12 @@ Ask a time-stamp authority to sign the file's SHA-512 together with its time. Th
 ```sh step
 openssl ts -query -data record.json -sha512 -cert -out record.tsq
 curl -fsS -H 'Content-Type: application/timestamp-query' --data-binary @record.tsq https://freetsa.org/tsr -o record.tsr
+openssl ts -reply -in record.tsr -text -out record-reply.txt
+grep -A3 '^Status info' record-reply.txt
+grep -qx 'Status: Granted.' record-reply.txt
 ```
+
+The reply must read `Status: Granted.`, and the last command fails if it does not: any other status means the authority refused the request and `record.tsr` holds no token.
 
 Check the token against the authority's root certificate. Fetch the root from the authority yourself and compare its fingerprint with one you obtained another way; FreeTSA's is in [`anchors/0001/AUTHORITIES.md`](anchors/0001/AUTHORITIES.md).
 
