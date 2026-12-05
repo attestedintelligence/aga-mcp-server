@@ -4,6 +4,30 @@ package main
 
 import "testing"
 
+// normalizeNumber accepts exactly the JS-safe integers, written in shortest form, and panics on
+// every other number, as ../verify.go does.
+func TestNormalizeNumberIsTheJavaScriptRule(t *testing.T) {
+	ok := map[string]string{
+		"0": "0", "2": "2", "2.0": "2", "2e0": "2", "-0": "0",
+		"9007199254740991": "9007199254740991", "-9007199254740991": "-9007199254740991",
+	}
+	for in, want := range ok {
+		if got := normalizeNumber(in); got != want {
+			t.Errorf("normalizeNumber(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, in := range []string{"9007199254740992", "9007199254740993", "-9007199254740992", "1.5", "1.50", "1e400", "9007199254740992.0"} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("normalizeNumber(%q) did not panic", in)
+				}
+			}()
+			normalizeNumber(in)
+		}()
+	}
+}
+
 // encodeJSONString must write what JS JSON.stringify writes for the same string (RFC 8785
 // section 3.2.2.2), as ../verify.go does.
 func TestEncodeJSONStringIsRFC8785(t *testing.T) {

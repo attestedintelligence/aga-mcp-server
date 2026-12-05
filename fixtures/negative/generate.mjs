@@ -413,6 +413,41 @@ add('canon-backslash-u2029-valid', verifiesInLibrary('canon-backslash-u2029-vali
 add('canon-raw-u2028-valid', verifiesInLibrary('canon-raw-u2028-valid', withReason(ED, 'before     after')), ED.publicKeyHex);
 add('canon-backspace-formfeed-valid', verifiesInLibrary('canon-backspace-formfeed-valid', withReason(ED, 'before \b \f after')), ED.publicKeyHex);
 
+// Numbers. A two-receipt S1 bundle whose first receipt's request_id is the JSON number `literal`,
+// written as that exact text. Every byte string signed or hashed over receipt 0 holds the same
+// literal (JavaScript could not hold 2^53 + 1, 1.5 written 1.50, or 1e400 as a value), so a
+// verifier that kept the literal would find the bundle consistent. The rule's number floor fails it.
+const NUMBER_MARK = '"number-literal-mark"';
+function withNumberLiteral(literal) {
+  const put = (text) => {
+    if (text.split(NUMBER_MARK).length !== 2) throw new Error('expected the mark exactly once');
+    return text.replace(NUMBER_MARK, literal);
+  };
+  let prev = '';
+  const receipts = [];
+  const leaves = [];
+  for (let i = 0; i < 2; i++) {
+    const body = receiptBody(ED, i, prev, ALG_ED25519, i === 0 ? { request_id: JSON.parse(NUMBER_MARK) } : {});
+    const receipt = { ...body, signature: ED.sign(i === 0 ? put(canonicalize(body)) : canonicalize(body)) };
+    receipts.push(receipt);
+    prev = sha256(i === 0 ? put(canonicalize(receipt)) : canonicalize(receipt));
+    leaves.push(prev);
+  }
+  const root = merkleRoot(leaves);
+  const cpBody = { algorithm: ALG_ED25519, gateway_id: GW, generated_at: GENERATED_AT, head_leaf_hash: leaves[1], leaf_count: 2, merkle_root: root };
+  return put(asText({
+    schema_version: '2.0', bundle_id: 'negative-corpus', algorithm: ALG_ED25519, generated_at: GENERATED_AT,
+    gateway_id: GW, public_key: ED.publicKeyHex, policy_reference: '', receipts, merkle_root: root,
+    merkle_proofs: leaves.map((_, i) => merkleProof(leaves, i)),
+    checkpoint: { ...cpBody, signature: ED.sign(canonicalize(cpBody)) }, offline_capable: true,
+  }));
+}
+add('num-request-id-2pow53-plus-1', withNumberLiteral('9007199254740993'), ED.publicKeyHex);
+add('num-request-id-fraction', withNumberLiteral('1.50'), ED.publicKeyHex);
+add('num-request-id-overflow', withNumberLiteral('1e400'), ED.publicKeyHex);
+add('num-request-id-safe-integer-valid',
+  verifiesInLibrary('num-request-id-safe-integer-valid', build(ED, { receiptOver: (i) => (i === 0 ? { request_id: 2 } : {}) })), ED.publicKeyHex);
+
 // Every corpus id is generated, and nothing else.
 const ids = corpus.vectors.map((v) => v.id);
 const missing = ids.filter((id) => !vectors.has(id));

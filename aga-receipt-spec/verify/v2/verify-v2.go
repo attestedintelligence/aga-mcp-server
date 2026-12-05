@@ -129,10 +129,7 @@ func canonRec(v interface{}, depth int) string {
 	case json.Number:
 		return normalizeNumber(t.String())
 	case float64:
-		if t == float64(int64(t)) {
-			return strconv.FormatInt(int64(t), 10)
-		}
-		return strconv.FormatFloat(t, 'g', -1, 64)
+		return safeIntegerFormat(t)
 	case string:
 		return encodeJSONString(t)
 	case []interface{}:
@@ -158,20 +155,37 @@ func canonRec(v interface{}, depth int) string {
 	}
 }
 
+// maxSafeInteger is Number.MAX_SAFE_INTEGER = 2^53 - 1, as in ../verify.go.
+const maxSafeInteger = 9007199254740991
+
+// normalizeNumber is ../verify.go's number rule, which is the JavaScript one: a number that is a
+// JS-safe integer is written in its shortest integer form ("2", never "2.0" or "2e0"); any other
+// number (beyond 2^53 - 1 in magnitude, not integral, or not finite) panics, and verifyBundle's
+// recover turns the panic into FAILED, as the JavaScript verifiers' Number.isSafeInteger floor does.
 func normalizeNumber(lit string) string {
 	if i, err := strconv.ParseInt(lit, 10, 64); err == nil {
+		if i > maxSafeInteger || i < -maxSafeInteger {
+			panic("canon: integer literal exceeds Number.MAX_SAFE_INTEGER")
+		}
 		return strconv.FormatInt(i, 10)
 	}
 	f, err := strconv.ParseFloat(lit, 64)
 	if err != nil {
-		return lit
+		panic("canon: number literal is non-finite or unparseable as a float64")
 	}
-	if f >= -9007199254740992.0 && f <= 9007199254740992.0 {
-		if i := int64(f); float64(i) == f {
-			return strconv.FormatInt(i, 10)
-		}
+	return safeIntegerFormat(f)
+}
+
+// safeIntegerFormat applies the same floor to a float64 and returns its shortest integer form.
+// The range check runs before the conversion to int64, so the conversion is always defined.
+func safeIntegerFormat(f float64) string {
+	if f > maxSafeInteger || f < -maxSafeInteger {
+		panic("canon: number is not a JS-safe integer (out of range or non-finite)")
 	}
-	return lit
+	if f != float64(int64(f)) {
+		panic("canon: number is not a JS-safe integer (non-integral)")
+	}
+	return strconv.FormatInt(int64(f), 10)
 }
 
 // encodeJSONString writes a JSON string as RFC 8785 section 3.2.2.2 does (the same routine
