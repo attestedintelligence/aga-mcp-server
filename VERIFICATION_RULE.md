@@ -49,6 +49,18 @@ There are two values for one format because emitters wrote different values for 
 
 A format version is well-formed when it is a JSON string of at most 16 characters made of one or more ASCII digits, a full stop and one or more ASCII digits. A receipt or checkpoint whose members are not exactly those of its format version is FAILED.
 
+Each signed member has exactly one type, the one the emitter writes:
+
+- `receipt_version` is the string `1.0`; `decision` is the string `PERMITTED` or `DENIED`;
+- `request_id` is a string, an integer of magnitude at most 2^53 - 1, or null;
+- `arguments_hash` and `previous_receipt_hash` are 64 lowercase hexadecimal characters or the empty string (the emitter writes the empty string for a call that carries no arguments, and as the first receipt's `previous_receipt_hash`);
+- the checkpoint's `head_leaf_hash` and `merkle_root` are 64 lowercase hexadecimal characters, its `leaf_count` an integer of magnitude at most 2^53 - 1, and its `generated_at` a timestamp of the form the receipts' `timestamp` must have;
+- every other receipt and checkpoint member is a string (`policy_reference` included).
+
+A value of another type is FAILED at step 4. The checkpoint's `generated_at` is checked for its form only, not for its order against the receipts' timestamps.
+
+The envelope has exactly the twelve members `schema_version`, `bundle_id`, `algorithm`, `generated_at`, `gateway_id`, `public_key`, `policy_reference`, `receipts`, `merkle_root`, `merkle_proofs`, `checkpoint` and `offline_capable`. An envelope with any other member is FAILED, and this is checked at step 4 only, so that a bundle of a format version the verifier does not implement still gets UNSUPPORTED_PROFILE at step 2. The envelope's members are not signed: what they say is trusted only where step 4 compares it with signed members.
+
 ## 4. The rule
 
 **Reading the text.** Before step 1 a verifier reads the bundle text, and the bundle is FAILED unless that text is JSON (RFC 8259) encoded in UTF-8 in which:
@@ -61,7 +73,7 @@ A text that fails one of these has no single reading, or none at all, from which
 
 A verifier applies these steps in this order and stops at the first one that decides. Steps 1 to 3 read only the envelope's suite identifier, never one inside a receipt or the checkpoint.
 
-1. **FAILED** if the envelope's suite identifier is malformed; if `schema_version` is absent or malformed; or if a pin is given that is not a well-formed public key of the envelope's suite (section 5), when the verifier implements that suite.
+1. **FAILED** if the envelope's suite identifier is malformed; if `schema_version` is absent or malformed; or if a pin is given that is not a well-formed public key of the envelope's suite (section 5), when the verifier implements that suite. The reason is `malformed`, except for a pin that is a well-formed key of another registered suite, whose reason is `policy`.
 2. **UNSUPPORTED_PROFILE** if the envelope's suite, or the format version, is well-formed and the verifier does not implement it, whatever the allow-list says. This is a refusal that says nothing about the bundle's integrity: the verifier neither passes nor fails its content.
 3. **FAILED, reason `policy`**, if the verifier implements the suite and the suite is not in the allow-list.
 4. Otherwise, the checks of `CANONICAL_CONSTRUCTION_v2.md` section 6 under the suite's signature construction, and also:
@@ -76,11 +88,11 @@ A verifier applies these steps in this order and stops at the first one that dec
 A well-formed public key is the suite's full public key in lowercase hexadecimal:
 
 - **S1:** 64 characters whose y (the low 255 bits, little-endian) is less than 2^255 - 19, and which are not an encoding of a point of small order.
-- **S2:** 3984 characters, the composite key of section 2, whose Ed25519 component meets the S1 condition.
+- **S2:** 3984 characters, the composite key of section 2, whose Ed25519 component meets the S1 condition and whose ML-DSA-65 component is not degenerate. An ML-DSA-65 public key is `rho` (32 bytes) followed by `t1` (1920 bytes); a key whose `t1` is all zero is degenerate, because under it the signature with `z` and the hint both zero is valid for every message and is computable from the key alone (FIPS 204, Algorithm 8; vector `s2-degenerate-mldsa-key`).
 
-Whether the 64 characters decode to a point on the curve is not part of this check. No signature verifies under a key that is not a point, so a bundle checked against such a pin is never VERIFIED: it is FAILED at step 4 if it gets there (vectors `pin-not-on-curve` and `pin-not-on-curve-schema-unknown`).
+Whether the 64 characters decode to a point on the curve is not part of this check. No signature verifies under a key that is not a point, so a bundle checked against such a pin is never VERIFIED: it is FAILED at step 4 if it gets there (vectors `pin-not-on-curve` and `pin-not-on-curve-schema-unknown`). A key of mixed order (a point of the prime-order subgroup plus a component of small order) is not refused, because the check above does not test membership of that subgroup; under such a key only signatures that meet the cofactorless equation of section 2 verify, as under any other.
 
-A pin is a well-formed public key of the envelope's suite. In this version a pin is the full key; it is never a short identifier. A well-formed pin that differs from the bundle's key is FAILED.
+A pin is a well-formed public key of the envelope's suite. In this version a pin is the full key; it is never a short identifier. A well-formed pin that differs from the bundle's key is FAILED. A pin that is a well-formed public key of another registered suite is FAILED with reason `policy` (exit 4) at step 1: the relying party trusts a key of a suite the bundle is not signed under, which is a policy mismatch, not malformed input (vectors `s1-bundle-s2-pin` and `s2-bundle-s1-pin`).
 
 ## 6. Exit codes and output
 
@@ -90,7 +102,7 @@ A pin is a well-formed public key of the envelope's suite. In this version a pin
 | 1 | FAILED, any reason other than `policy` (malformed input and malformed pins included) |
 | 2 | Usage error: no bundle given, more than one bundle given, an unknown option, an option given without its value or given more than once, an allow-list that is neither a defined shorthand nor a list of well-formed suite identifiers, or a request for help or the version given with any other argument |
 | 3 | UNSUPPORTED_PROFILE |
-| 4 | FAILED, reason `policy` |
+| 4 | FAILED, reason `policy`: a suite outside the allow-list, or a pin of another suite |
 
 On a command line, exit 0 after a bundle means VERIFIED and nothing else. A request for help or the version (`--help`, `-h` or `--version`) given alone prints and exits 0; given with a bundle or any other argument it is a usage error. Any other argument that begins with `-` is an option, and no option value begins with `-`. The argument `--` ends the options: every argument after it is a bundle path, so a caller passing a path it does not control writes `-- <path>`.
 
@@ -109,6 +121,6 @@ The predictions of what each verifier would return were filed before the corpus 
 
 ## 8. What this rule does not cover
 
-- **Member order.** Canonicalization orders members by UTF-16 code unit. In the present format every signed member name is one of the fixed ASCII names of section 3, and a signed object with any other member is FAILED by its member set (vector `canon-nonascii-member-names`), so ordering by code unit and by code point cannot give different bytes. A future format whose signed objects admit other member names needs a vector on which the two orders differ.
+- **Member order.** Canonicalization orders members by UTF-16 code unit. In the present format every signed member name is one of the fixed ASCII names of section 3, and a signed object with any other member, or with a member whose value is an object or array, is FAILED (vectors `canon-nonascii-member-names`, `nested-reason-utf16-order` and `nested-reason-codepoint-order`), so ordering by code unit and by code point cannot give different bytes. A future format whose signed objects admit other member names needs a vector on which the two orders differ.
 - **Unicode normalization.** There is none. Verifiers check the exact bytes, so composed and decomposed forms of the same text are different text (vectors `canon-decomposed-valid` and `canon-composed-swap`).
 - **Python.** The aga-governance package and the Python reference verifier are not yet held to this rule. The corpus reports what the Python reference returns, for information.

@@ -537,7 +537,9 @@ func isLowerHexEven(s string) bool {
 // ---------------------------------------------------------------------------
 
 // validPubForProfile: rule section 5. For v2, the composite key of section 2 in lowercase hex
-// (lengths 1952 and 32 in their fields), whose Ed25519 component meets the v1 condition.
+// (lengths 1952 and 32 in their fields), whose Ed25519 component meets the v1 condition and
+// whose ML-DSA-65 component's t1 (the hex after its 32-byte rho) is not all zero: with t1 = 0,
+// z = 0 and h = 0 give a signature on any message computable from the key alone, as in ../verify.go.
 func validPubForProfile(algo, pub string) bool {
 	switch algo {
 	case algoV1:
@@ -545,7 +547,7 @@ func validPubForProfile(algo, pub string) bool {
 	case algoV2:
 		const m = 2 * mldsaPubBytes
 		return isHex(pub, compositePubHexLen) && pub[0:8] == "000007a0" && pub[8+m:16+m] == "00000020" &&
-			wellFormedKey(pub[16+m:])
+			strings.Trim(pub[8+64:8+m], "0") != "" && wellFormedKey(pub[16+m:])
 	}
 	return false
 }
@@ -695,12 +697,79 @@ func structuralOK(bundle map[string]interface{}, algo string) bool {
 	pub, _ := asString(bundle["public_key"])
 	receipts, _ := asSlice(bundle["receipts"])
 	proofs, _ := asSlice(bundle["merkle_proofs"])
-	if !validPubForProfile(algo, pub) || len(receipts) == 0 || len(proofs) != len(receipts) {
+	if !validPubForProfile(algo, pub) || !hasExactKeys(bundle, sepEnvelopeFields) || len(receipts) == 0 || len(proofs) != len(receipts) {
 		return false
 	}
 	for _, r := range receipts {
 		m, _ := asMap(r)
-		if !hasExactKeys(m, sepReceiptFields) || !flatMembers(m) {
+		if !hasExactKeys(m, sepReceiptFields) || !flatMembers(m) || !typedMembers(m, receiptTypes) {
+			return false
+		}
+	}
+	return true
+}
+
+// sepEnvelopeFields is the envelope's exact member set, checked at step 4 only, as in ../verify.go.
+var sepEnvelopeFields = []string{
+	"schema_version", "bundle_id", "algorithm", "generated_at", "gateway_id", "public_key", "policy_reference",
+	"receipts", "merkle_root", "merkle_proofs", "checkpoint", "offline_capable",
+}
+
+// isSafeIntegerValue reports whether v is a number whose value is an integer of magnitude at most
+// 2^53 - 1, as Number.isSafeInteger does after JSON.parse, as in ../verify.go.
+func isSafeIntegerValue(v interface{}) bool {
+	var f float64
+	switch t := v.(type) {
+	case json.Number:
+		if i, err := t.Int64(); err == nil {
+			return i <= maxSafeInteger && i >= -maxSafeInteger
+		}
+		g, err := t.Float64()
+		if err != nil {
+			return false
+		}
+		f = g
+	case float64:
+		f = t
+	default:
+		return false
+	}
+	return f >= -maxSafeInteger && f <= maxSafeInteger && f == math.Trunc(f) // NaN fails the first test
+}
+
+func isStringValue(v interface{}) bool { _, ok := v.(string); return ok }
+
+func isHex64OrEmpty(v interface{}) bool {
+	s, ok := v.(string)
+	return ok && (s == "" || isHex(s, 64))
+}
+
+func isHex64Value(v interface{}) bool {
+	s, ok := v.(string)
+	return ok && isHex(s, 64)
+}
+
+// receiptTypes and checkpointTypes give the exact type of each signed member, as in ../verify.go.
+var receiptTypes = map[string]func(interface{}) bool{
+	"receipt_id": isStringValue, "receipt_version": func(v interface{}) bool { s, ok := v.(string); return ok && s == "1.0" },
+	"algorithm": isStringValue, "timestamp": isStringValue,
+	"request_id": func(v interface{}) bool { return v == nil || isStringValue(v) || isSafeIntegerValue(v) },
+	"method":     isStringValue, "tool_name": isStringValue,
+	"decision": func(v interface{}) bool { s, ok := v.(string); return ok && (s == "PERMITTED" || s == "DENIED") },
+	"reason":   isStringValue, "policy_reference": isStringValue, "arguments_hash": isHex64OrEmpty,
+	"previous_receipt_hash": isHex64OrEmpty, "gateway_id": isStringValue, "public_key": isStringValue,
+	"signature": isStringValue,
+}
+
+var checkpointTypes = map[string]func(interface{}) bool{
+	"algorithm": isStringValue, "gateway_id": isStringValue, "generated_at": validTimestamp,
+	"head_leaf_hash": isHex64Value, "leaf_count": isSafeIntegerValue, "merkle_root": isHex64Value,
+	"signature": isStringValue,
+}
+
+func typedMembers(m map[string]interface{}, types map[string]func(interface{}) bool) bool {
+	for k, ok := range types {
+		if !ok(m[k]) {
 			return false
 		}
 	}
@@ -747,7 +816,14 @@ func VerifyWithRule(v interface{}, expectedPublicKey *string, allow []string) Re
 	}
 	implemented := isImplemented(alg)
 	if implemented && pinned && !validPubForProfile(alg, *expectedPublicKey) {
+		// A well-formed key of another implemented suite is a policy failure (exit 4), as in ../verify.go.
 		r := decided("FAILED", "malformed", "gateway_key_match", fmt.Sprintf("the pin is invalid: not a well-formed public key of suite %q", alg))
+		for _, other := range []string{algoV1, algoV2} {
+			if other != alg && validPubForProfile(other, *expectedPublicKey) {
+				r = decided("FAILED", "policy", "gateway_key_match", fmt.Sprintf("the pin is a public key of suite %q, not of the bundle's suite %q", other, alg))
+				break
+			}
+		}
 		r.Steps = []Step{{Name: "structural", OK: structuralOK(bundle, alg)}, {Name: "gateway_key_match", OK: false}}
 		return r
 	}
@@ -1000,7 +1076,7 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, expectedPubl
 
 	// §6.5 mandatory signed checkpoint: STRICT schema + SAME profile as the bundle, then sig + binding.
 	cpOK := false
-	if cpIsMap && hasExactKeys(cp, sepCheckpointFields) && flatMembers(cp) {
+	if cpIsMap && hasExactKeys(cp, sepCheckpointFields) && flatMembers(cp) && typedMembers(cp, checkpointTypes) {
 		cpAlgo, cpAlgoOK := asString(cp["algorithm"])
 		sig, sigOK := asString(cp["signature"])
 		mr, mrOK := asString(cp["merkle_root"])

@@ -79,7 +79,7 @@ for (const name of ['--vectors', '--results', '--only', '--runtime-cli', '--aga-
 const MLDSA65_SPKI_PREFIX = Buffer.from('308207b2300b0609608648016503040312038207a100', 'hex');
 const NODE_HAS_MLDSA = (() => {
   try {
-    const k = createPublicKey({ key: Buffer.concat([MLDSA65_SPKI_PREFIX, Buffer.alloc(1952)]), format: 'der', type: 'spki' });
+    const k = createPublicKey({ key: Buffer.concat([MLDSA65_SPKI_PREFIX, Buffer.alloc(1952, 1)]), format: 'der', type: 'spki' });
     return k.asymmetricKeyType === 'ml-dsa-65';
   } catch { return false; }
 })();

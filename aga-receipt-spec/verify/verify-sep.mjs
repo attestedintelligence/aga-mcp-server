@@ -190,20 +190,24 @@ const splitComposite = (buf, aLen, bLen) => {
 };
 let mlDsaSupport;
 /** True iff this Node runtime's node:crypto implements ML-DSA-65 (Node 24.6.0 or later). Any 1952
- *  bytes are a valid ML-DSA-65 public key encoding, so importing one fails only for lack of support. */
+ *  bytes are a valid ML-DSA-65 public key encoding, so importing one fails only for lack of support.
+ *  The probe key has a non-zero t1, so it is not the degenerate key refused below. */
 export function nodeHasMlDsa65() {
   if (mlDsaSupport === undefined) {
     try {
-      const k = createPublicKey({ key: Buffer.concat([MLDSA65_SPKI, Buffer.alloc(MLDSA65_PUBLIC_KEY_BYTES)]), format: 'der', type: 'spki' });
+      const k = createPublicKey({ key: Buffer.concat([MLDSA65_SPKI, Buffer.alloc(MLDSA65_PUBLIC_KEY_BYTES, 1)]), format: 'der', type: 'spki' });
       mlDsaSupport = k.asymmetricKeyType === 'ml-dsa-65';
     } catch { mlDsaSupport = false; }
   }
   return mlDsaSupport;
 }
+// The composite key of rule section 2, whose Ed25519 component meets section 5 and whose ML-DSA-65
+// component is not degenerate: that key is rho (32 bytes) then t1 (1920 bytes), and with t1 all
+// zero, z = 0 and h = 0 give a signature on any message computable from the key alone.
 function wellFormedCompositeKey(hex) {
-  if (!isHex(hex, 2 * (8 + MLDSA65_PUBLIC_KEY_BYTES + 32)) || /^0+$/.test(hex)) return false;
+  if (!isHex(hex, 2 * (8 + MLDSA65_PUBLIC_KEY_BYTES + 32))) return false;
   const parts = splitComposite(Buffer.from(hex, 'hex'), MLDSA65_PUBLIC_KEY_BYTES, 32);
-  return parts !== null && wellFormedKey(parts[1].toString('hex'));
+  return parts !== null && parts[0].subarray(32).some((b) => b !== 0) && wellFormedKey(parts[1].toString('hex'));
 }
 function compositeSigOk(pubHex, msg, sigHex) {
   if (!wellFormedCompositeKey(pubHex) || !isHex(sigHex, 2 * (8 + MLDSA65_SIGNATURE_BYTES + 64))) return false;
@@ -228,11 +232,35 @@ const SUITES = {
 // JavaScript, bytes in Go), and no member of the format holds one.
 const flatMembers = (o) => Object.values(o).every((v) => v === null || typeof v !== 'object');
 
+// VERIFICATION_RULE.md section 3: the exact type of each signed member. request_id may be a
+// string, a safe integer or null. The receipt timestamp's grammar is checked with the chain.
+const isString = (v) => typeof v === 'string';
+const isHexOrEmpty = (v) => v === '' || isHex(v, 64);
+const RECEIPT_TYPES = {
+  receipt_id: isString, receipt_version: (v) => v === '1.0', algorithm: isString, timestamp: isString,
+  request_id: (v) => v === null || typeof v === 'string' || Number.isSafeInteger(v),
+  method: isString, tool_name: isString, decision: (v) => v === 'PERMITTED' || v === 'DENIED',
+  reason: isString, policy_reference: isString, arguments_hash: isHexOrEmpty, previous_receipt_hash: isHexOrEmpty,
+  gateway_id: isString, public_key: isString, signature: isString,
+};
+const CHECKPOINT_TYPES = {
+  algorithm: isString, gateway_id: isString, generated_at: isValidTimestamp, head_leaf_hash: (v) => isHex(v, 64),
+  leaf_count: (v) => Number.isSafeInteger(v), merkle_root: (v) => isHex(v, 64), signature: isString,
+};
+const typedMembers = (o, types) => Object.entries(types).every(([k, ok]) => ok(o[k]));
+// The envelope's members: exactly these, checked at step 4 only, so a bundle of a format version
+// this verifier does not implement still gets UNSUPPORTED_PROFILE.
+const ENVELOPE_FIELDS = [
+  'schema_version', 'bundle_id', 'algorithm', 'generated_at', 'gateway_id', 'public_key', 'policy_reference',
+  'receipts', 'merkle_root', 'merkle_proofs', 'checkpoint', 'offline_capable',
+];
+
 const structuralOk = (env, suite) => {
   const receipts = Array.isArray(env.receipts) ? env.receipts : [];
   const proofs = Array.isArray(env.merkle_proofs) ? env.merkle_proofs : [];
-  return suite.keyOk(env.public_key) && receipts.length > 0 && proofs.length === receipts.length
-    && receipts.every((r) => hasExactKeys(r, RECEIPT_FIELDS) && flatMembers(r));
+  return suite.keyOk(env.public_key) && hasExactKeys(env, ENVELOPE_FIELDS)
+    && receipts.length > 0 && proofs.length === receipts.length
+    && receipts.every((r) => hasExactKeys(r, RECEIPT_FIELDS) && flatMembers(r) && typedMembers(r, RECEIPT_TYPES));
 };
 
 /**
@@ -273,7 +301,12 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
   if (!isWellFormedFormatVersion(fv)) return decided('FAILED', 'malformed', 'format_version', 'schema_version is absent or malformed');
   const suite = Object.prototype.hasOwnProperty.call(SUITES, alg) && SUITES[alg].available() ? SUITES[alg] : null;
   if (suite && pinned && !suite.keyOk(expectedPublicKey)) {
-    return { ...decided('FAILED', 'malformed', 'gateway_key_match', `the pin is invalid: not a well-formed public key of suite '${alg}'`),
+    // A well-formed key of another implemented suite is not malformed: the relying party pinned a key
+    // of a suite the bundle is not signed under, a policy failure (exit 4).
+    const pinSuite = Object.keys(SUITES).find((s) => s !== alg && SUITES[s].keyOk(expectedPublicKey));
+    return { ...(pinSuite !== undefined
+      ? decided('FAILED', 'policy', 'gateway_key_match', `the pin is a public key of suite '${pinSuite}', not of the bundle's suite '${alg}'`)
+      : decided('FAILED', 'malformed', 'gateway_key_match', `the pin is invalid: not a well-formed public key of suite '${alg}'`)),
       steps: [{ name: 'structural', ok: structuralOk(env, suite) }, { name: 'gateway_key_match', ok: false }] };
   }
   // Step 2: a well-formed suite or format version this verifier does not implement.
@@ -364,7 +397,7 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
     // §6.5 mandatory signed checkpoint: STRICT schema (exactly the 7 canonical fields) + the
     // bound algorithm value, then signature + root/count/head binding. [D2]
     let cpOk = false;
-    if (hasExactKeys(cp, CHECKPOINT_FIELDS) && flatMembers(cp)) {
+    if (hasExactKeys(cp, CHECKPOINT_FIELDS) && flatMembers(cp) && typedMembers(cp, CHECKPOINT_TYPES)) {
       cpOk = cp.algorithm === alg
         && suite.sigOk(pub, canon(strip(cp, 'signature')), cp.signature)
         && root !== null && cp.merkle_root === root

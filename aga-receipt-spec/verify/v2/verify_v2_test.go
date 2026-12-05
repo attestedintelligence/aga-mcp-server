@@ -269,3 +269,22 @@ func TestParseArgsExitContract(t *testing.T) {
 		}
 	}
 }
+
+// An ML-DSA-65 key whose t1 is all zero is refused, as in ../verify_test.go; a real key and one
+// with a single non-zero t1 byte are the controls.
+func TestDegenerateMLDSAKeyRefused(t *testing.T) {
+	ed := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, 32)).Public().(ed25519.PublicKey)
+	mlPub, _ := mldsa65.NewKeyFromSeed(new([32]byte))
+	realBytes, _ := mlPub.MarshalBinary()
+	if !validPubForProfile(algoV2, compositeHex(realBytes, ed)) {
+		t.Fatal("control: a real ML-DSA-65 key was refused")
+	}
+	degenerate := append(bytes.Repeat([]byte{9}, 32), make([]byte, 1920)...)
+	if validPubForProfile(algoV2, compositeHex(degenerate, ed)) {
+		t.Fatal("a key with t1 all zero was accepted")
+	}
+	degenerate[1951] = 1
+	if !validPubForProfile(algoV2, compositeHex(degenerate, ed)) {
+		t.Fatal("control: a key with one non-zero t1 byte was refused")
+	}
+}

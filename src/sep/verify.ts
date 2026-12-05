@@ -23,7 +23,7 @@ import { SEP_RECEIPT_FIELDS } from './receipt.js';
 import { SEP_CHECKPOINT_FIELDS } from './checkpoint.js';
 import { parseUnambiguousJson } from './strict-json.js';
 import {
-  isRegisteredProfile, validPublicKeyForProfile, verifyForProfile, ALL_PROFILES, ALG_ED25519, ALG_HYBRID,
+  isRegisteredProfile, validPublicKeyForProfile, verifyForProfile, ALL_PROFILES, REGISTERED_PROFILES, ALG_ED25519, ALG_HYBRID,
 } from './profiles.js';
 
 export type SuiteClass = 'classical' | 'post-quantum';
@@ -197,12 +197,38 @@ const hasProofShape = (p: unknown): boolean => {
 const flatMembers = (o: unknown): boolean =>
   Object.values(o as Record<string, unknown>).every((v) => v === null || typeof v !== 'object');
 
+/** VERIFICATION_RULE.md section 3: the exact type of each signed member, as the emitter writes it
+ *  (src/sep/receipt.ts, src/sep/checkpoint.ts). request_id may also be a safe integer. The receipt
+ *  timestamp's grammar is checked with the chain. */
+const isString = (v: unknown): boolean => typeof v === 'string';
+const isHexOrEmpty = (v: unknown): boolean => v === '' || isHex(v, 64);
+const RECEIPT_TYPES: Record<string, (v: unknown) => boolean> = {
+  receipt_id: isString, receipt_version: (v) => v === '1.0', algorithm: isString, timestamp: isString,
+  request_id: (v) => v === null || typeof v === 'string' || Number.isSafeInteger(v),
+  method: isString, tool_name: isString, decision: (v) => v === 'PERMITTED' || v === 'DENIED',
+  reason: isString, policy_reference: isString, arguments_hash: isHexOrEmpty, previous_receipt_hash: isHexOrEmpty,
+  gateway_id: isString, public_key: isString, signature: isString,
+};
+const CHECKPOINT_TYPES: Record<string, (v: unknown) => boolean> = {
+  algorithm: isString, gateway_id: isString, generated_at: isValidTimestamp, head_leaf_hash: (v) => isHex(v, 64),
+  leaf_count: (v) => Number.isSafeInteger(v), merkle_root: (v) => isHex(v, 64), signature: isString,
+};
+const typedMembers = (o: unknown, types: Record<string, (v: unknown) => boolean>): boolean =>
+  Object.entries(types).every(([k, ok]) => ok((o as Record<string, unknown>)[k]));
+/** The envelope's members: exactly these (VERIFICATION_RULE.md section 3), checked at step 4 only,
+ *  so a bundle of a format version this verifier does not implement still gets UNSUPPORTED_PROFILE. */
+const SEP_ENVELOPE_FIELDS: readonly string[] = [
+  'schema_version', 'bundle_id', 'algorithm', 'generated_at', 'gateway_id', 'public_key', 'policy_reference',
+  'receipts', 'merkle_root', 'merkle_proofs', 'checkpoint', 'offline_capable',
+];
+
 const isStructural = (envelope: Record<string, unknown>, algorithm: string): boolean => {
   const receipts = Array.isArray(envelope.receipts) ? envelope.receipts : [];
   const proofs = Array.isArray(envelope.merkle_proofs) ? envelope.merkle_proofs : [];
   return validPublicKeyForProfile(algorithm, envelope.public_key)
+    && hasExactKeys(envelope, SEP_ENVELOPE_FIELDS)
     && receipts.length > 0 && proofs.length === receipts.length
-    && receipts.every((r) => hasExactKeys(r, SEP_RECEIPT_FIELDS) && flatMembers(r));
+    && receipts.every((r) => hasExactKeys(r, SEP_RECEIPT_FIELDS) && flatMembers(r) && typedMembers(r, RECEIPT_TYPES));
 };
 
 export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: VerifyOptions): SepVerificationResult {
@@ -231,10 +257,16 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
   const implemented = isRegisteredProfile(algorithm) && supported.includes(algorithm);
   if (implemented && pinned && !validPublicKeyForProfile(algorithm, expectedPublicKey)) {
     // Decided here. The structural diagnostic is kept, as before the rule, so the report still says
-    // whether the bundle itself is well-formed; no signature is checked.
+    // whether the bundle itself is well-formed; no signature is checked. A pin that is a well-formed
+    // key of another implemented suite is not malformed: the relying party trusts a key of a suite
+    // the bundle is not signed under, which is a policy failure (exit 4).
+    const pinSuite = Object.keys(REGISTERED_PROFILES).find((s) => s !== algorithm && validPublicKeyForProfile(s, expectedPublicKey));
     return {
-      ...decided('FAILED', 'malformed',
-        `FAILED: the pin is invalid: not a well-formed public key of suite '${algorithm}'; no verification performed`, 'gateway_key_match'),
+      ...(pinSuite !== undefined
+        ? decided('FAILED', 'policy',
+          `FAILED (policy): the pin is a public key of suite '${pinSuite}', not of the bundle's suite '${algorithm}'; no verification performed`, 'gateway_key_match')
+        : decided('FAILED', 'malformed',
+          `FAILED: the pin is invalid: not a well-formed public key of suite '${algorithm}'; no verification performed`, 'gateway_key_match')),
       steps: [{ name: 'structural', ok: isStructural(envelope, algorithm) }, { name: 'gateway_key_match', ok: false }],
     };
   }
@@ -325,7 +357,7 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
     // §6.5 mandatory signed checkpoint — STRICT schema (exactly the canonical fields) + the SAME profile
     // as the bundle, then signature (profile primitive) + root/count/head binding.
     let cpOk = false;
-    if (hasExactKeys(cp, SEP_CHECKPOINT_FIELDS) && flatMembers(cp)) {
+    if (hasExactKeys(cp, SEP_CHECKPOINT_FIELDS) && flatMembers(cp) && typedMembers(cp, CHECKPOINT_TYPES)) {
       cpOk = cp.algorithm === algorithm
         && verifyForProfile(algorithm, pub, canonicalize(strip(cp, 'signature')), cp.signature)
         && root !== null && cp.merkle_root === root

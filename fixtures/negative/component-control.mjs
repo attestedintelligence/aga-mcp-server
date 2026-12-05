@@ -28,7 +28,7 @@ if (!VECTORS || process.argv.length !== 4) { console.error('usage: component-con
 const MLDSA65_SPKI_PREFIX = Buffer.from('308207b2300b0609608648016503040312038207a100', 'hex');
 const hasMlDsa = (() => {
   try {
-    return createPublicKey({ key: Buffer.concat([MLDSA65_SPKI_PREFIX, Buffer.alloc(1952)]), format: 'der', type: 'spki' })
+    return createPublicKey({ key: Buffer.concat([MLDSA65_SPKI_PREFIX, Buffer.alloc(1952, 1)]), format: 'der', type: 'spki' })
       .asymmetricKeyType === 'ml-dsa-65';
   } catch { return false; }
 })();

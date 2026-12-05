@@ -963,14 +963,15 @@
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, reading the text (nesting)",
       "source": "Section 8 read of 2026-12-04, finding F8",
-      "construction": "A valid S1 bundle with an added envelope member holding 1024 nested arrays: the innermost is at level 1024, which is allowed; the member is not signed, so the bundle verifies.",
+      "construction": "A valid S1 bundle with an added envelope member holding 1024 nested arrays: the innermost is at level 1024, which reading allows. Since 2026-12-05 the envelope has exactly its twelve members, so the added member is FAILED at step 4; the vector still shows that 1024 levels are read, where depth-1025 is refused while reading.",
       "expected": {
-        "runtime": "VERIFIED/0",
-        "aga-verify": "VERIFIED/0",
-        "js-reference": "VERIFIED/0",
-        "go-reference": "VERIFIED/0",
-        "go-v2": "VERIFIED/0"
-      }
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "fails_at": "step 4"
     },
     {
       "id": "depth-1025",
@@ -1844,6 +1845,184 @@
         "go-reference": "FAILED/1",
         "go-v2": "FAILED/1"
       }
+    },
+    {
+      "id": "cp-generated-at-invalid",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 3 (the type of each signed member); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, findings F-08, F-13 and F-17",
+      "construction": "A two-receipt S1 bundle signed by the key holder whose checkpoint generated_at is \"not-a-date\", the envelope generated_at equal to it.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "receipt-version-unknown",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 3 (the type of each signed member); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, findings F-08, F-13 and F-17",
+      "construction": "A two-receipt S1 bundle signed by the key holder whose first receipt has receipt_version \"999.0\".",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "receipt-version-null",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 3 (the type of each signed member); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, findings F-08, F-13 and F-17",
+      "construction": "As receipt-version-unknown, with receipt_version null.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "decision-unknown",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 3 (the type of each signed member); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-08; product read PF-02",
+      "construction": "A two-receipt S1 bundle signed by the key holder whose first receipt has decision \"MAYBE\".",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "arguments-hash-malformed",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 3 (the type of each signed member); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, findings F-08, F-13 and F-17",
+      "construction": "A two-receipt S1 bundle signed by the key holder whose first receipt has arguments_hash \"xyz\".",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "arguments-hash-empty",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "control; VERIFICATION_RULE.md section 3",
+      "source": "Cryptographic read of 2026-12-04, findings F-08, F-13 and F-17",
+      "construction": "A valid two-receipt S1 bundle whose first receipt has the empty arguments_hash the emitter writes for a call without arguments, and whose second has the hash of the empty object.",
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      }
+    },
+    {
+      "id": "policy-reference-number",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 3 (the type of each signed member); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, findings F-08, F-13 and F-17",
+      "construction": "A two-receipt S1 bundle signed by the key holder whose first receipt has policy_reference 7, a number.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "envelope-extra-member",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 3 (the envelope's twelve members, checked at step 4); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, findings F-08, F-13 and F-17",
+      "construction": "A valid pinned S1 bundle with a thirteenth envelope member, \"verified\": true. The member is not signed.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "envelope-extra-member-schema-unknown",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 3 and section 4, step 2: the envelope's members are checked at step 4 only",
+      "source": "Cryptographic read of 2026-12-04, findings F-08, F-13 and F-17",
+      "construction": "envelope-extra-member with schema_version \"9.0\": step 2 decides before the member set is read.",
+      "expected": {
+        "runtime": "UNSUPPORTED_PROFILE/3",
+        "aga-verify": "UNSUPPORTED_PROFILE/3",
+        "js-reference": "UNSUPPORTED_PROFILE/3",
+        "go-reference": "UNSUPPORTED_PROFILE/3",
+        "go-v2": "UNSUPPORTED_PROFILE/3"
+      }
+    },
+    {
+      "id": "s1-bundle-s2-pin",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 5 (a pin of another suite) and section 4, step 1",
+      "source": "Cryptographic read of 2026-12-04, findings F-08, F-13 and F-17",
+      "construction": "A valid S1 bundle pinned with a well-formed S2 composite key.",
+      "expected": {
+        "runtime": "FAILED/4",
+        "aga-verify": "FAILED/4",
+        "js-reference": "FAILED/4",
+        "go-reference": "FAILED/4",
+        "go-v2": "FAILED/4"
+      }
+    },
+    {
+      "id": "s2-bundle-s1-pin",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 5 (a pin of another suite) and section 4, step 1",
+      "source": "Cryptographic read of 2026-12-04, findings F-08, F-13 and F-17",
+      "construction": "A valid S2 bundle pinned with a well-formed S1 key. Where a verifier does not implement S2, step 2 decides first.",
+      "expected": {
+        "runtime": "FAILED/4",
+        "aga-verify": "FAILED/4",
+        "js-reference": "FAILED/4",
+        "go-reference": "FAILED/4",
+        "go-v2": "FAILED/4"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
+    },
+    {
+      "id": "s2-degenerate-mldsa-key",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 5 (a degenerate ML-DSA-65 key is not well-formed); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, findings F-08, F-13 and F-17",
+      "construction": "An unpinned two-receipt S2 bundle under a composite key whose ML-DSA-65 component has t1 all zero. Each ML-DSA-65 component signature is c~ = H(mu || w1Encode(0)) with z = 0 and h = 0, which the generator checks the composite primitive accepts; each Ed25519 component is a real signature.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
     }
   ]
 }

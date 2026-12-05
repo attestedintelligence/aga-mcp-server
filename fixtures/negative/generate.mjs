@@ -27,7 +27,7 @@ import {
   SEP_RECEIPT_VERSION, ALG_HYBRID, ALG_ED25519, verifySepBundle, verifySepBundleText,
 } from '../../src/sep/index.ts';
 import { canonicalize } from '../../src/sep/canonical.ts';
-import { encodeComposite, decodeComposite } from '../../src/sep/hybrid.ts';
+import { encodeComposite, decodeComposite, verifyHybrid } from '../../src/sep/hybrid.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const COMMITTED = join(HERE, 'vectors');
@@ -358,10 +358,12 @@ add('lone-surrogate-member-names',
   add('invalid-utf8', Buffer.concat([bytes.subarray(0, cut), Buffer.from([0xff]), bytes.subarray(cut)]), ED.publicKeyHex);
 }
 // The envelope is level 0, so the innermost of n nested arrays in one of its members is at level n.
+// Depth 1024 is read; the added member is then refused at step 4, where the envelope's members must
+// be exactly its twelve (section 3). Depth 1025 is refused while reading.
 {
   const text = withEnvelopeMember(asText(s1), `"nested":${nested(1024)}`);
   const r = verifySepBundleText(text, ED.publicKeyHex);
-  if (r.verdict !== 'VERIFIED') throw new Error(`depth-1024-accepted: the library returned ${r.verdict}`);
+  if (r.verdict !== 'FAILED' || r.reason !== 'verification') throw new Error(`depth-1024-accepted: the library returned ${r.verdict} (${r.reason})`);
   add('depth-1024-accepted', text, ED.publicKeyHex);
 }
 add('depth-1025', refusedAsText('depth-1025', withEnvelopeMember(asText(s1), `"nested":${nested(1025)}`)), ED.publicKeyHex);
@@ -589,6 +591,83 @@ function withNestedReason(id, reorder) {
     if (t.split(utf16Order).length !== 2) throw new Error('nested-reason-codepoint-order: the canonicalizer did not write UTF-16 order');
     return t.replace(utf16Order, codePointOrder);
   }), ED.publicKeyHex);
+}
+
+// The library's verdict and reason, checked before a vector is written.
+function inLibrary(id, bundle, pin, verdict, reason) {
+  const r = verifySepBundle(bundle, pin ?? undefined);
+  if (r.verdict !== verdict || r.reason !== reason) throw new Error(`${id}: the library returned ${r.verdict} (${r.reason}), not ${verdict} (${reason})`);
+  return bundle;
+}
+
+// Signed members of the wrong value. Each bundle is signed by the key holder and consistent; the
+// rule gives each member one type (VERIFICATION_RULE.md section 3), so each fails at step 4.
+{
+  const cpBad = build(ED, { cpOver: { generated_at: 'not-a-date' } });
+  cpBad.generated_at = 'not-a-date';
+  add('cp-generated-at-invalid', failsInLibrary('cp-generated-at-invalid', cpBad), ED.publicKeyHex);
+  for (const [id, over] of [
+    ['receipt-version-unknown', { receipt_version: '999.0' }],
+    ['receipt-version-null', { receipt_version: null }],
+    ['decision-unknown', { decision: 'MAYBE' }],
+    ['arguments-hash-malformed', { arguments_hash: 'xyz' }],
+    ['policy-reference-number', { policy_reference: 7 }],
+  ]) {
+    add(id, failsInLibrary(id, build(ED, { receiptOver: (i) => (i === 0 ? over : {}) })), ED.publicKeyHex);
+  }
+  // Control: the empty arguments_hash the emitter writes for a call without arguments, beside the
+  // hash it writes for a call with empty arguments.
+  add('arguments-hash-empty', verifiesInLibrary('arguments-hash-empty',
+    build(ED, { receiptOver: (i) => ({ arguments_hash: i === 0 ? '' : sha256(canonicalize({})) }) })), ED.publicKeyHex);
+}
+
+// Envelope members. An unsigned thirteenth member fails at step 4; under a format version this
+// verifier does not implement, step 2 decides first.
+{
+  const extra = clone(s1);
+  extra.verified = true;
+  add('envelope-extra-member', failsInLibrary('envelope-extra-member', extra), ED.publicKeyHex);
+  const future = clone(extra);
+  future.schema_version = '9.0';
+  add('envelope-extra-member-schema-unknown', inLibrary('envelope-extra-member-schema-unknown', future, ED.publicKeyHex, 'UNSUPPORTED_PROFILE', undefined), ED.publicKeyHex);
+}
+
+// A well-formed pin of the other suite: the relying party trusts a key of a suite the bundle is not
+// signed under. That is policy (exit 4), not a malformed pin.
+add('s1-bundle-s2-pin', inLibrary('s1-bundle-s2-pin', s1, HY.publicKeyHex, 'FAILED', 'policy'), HY.publicKeyHex);
+add('s2-bundle-s1-pin', inLibrary('s2-bundle-s1-pin', s2, ED.publicKeyHex, 'FAILED', 'policy'), ED.publicKeyHex);
+
+// A degenerate ML-DSA-65 key: rho then t1, with t1 all zero. FIPS 204 Algorithm 8 computes
+// w' = A z - c t1 2^d; with t1 = 0, z = 0 and h = 0 give w1 = 0, so c~ = H(mu || w1Encode(0)) is a
+// valid signature on any message, computable from the public key alone. ML-DSA-65: c~ is 48 bytes;
+// z is 5 x 256 coefficients of 20 bits, each encoded as gamma1 - 0 = 2^19 (bytes 00 00 08 00 80 per
+// two coefficients); the hint is omega + k = 61 zero bytes; w1Encode(0) is 6 x 256 x 4 bits of zero.
+// The Ed25519 component is a real signature. Before, every verifier read such a key as well-formed.
+{
+  const shake = (data, n) => createHash('shake256', { outputLength: n }).update(data).digest();
+  const mldsaPub = Buffer.concat([Buffer.alloc(32, 0x0b), Buffer.alloc(1920)]);
+  const tr = shake(mldsaPub, 64);
+  const zZero = Buffer.concat(Array.from({ length: 640 }, () => Buffer.from([0x00, 0x00, 0x08, 0x00, 0x80])));
+  const forge = (message) => {
+    const mu = shake(Buffer.concat([tr, Buffer.from([0, 0]), Buffer.from(message, 'utf8')]), 64);
+    const sig = Buffer.concat([shake(Buffer.concat([mu, Buffer.alloc(768)]), 48), zZero, Buffer.alloc(61)]);
+    if (sig.length !== 3309) throw new Error('s2-degenerate-mldsa-key: the forged signature is not 3309 bytes');
+    return sig;
+  };
+  const edPart = signerFromSeed(new Uint8Array(32).fill(0x0d));
+  const DEGENERATE = {
+    algorithm: ALG_HYBRID,
+    publicKeyHex: toHex(encodeComposite(mldsaPub, fromHex(edPart.publicKeyHex))),
+    sign: (m) => toHex(encodeComposite(forge(m), fromHex(edPart.sign(m)))),
+  };
+  const b = build(DEGENERATE);
+  // Positive control: the library's own composite primitive, which does not look at the key's form,
+  // accepts the forged signatures. If it does not, the vector forges nothing and is not written.
+  const { signature, ...body } = b.receipts[0];
+  if (!verifyHybrid(DEGENERATE.publicKeyHex, canonicalize(body), signature)) {
+    throw new Error('s2-degenerate-mldsa-key: the composite primitive refused the forged signature; the construction is wrong or the library refuses the key');
+  }
+  add('s2-degenerate-mldsa-key', inLibrary('s2-degenerate-mldsa-key', b, null, 'FAILED', 'verification'), null);
 }
 
 // Every corpus id is generated, and nothing else.

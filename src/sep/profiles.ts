@@ -29,7 +29,11 @@ export const ALL_PROFILES: readonly string[] = [ALG_ED25519, ALG_HYBRID];
 
 /** Composite public key = len32(1952)||mldsa||len32(32)||ed = 1992 bytes -> 3984 lower-hex chars:
  *  the prefix 000007a0, 3904 hex of ML-DSA-65 key, the prefix 00000020, 64 hex of Ed25519 key. */
-const COMPOSITE_PUBKEY_RE = /^000007a0[0-9a-f]{3904}00000020([0-9a-f]{64})$/;
+const COMPOSITE_PUBKEY_RE = /^000007a0[0-9a-f]{64}([0-9a-f]{3840})00000020([0-9a-f]{64})$/;
+/** An ML-DSA-65 public key is rho (32 bytes) then t1 (1920 bytes). With t1 all zero, z = 0 and
+ *  h = 0 make w1 = 0, so a signature on any message is computable from the key alone (FIPS 204,
+ *  Algorithm 8). Such a key is refused, as the Ed25519 small-order keys are. */
+const DEGENERATE_T1_RE = /^0+$/;
 
 /** True iff `algorithm` is a profile the registry knows about (regardless of which verifier implements it). */
 export function isRegisteredProfile(algorithm: unknown): boolean {
@@ -39,14 +43,14 @@ export function isRegisteredProfile(algorithm: unknown): boolean {
 /**
  * Profile-parameterized public-key well-formedness (the H1 floor, per profile):
  *  - v1: 64 lower-hex, canonical-y, small-order rejected (node:crypto wellFormedKey).
- *  - v2: the composite key of VERIFICATION_RULE.md section 2 in 3984 lower-hex, whose Ed25519
- *    component meets the v1 condition (section 5).
+ *  - v2: the composite key of VERIFICATION_RULE.md section 2 in 3984 lower-hex, whose ML-DSA-65
+ *    component's t1 is not all zero and whose Ed25519 component meets the v1 condition (section 5).
  */
 export function validPublicKeyForProfile(algorithm: string, pub: unknown): boolean {
   if (algorithm === ALG_ED25519) return wellFormedKey(pub);
   if (algorithm === ALG_HYBRID) {
     const m = typeof pub === 'string' ? COMPOSITE_PUBKEY_RE.exec(pub) : null;
-    return m !== null && wellFormedKey(m[1]);
+    return m !== null && !DEGENERATE_T1_RE.test(m[1]) && wellFormedKey(m[2]);
   }
   return false;
 }

@@ -5,6 +5,8 @@ package main
 //	go test verify.go verify_test.go
 
 import (
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"math"
 	"os"
@@ -218,4 +220,32 @@ func TestParseArgsExitContract(t *testing.T) {
 			t.Errorf("parseArgs(%q) = help %v, version %v, file %q; want %+v", c.args, got.help, got.version, got.file, c.want)
 		}
 	}
+}
+
+// An ML-DSA-65 key whose t1 is all zero is refused; the same key with any non-zero t1 byte, and
+// with a non-zero rho alone, shows which half the check reads.
+func TestDegenerateMLDSAKeyRefused(t *testing.T) {
+	ed := hex.EncodeToString(ed25519.NewKeyFromSeed(bytesOf(32, 7)).Public().(ed25519.PublicKey))
+	key := func(rho, t1 []byte) string {
+		return keyMLDSALen + hex.EncodeToString(rho) + hex.EncodeToString(t1) + keyEdLen + ed
+	}
+	t1 := bytesOf(1920, 0)
+	if wellFormedCompositeKey(key(bytesOf(32, 9), t1)) {
+		t.Fatal("a key with t1 all zero and a non-zero rho was accepted")
+	}
+	t1[1919] = 1
+	if !wellFormedCompositeKey(key(bytesOf(32, 0), t1)) {
+		t.Fatal("control: a key with one non-zero t1 byte was refused")
+	}
+	if !wellFormedCompositeKey(key(bytesOf(32, 1), bytesOf(1920, 1))) {
+		t.Fatal("control: the probe-shaped key was refused")
+	}
+}
+
+func bytesOf(n int, b byte) []byte {
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = b
+	}
+	return out
 }

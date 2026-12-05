@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest';
 import { SepGateway } from '../../src/sep/bundle.js';
 import { signerFromSeed, type SepSigner } from '../../src/sep/crypto.js';
 import { hybridSignerFromSeeds } from '../../src/sep/hybrid.js';
-import { ALG_ED25519, ALG_HYBRID } from '../../src/sep/profiles.js';
+import { ALG_ED25519, ALG_HYBRID, validPublicKeyForProfile } from '../../src/sep/profiles.js';
 import { verifySepBundle, verifySepBundleText, parseAllowList, ALLOW_LISTS } from '../../src/sep/verify.js';
 import { parseUnambiguousJson } from '../../src/sep/strict-json.js';
 import { parseUnambiguousJson as proxyParse } from '../../src/proxy/strict-json.js';
@@ -123,10 +123,18 @@ describe('proof shapes (step 4)', () => {
 
 describe('pins (rule section 5)', () => {
   it('a pin that is not a well-formed key of the suite is FAILED before anything is verified', () => {
-    for (const [signer, pin] of [[ED, 'not-a-key'], [ED, ED.publicKeyHex.toUpperCase()], [HY, ED.publicKeyHex]] as const) {
+    for (const [signer, pin] of [[ED, 'not-a-key'], [ED, ED.publicKeyHex.toUpperCase()], [HY, ED.publicKeyHex.slice(0, 63)]] as const) {
       const r = verifySepBundle(build(signer), pin);
       expect(r).toMatchObject({ verdict: 'FAILED', reason: 'malformed', issuerVerified: false });
       expect(r.summary).toContain('invalid');
+    }
+  });
+
+  it('a pin that is a well-formed key of the other suite is a policy failure, exit 4', () => {
+    for (const [signer, pin] of [[HY, ED.publicKeyHex], [ED, HY.publicKeyHex]] as const) {
+      const r = verifySepBundle(build(signer), pin);
+      expect(r).toMatchObject({ verdict: 'FAILED', reason: 'policy', issuerVerified: false });
+      expect(r.summary).toContain('not of the bundle');
     }
   });
   it('a well-formed pin of another key is FAILED at gateway_key_match', () => {
@@ -175,5 +183,16 @@ describe('the unambiguous parser', () => {
     // A lone surrogate in a signed value is refused before step 1, whatever the signature covers.
     const text = JSON.stringify(build(ED)).replace('"reason":"', '"reason":"\\ud800');
     expect(verifySepBundleText(text)).toMatchObject({ verdict: 'FAILED', reason: 'malformed' });
+  });
+});
+
+describe('degenerate ML-DSA-65 keys (rule section 5)', () => {
+  // The composite key's hex: 8 length characters, then the ML-DSA-65 key (64 of rho, 3840 of t1),
+  // then 8 length characters and the Ed25519 key.
+  const withT1 = (t1: string) => HY.publicKeyHex.slice(0, 72) + t1 + HY.publicKeyHex.slice(3912);
+  it('a key whose t1 is all zero is not well-formed; one non-zero t1 byte is', () => {
+    expect(validPublicKeyForProfile(ALG_HYBRID, HY.publicKeyHex)).toBe(true);
+    expect(validPublicKeyForProfile(ALG_HYBRID, withT1('0'.repeat(3840)))).toBe(false);
+    expect(validPublicKeyForProfile(ALG_HYBRID, withT1('0'.repeat(3838) + '01'))).toBe(true);
   });
 });
