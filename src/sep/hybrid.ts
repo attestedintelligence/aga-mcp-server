@@ -106,7 +106,9 @@ export function hybridKeypairFromSeeds(
 ): { secretKey: HybridSecretKey; publicKeyHex: string } {
   if (mldsaSeed.length !== MLDSA65_SEED_BYTES) throw new Error('ML-DSA seed must be 32 bytes');
   if (edSeed.length !== ED25519_SEED_BYTES) throw new Error('Ed25519 seed must be 32 bytes');
-  const secretKey: HybridSecretKey = { mldsa: ml_dsa65.keygen(mldsaSeed).secretKey, ed: edSeed };
+  // The Ed25519 seed is the Ed25519 secret key: it is copied, so a caller that later reuses or
+  // zeroes its buffer cannot change the key this signer signs with.
+  const secretKey: HybridSecretKey = { mldsa: ml_dsa65.keygen(mldsaSeed).secretKey, ed: Uint8Array.from(edSeed) };
   return { secretKey, publicKeyHex: hybridPublicKeyHex(secretKey) };
 }
 
