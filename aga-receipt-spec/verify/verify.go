@@ -79,6 +79,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"os"
 	"regexp"
@@ -1264,29 +1265,39 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 		SuiteClass: suiteClass[bundleAlgo], KeyTrust: keyTrust, Steps: steps}
 }
 
-// numToInt converts a json.Number (or rare float64) to an int, requiring an
-// integral value. Mirrors the engine's strict === against an integer count.
+// numToInt converts a json.Number (or rare float64) to an int. It requires an integral value that
+// is a JS-safe integer, as the engine's strict === against an integer count does, and that this
+// build's int can hold: on a 32-bit build int has 32 bits, and a value it cannot hold is refused,
+// never truncated (4294967296 would otherwise read as 0). A float is range-checked before any
+// conversion, so the conversion is always defined. "3.0" reads as 3, as JSON.parse reads it.
 func numToInt(v interface{}) (int, bool) {
+	var f float64
 	switch t := v.(type) {
 	case json.Number:
-		i, err := t.Int64()
-		if err != nil {
-			// Could be a float literal like "3.0"; reject (engine uses === on int).
-			f, ferr := t.Float64()
-			if ferr != nil || f != float64(int64(f)) {
+		if i, err := t.Int64(); err == nil {
+			if i > maxSafeInteger || i < -maxSafeInteger || i > math.MaxInt || i < math.MinInt {
 				return 0, false
 			}
-			return int(int64(f)), true
+			return int(i), true
 		}
-		return int(i), true
-	case float64:
-		if t != float64(int64(t)) {
+		g, err := t.Float64()
+		if err != nil {
 			return 0, false
 		}
-		return int(int64(t)), true
+		f = g
+	case float64:
+		f = t
 	default:
 		return 0, false
 	}
+	if !(f >= -maxSafeInteger && f <= maxSafeInteger) || f != math.Trunc(f) { // NaN fails the first test
+		return 0, false
+	}
+	i := int64(f)
+	if i > math.MaxInt || i < math.MinInt {
+		return 0, false
+	}
+	return int(i), true
 }
 
 // ---------------------------------------------------------------------------

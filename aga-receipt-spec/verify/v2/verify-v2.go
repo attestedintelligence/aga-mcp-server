@@ -37,6 +37,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"os"
 	"regexp"
@@ -583,26 +584,36 @@ func validTimestamp(v interface{}) bool {
 	return true
 }
 
+// numToInt is ../verify.go's: an integral JS-safe integer that this build's int can hold, refused
+// rather than truncated on a 32-bit build, with a float range-checked before any conversion.
 func numToInt(v interface{}) (int, bool) {
+	var f float64
 	switch t := v.(type) {
 	case json.Number:
-		i, err := t.Int64()
-		if err != nil {
-			f, ferr := t.Float64()
-			if ferr != nil || f != float64(int64(f)) {
+		if i, err := t.Int64(); err == nil {
+			if i > maxSafeInteger || i < -maxSafeInteger || i > math.MaxInt || i < math.MinInt {
 				return 0, false
 			}
-			return int(int64(f)), true
+			return int(i), true
 		}
-		return int(i), true
-	case float64:
-		if t != float64(int64(t)) {
+		g, err := t.Float64()
+		if err != nil {
 			return 0, false
 		}
-		return int(int64(t)), true
+		f = g
+	case float64:
+		f = t
 	default:
 		return 0, false
 	}
+	if !(f >= -maxSafeInteger && f <= maxSafeInteger) || f != math.Trunc(f) { // NaN fails the first test
+		return 0, false
+	}
+	i := int64(f)
+	if i > math.MaxInt || i < math.MinInt {
+		return 0, false
+	}
+	return int(i), true
 }
 
 // hasProofShape: exactly the five proof members; siblings and directions arrays of equal

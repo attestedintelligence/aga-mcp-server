@@ -4,7 +4,40 @@ package main
 //
 //	go test verify.go verify_test.go
 
-import "testing"
+import (
+	"encoding/json"
+	"math"
+	"testing"
+)
+
+// numToInt refuses what this build's int cannot hold instead of truncating it, and anything that
+// is not a JS-safe integer. CI runs this test on a 64-bit and on a 32-bit (GOARCH=386) build.
+func TestNumToIntNeverTruncates(t *testing.T) {
+	type want struct {
+		n  int64
+		ok bool
+	}
+	fits := func(n int64) want { return want{n, n <= math.MaxInt && n >= math.MinInt} }
+	cases := map[string]want{
+		"0": {0, true}, "0.0": {0, true}, "1": {1, true}, "-1": {-1, true},
+		"2147483647":       fits(2147483647),
+		"2147483648":       fits(2147483648),
+		"4294967296":       fits(4294967296),
+		"4294967297":       fits(4294967297),
+		"4294967296.0":     fits(4294967296),
+		"9007199254740991": fits(9007199254740991),
+		"9007199254740992": {0, false}, "1e20": {0, false}, "1e400": {0, false}, "1.5": {0, false},
+	}
+	for in, w := range cases {
+		n, ok := numToInt(json.Number(in))
+		if ok != w.ok || (ok && int64(n) != w.n) {
+			t.Errorf("numToInt(%s) = (%d, %v), want (%d, %v)", in, n, ok, w.n, w.ok)
+		}
+	}
+	if _, ok := numToInt("1"); ok {
+		t.Error("numToInt accepted a string")
+	}
+}
 
 // normalizeNumber accepts exactly the JS-safe integers, written in shortest form, and panics on
 // every other number. v2/verify-v2.go must give the same answers (its own test).

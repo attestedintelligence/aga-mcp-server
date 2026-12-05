@@ -67,6 +67,9 @@ jobs:
           set -euo pipefail
           (cd aga-receipt-spec/verify && go test verify.go verify_test.go)
           (cd aga-receipt-spec/verify/v2 && go test ./...)
+          # A 32-bit build, where int has 32 bits.
+          (cd aga-receipt-spec/verify && GOARCH=386 go test verify.go verify_test.go)
+          (cd aga-receipt-spec/verify/v2 && GOARCH=386 go test ./...)
       - name: The committed vectors equal a fresh generation
         run: |
           set -euo pipefail

@@ -476,6 +476,16 @@ for (const [id, value] of [['prev-hash-null', null], ['prev-hash-false', false],
   add('generated-at-empty-envelope-absent', failsInLibrary('generated-at-empty-envelope-absent', b), ED.publicKeyHex);
 }
 
+// Integers that a 32-bit int cannot hold. Go read 4294967296 as 0 and 4294967297 as 1 there.
+{
+  const b = clone(s1);
+  b.merkle_proofs[0].leaf_index = 4294967296;
+  add('leaf-index-2pow32', failsInLibrary('leaf-index-2pow32', b), ED.publicKeyHex);
+}
+add('leaf-count-2pow32-plus-1', failsInLibrary('leaf-count-2pow32-plus-1', build(ED, { n: 1, cpOver: { leaf_count: 4294967297 } })), ED.publicKeyHex);
+// 0.0 is the number 0 after JSON.parse, so every verifier must read it as 0.
+add('leaf-index-float-zero-valid', replaceOnce(asText(s1), '"leaf_index":0,', '"leaf_index":0.0,'), ED.publicKeyHex);
+
 // Every corpus id is generated, and nothing else.
 const ids = corpus.vectors.map((v) => v.id);
 const missing = ids.filter((id) => !vectors.has(id));
