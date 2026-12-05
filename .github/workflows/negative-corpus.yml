@@ -62,6 +62,11 @@ jobs:
           cd independent-verifier
           npm ci
           npm run build
+      - name: Unit tests of both Go verifiers
+        run: |
+          set -euo pipefail
+          (cd aga-receipt-spec/verify && go test verify.go verify_test.go)
+          (cd aga-receipt-spec/verify/v2 && go test ./...)
       - name: The committed vectors equal a fresh generation
         run: |
           set -euo pipefail

@@ -395,6 +395,24 @@ add('allow-legacy-ok-s2', s2, HY.publicKeyHex);
 for (const id of ['usage-allow-empty', 'usage-allow-trailing-comma', 'usage-allow-space', 'usage-allow-twice',
   'usage-allow-no-value', 'usage-unknown-option']) add(id, s1, ED.publicKeyHex);
 
+// ---------------------------------------------------------------------------------------------------
+// Added on 2026-12-05 with the verifier hardening; corpus.json marks each "added".
+
+// A valid bundle the library itself verifies, pinned, before anything is written.
+function verifiesInLibrary(id, bundle) {
+  const r = verifySepBundle(bundle, bundle.public_key);
+  if (r.verdict !== 'VERIFIED') throw new Error(`${id}: the library returned ${r.verdict} (${r.steps.filter((s) => !s.ok).map((s) => s.name).join(', ')})`);
+  return bundle;
+}
+const withReason = (signer, reason) => build(signer, { receiptOver: (i) => (i === 0 ? { reason } : {}) });
+
+// Strings. RFC 8785 writes a backslash as two, U+2028 and U+2029 as themselves, and U+0008 and
+// U+000C as \b and \f. Each bundle is valid, so every verifier must return VERIFIED.
+add('canon-backslash-u2028-valid', verifiesInLibrary('canon-backslash-u2028-valid', withReason(ED, 'before \\u2028 after')), ED.publicKeyHex);
+add('canon-backslash-u2029-valid', verifiesInLibrary('canon-backslash-u2029-valid', withReason(ED, 'before \\u2029 after')), ED.publicKeyHex);
+add('canon-raw-u2028-valid', verifiesInLibrary('canon-raw-u2028-valid', withReason(ED, 'before     after')), ED.publicKeyHex);
+add('canon-backspace-formfeed-valid', verifiesInLibrary('canon-backspace-formfeed-valid', withReason(ED, 'before \b \f after')), ED.publicKeyHex);
+
 // Every corpus id is generated, and nothing else.
 const ids = corpus.vectors.map((v) => v.id);
 const missing = ids.filter((id) => !vectors.has(id));

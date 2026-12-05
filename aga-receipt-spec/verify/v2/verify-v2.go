@@ -174,18 +174,43 @@ func normalizeNumber(lit string) string {
 	return lit
 }
 
+// encodeJSONString writes a JSON string as RFC 8785 section 3.2.2.2 does (the same routine
+// as ../verify.go): the quotation mark and the backslash escaped, \b \f \n \r \t written that
+// way, every other character below U+0020 as \u00xx in lowercase hex, and every other
+// character as its UTF-8 bytes, U+2028 and U+2029 included.
 func encodeJSONString(s string) string {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(s)
-	out := buf.Bytes()
-	if n := len(out); n > 0 && out[n-1] == '\n' {
-		out = out[:n-1]
+	const hexDigits = "0123456789abcdef"
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 {
+				b.WriteString(`\u00`)
+				b.WriteByte(hexDigits[r>>4])
+				b.WriteByte(hexDigits[r&0xf])
+			} else {
+				b.WriteRune(r)
+			}
+		}
 	}
-	out = bytes.ReplaceAll(out, []byte{0x5c, 'u', '2', '0', '2', '8'}, []byte{0xe2, 0x80, 0xa8})
-	out = bytes.ReplaceAll(out, []byte{0x5c, 'u', '2', '0', '2', '9'}, []byte{0xe2, 0x80, 0xa9})
-	return string(out)
+	b.WriteByte('"')
+	return b.String()
 }
 
 // ---------------------------------------------------------------------------

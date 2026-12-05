@@ -291,28 +291,46 @@ func safeIntegerFormat(f float64) string {
 	return strconv.FormatInt(int64(f), 10)
 }
 
-// encodeJSONString emits a JSON string literal WITHOUT HTML escaping, matching
-// JS JSON.stringify for the ASCII SEP fields and preserving raw UTF-8 for
-// unicode (the engine relies on JS JSON.stringify, which does not escape
-// <, >, & and emits non-ASCII verbatim).
+// encodeJSONString writes a JSON string as RFC 8785 section 3.2.2.2 does, which is
+// what JS JSON.stringify writes for a well-formed string: the quotation mark and the
+// backslash escaped, the five control characters with a short escape written that way
+// (\b \f \n \r \t), every other character below U+0020 as \u00xx in lowercase hex,
+// and every other character as its UTF-8 bytes (so <, >, &, U+2028 and U+2029 are
+// written as they are). The string comes from the strict UTF-8 reader, so it holds
+// no invalid UTF-8 and no unpaired surrogate.
 func encodeJSONString(s string) string {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	// Encode appends a trailing newline; trim it.
-	_ = enc.Encode(s)
-	out := buf.Bytes()
-	if n := len(out); n > 0 && out[n-1] == '\n' {
-		out = out[:n-1]
+	const hexDigits = "0123456789abcdef"
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 {
+				b.WriteString(`\u00`)
+				b.WriteByte(hexDigits[r>>4])
+				b.WriteByte(hexDigits[r&0xf])
+			} else {
+				b.WriteRune(r)
+			}
+		}
 	}
-	// Go's encoding/json ALWAYS escapes U+2028/U+2029 (LINE/PARAGRAPH SEPARATOR) even with
-	// SetEscapeHTML(false) (no flag disables it); JS JSON.stringify and Python json.dumps emit them
-	// verbatim per RFC 8785/JCS. Un-escape the 6-byte ASCII escape sequence (0x5c is the ASCII
-	// backslash, then u 2 0 2 8/9) back to the raw 3-byte UTF-8 char so the canon is byte-identical
-	// across stacks. A literal backslash in data is emitted doubled, so only genuine separators match.
-	out = bytes.ReplaceAll(out, []byte{0x5c, 'u', '2', '0', '2', '8'}, []byte{0xe2, 0x80, 0xa8})
-	out = bytes.ReplaceAll(out, []byte{0x5c, 'u', '2', '0', '2', '9'}, []byte{0xe2, 0x80, 0xa9})
-	return string(out)
+	b.WriteByte('"')
+	return b.String()
 }
 
 // ---------------------------------------------------------------------------
