@@ -308,7 +308,7 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
   if (!isWellFormedFormatVersion(fv)) return decided('FAILED', 'malformed', 'format_version', 'schema_version is absent or malformed');
   const suite = Object.prototype.hasOwnProperty.call(SUITES, alg) && SUITES[alg].available() ? SUITES[alg] : null;
   if (suite && pinned && !suite.keyOk(expectedPublicKey)) {
-    // A well-formed key of another implemented suite is not malformed: the relying party pinned a key
+    // A well-formed key of another registered suite is not malformed: the relying party pinned a key
     // of a suite the bundle is not signed under, a policy failure (exit 4).
     const pinSuite = Object.keys(SUITES).find((s) => s !== alg && SUITES[s].keyOk(expectedPublicKey));
     return { ...(pinSuite !== undefined
@@ -546,7 +546,8 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
     + '--  ends the options: the next argument is the bundle path even if it begins with "-".\n\n'
     + 'Exit codes (VERIFICATION_RULE.md section 6): 0 VERIFIED; 1 FAILED; 2 usage error (--help, -h or\n'
     + '--version with any other argument is one); 3 UNSUPPORTED_PROFILE; 4 FAILED because the suite is\n'
-    + 'not in --allow. --help, -h or --version alone exits 0.';
+    + 'not in --allow, or because the pin is a key of another suite than the bundle\'s. --help, -h or\n'
+    + '--version alone exits 0.';
   const usage = (msg) => { console.error(`error: ${msg}\n${USAGE}`); process.exit(2); };
   let cli;
   try { cli = parseCliArgs(process.argv.slice(2)); } catch (e) { usage(e.message); }

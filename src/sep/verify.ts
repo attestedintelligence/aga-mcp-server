@@ -3,7 +3,8 @@
  *
  * The rule's steps run in order and the first that decides ends verification:
  *   1. FAILED (reason 'malformed'): the envelope suite identifier or schema_version is absent or
- *      malformed, or a pin is not a well-formed key of an implemented suite.
+ *      malformed, or a pin is not a well-formed key of the bundle's suite, when that suite is
+ *      implemented (reason 'policy' instead if the pin is a well-formed key of another registered suite).
  *   2. UNSUPPORTED_PROFILE: a well-formed suite or format version this verifier does not implement,
  *      whatever the allow-list says. No soundness claim is made either way.
  *   3. FAILED (reason 'policy'): an implemented suite outside the allow-list.
@@ -268,7 +269,7 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
   if (implemented && pinned && !validPublicKeyForProfile(algorithm, expectedPublicKey)) {
     // Decided here. The structural diagnostic is kept, as before the rule, so the report still says
     // whether the bundle itself is well-formed; no signature is checked. A pin that is a well-formed
-    // key of another implemented suite is not malformed: the relying party trusts a key of a suite
+    // key of another registered suite is not malformed: the relying party trusts a key of a suite
     // the bundle is not signed under, which is a policy failure (exit 4).
     const pinSuite = Object.keys(REGISTERED_PROFILES).find((s) => s !== algorithm && validPublicKeyForProfile(s, expectedPublicKey));
     return {

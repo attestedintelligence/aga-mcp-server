@@ -1016,7 +1016,7 @@ func VerifyWithRule(v interface{}, expectedPublicKey *string, allow []string) Re
 	}
 	s, implemented := suites[alg]
 	if implemented && pinned && !s.keyOK(*expectedPublicKey) {
-		// A well-formed key of another implemented suite is not malformed: the relying party pinned a
+		// A well-formed key of another registered suite is not malformed: the relying party pinned a
 		// key of a suite the bundle is not signed under, a policy failure (exit 4).
 		r := decided("FAILED", "malformed", "gateway_key_match", fmt.Sprintf("the pin is invalid: not a well-formed public key of suite %q", alg))
 		for _, other := range []string{suiteS1, suiteS2} {
@@ -1536,7 +1536,8 @@ const helpText = usageLine + "\n\n" +
 	"--  ends the options: the next argument is the bundle path even if it begins with \"-\".\n\n" +
 	"Exit codes (VERIFICATION_RULE.md section 6): 0 VERIFIED; 1 FAILED; 2 usage error (--help, -h or\n" +
 	"--version with any other argument is one); 3 UNSUPPORTED_PROFILE; 4 FAILED because the suite is\n" +
-	"not in --allow. --help, -h or --version alone exits 0."
+	"not in --allow, or because the pin is a key of another suite than the bundle's. --help, -h or\n" +
+	"--version alone exits 0."
 
 func usage(msg string) {
 	fmt.Fprintf(os.Stderr, "error: %s\n%s\n", msg, usageLine)

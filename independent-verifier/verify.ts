@@ -366,7 +366,7 @@ export function verifySepBundle(bundle: unknown, expectedPublicKey?: string, opt
   if (!isWellFormedFormatVersion(fv)) return decided('FAILED', 'malformed', 'format_version', 'unrecognized evidence-bundle format: "schema_version" is absent or malformed');
   const suite = Object.prototype.hasOwnProperty.call(SUITES, alg) && SUITES[alg].available() ? SUITES[alg] : null;
   if (suite && pinned && !suite.keyOk(expectedPublicKey)) {
-    // A well-formed key of another implemented suite is not malformed: the caller pinned a key of a
+    // A well-formed key of another registered suite is not malformed: the caller pinned a key of a
     // suite the bundle is not signed under, a policy failure (exit 4).
     const pinSuite = Object.keys(SUITES).find((s) => s !== alg && SUITES[s].keyOk(expectedPublicKey));
     return {
@@ -663,7 +663,8 @@ if (isCliEntry()) {
     'Exit codes: 0 VERIFIED; 1 FAILED (including an unreadable file and a malformed --pubkey);',
     '2 usage error (--help, -h or --version with any other argument is one); 3 UNSUPPORTED_PROFILE',
     '(a suite or format version this verifier or this Node.js cannot check; says nothing about the',
-    'bundle); 4 FAILED because the suite is not in --allow. --help, -h or --version alone exits 0.',
+    'bundle); 4 FAILED because the suite is not in --allow, or because --pubkey is a key of another',
+    'suite than the bundle\'s. --help, -h or --version alone exits 0.',
   ].join('\n');
   const args = process.argv.slice(2);
   let options: ReturnType<typeof parseVerifyArgs>;

@@ -48,7 +48,7 @@ argument that begins with `-`), an option given without its value or given twice
 exits `0`, so exit `0` after a bundle means VERIFIED and nothing else); `3` UNSUPPORTED_PROFILE, a
 well-formed suite or format version it does not implement, including ML-DSA-65+Ed25519-SHA256-JCS
 on a Node.js below 24.6.0, which lacks ML-DSA in `node:crypto`; `4` FAILED because the suite is
-outside `--allow`. On Node.js 24.6.0 or later it verifies ML-DSA-65+Ed25519-SHA256-JCS, both
+outside `--allow`, or because `--pubkey` is a well-formed key of the other suite. On Node.js 24.6.0 or later it verifies ML-DSA-65+Ed25519-SHA256-JCS, both
 components; the post-quantum key to pin is the suite's full 3984-character composite key.
 
 `--` ends the options. When a script passes a path it does not control, write
@@ -73,7 +73,7 @@ suite with a key well-formed for it, signatures in the composite suite verify bo
 every receipt and the checkpoint must name the envelope's suite and every Merkle proof carry exactly
 its five members. Before them the verifier refuses a malformed suite identifier or
 `schema_version` (FAILED), a suite or format version it does not implement (UNSUPPORTED_PROFILE)
-and a suite outside `--allow` (FAILED for policy).
+and a suite outside `--allow` or a `--pubkey` of the other suite (FAILED for policy).
 
 Verification runs offline. Downloading or installing the package with npm requires a network connection.
 
