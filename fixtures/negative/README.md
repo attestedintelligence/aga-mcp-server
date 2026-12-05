@@ -17,7 +17,7 @@ The verifiers are the runtime (`aga-proxy verify`), `aga-verify`, and the JavaSc
 
 ## Running it
 
-The [`negative-corpus`](../../.github/workflows/negative-corpus.yml) workflow checks that the committed vectors equal a fresh generation (and, as a control, that the check fails on a changed vector), runs every verifier on them on Node 22, 24 and 26 with Go 1.27, gates on the rule, runs both control scripts (`gate-control.mjs` shows the gate fails on a changed or deleted expected cell, a wrong rule step, a stale output gap, and a copy of aga-verify that drops its metadata line or prints a verdict its exit code contradicts), and uploads the results and the fresh generation as artifacts. By hand, from the repository root, with Node, Go 1.27 or later and Python 3 on PATH:
+The [`negative-corpus`](../../.github/workflows/negative-corpus.yml) workflow checks that the committed vectors equal a fresh generation (and, as a control, that the check fails on a changed vector), runs every verifier on them on Node 22, 24 and 26 with Go 1.27, gates on the rule, runs both control scripts (`gate-control.mjs` shows the gate fails on a changed or deleted expected cell, a wrong rule step, a stale output gap, and a copy of aga-verify that drops its metadata line, prints a verdict its exit code contradicts, or adds text after a failing step name), and uploads the results and the fresh generation as artifacts. By hand, from the repository root, with Node, Go 1.27 or later and Python 3 on PATH:
 
 ```sh
 npm ci && npm run build

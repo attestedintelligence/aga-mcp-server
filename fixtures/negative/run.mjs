@@ -114,13 +114,13 @@ const STEP_SETS = {
   'step 4': ['structural', 'envelope_consistency', 'one_suite', 'proof_shape', 'receipt_signatures',
     'chain_and_ordering', 'merkle_and_bijection', 'signed_checkpoint', 'gateway_key_match', 'verifier_exception'],
 };
-// At step 1 on a malformed pin, aga-proxy verify also prints its structural diagnostic of the bundle.
+// At step 1 on a malformed pin, a verifier may also print its structural diagnostic of the bundle.
 const STEP1_DIAGNOSTIC = 'structural';
 const EXIT_STEPS = { 3: ['suite_support', 'format_version_support'], 4: ['allow_list'] };
 const VERDICT_WORD = { 0: 'VERIFIED', 1: 'FAILED', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
 const TIME_EVIDENCE = ['signer clock', 'service-asserted', 'third-party'];
 const SUITE_CLASSES = corpus.suite_classes;
-if (!SUITE_CLASSES || typeof SUITE_CLASSES !== 'object' || Object.keys(SUITE_CLASSES).length === 0
+if (!SUITE_CLASSES || typeof SUITE_CLASSES !== 'object' || Array.isArray(SUITE_CLASSES) || Object.keys(SUITE_CLASSES).length === 0
   || !Object.values(SUITE_CLASSES).every((c) => typeof c === 'string' && c.length > 0)) {
   console.error('corpus: "suite_classes" must map each suite identifier to its class'); process.exit(1);
 }
@@ -136,13 +136,21 @@ for (const v of corpus.vectors) {
 const GAP_KINDS = ['verdict', 'step', 'metadata'];
 const GAPS = new Map();
 const vectorIds = new Set(corpus.vectors.map((v) => v.id));
+if (corpus.output_gaps !== undefined && !Array.isArray(corpus.output_gaps)) {
+  console.error('corpus: "output_gaps" must be a list'); process.exit(1);
+}
 for (const g of corpus.output_gaps ?? []) {
-  if (!HELD.includes(g.verifier) || !Array.isArray(g.vectors) || !g.vectors.every((id) => vectorIds.has(id))
+  if (!g || typeof g !== 'object' || !HELD.includes(g.verifier) || !Array.isArray(g.vectors) || g.vectors.length === 0
+    || !g.vectors.every((id) => vectorIds.has(id))
     || !Array.isArray(g.missing) || g.missing.length === 0 || !g.missing.every((k) => GAP_KINDS.includes(k))
     || typeof g.why !== 'string' || g.why.length === 0) {
     console.error(`corpus: an output gap is malformed (${JSON.stringify(g).slice(0, 200)})`); process.exit(1);
   }
-  for (const id of g.vectors) for (const kind of g.missing) GAPS.set(`${g.verifier}|${id}|${kind}`, { needed: false });
+  for (const id of g.vectors) for (const kind of g.missing) {
+    const key = `${g.verifier}|${id}|${kind}`;
+    if (GAPS.has(key)) { console.error(`corpus: output gap ${key} is listed twice`); process.exit(1); }
+    GAPS.set(key, { verifier: g.verifier, vector: id, needed: false });
+  }
 }
 
 // The expected cell for verifier id on vector v, on this Node.js.
@@ -220,6 +228,9 @@ function checkOutput(id, v, file, pin, status, stdout) {
   else if (verdicts.length > 1) problems.push(`${verdicts.length} verdict lines`);
   else if (verdicts[0] !== VERDICT_WORD[status]) problems.push(`verdict line says ${verdicts[0]}, exit ${status} means ${VERDICT_WORD[status]}`);
 
+  // A line that starts PASS or FAIL is a step line, and must be exactly "PASS|FAIL <step name>".
+  const malformed = lines.filter((l) => /^(PASS|FAIL)\b/.test(l) && !/^(PASS|FAIL)\s+[a-z0-9_]+$/.test(l));
+  if (malformed.length) problems.push(`step line not of the form "PASS|FAIL <step>": ${malformed[0].slice(0, 80)}`);
   const steps = lines.map((l) => /^(PASS|FAIL)\s+([a-z0-9_]+)$/.exec(l)).filter(Boolean);
   const fails = steps.filter((m) => m[1] === 'FAIL').map((m) => m[2]);
   if (status === 0) {
@@ -247,7 +258,8 @@ function checkOutput(id, v, file, pin, status, stdout) {
       if (!['unknown', ...Object.values(SUITE_CLASSES)].includes(cls)) problems.push(`suite class ${cls} is not a class`);
       if (!TIME_EVIDENCE.includes(time)) problems.push(`time evidence ${time} is not one the rule names`);
       if (status === 0) {
-        const want = SUITE_CLASSES[envelopeSuite(file)];
+        const suite = envelopeSuite(file);
+        const want = suite !== null && Object.hasOwn(SUITE_CLASSES, suite) ? SUITE_CLASSES[suite] : undefined;
         if (cls !== want) problems.push(`suite class ${cls} on a VERIFIED bundle of class ${want ?? 'unknown'}`);
         const wantTrust = pin === null ? 'none' : 'pinned';
         if (trust !== wantTrust) problems.push(`key trust ${trust} on a VERIFIED result ${pin === null ? 'without' : 'with'} a pin`);
@@ -280,7 +292,7 @@ for (const v of corpus.vectors) {
     const said = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.split('\n').map((s) => s.trim()).filter(Boolean)
       .filter((s) => /OVERALL|VERIFIED|FAILED|UNSUPPORTED|error|usage/i.test(s)).pop() ?? '';
     const expected = expectedFor(v, id);
-    const output = expected !== null && r.status in NAMES ? checkOutput(id, v, file, pins[v.id], r.status, r.stdout) : [];
+    const output = expected !== null && !r.error && r.status !== null && r.status in NAMES ? checkOutput(id, v, file, pins[v.id], r.status, r.stdout) : [];
     const fails = (r.stdout ?? '').split(/\r?\n/).map((s) => /^FAIL\s+([a-z0-9_]+)$/.exec(s.trim())).filter(Boolean).map((m) => m[1]);
     cells[id] = { observed, predicted: predictedFor(id), expected, output, fails, said: said.slice(0, 300) };
   }
@@ -326,11 +338,11 @@ for (const row of rows) {
 // Every held verifier that ran must have given a cell on every vector.
 const heldRun = HELD.filter((id) => !VERIFIERS[id].skip).length;
 const heldComplete = heldCells === corpus.vectors.length * heldRun;
-// A listed gap whose verifier ran that vector, and whose output now shows the line, is stale.
-const stale = [...GAPS].filter(([key, g]) => {
-  const [id, vector] = key.split('|');
-  const c = rows.find((r) => r.id === vector).cells[id];
-  return c.observed !== 'NOT_RUN' && !c.observed.startsWith('ERROR') && !g.needed;
+// A listed gap whose verifier ran that vector with the exit code the rule expects, and whose output
+// now shows the line, is stale. (A wrong exit code is already a difference; it says nothing of the gap.)
+const stale = [...GAPS].filter(([, g]) => {
+  const c = rows.find((r) => r.id === g.vector).cells[g.verifier];
+  return c.observed !== 'NOT_RUN' && c.observed === c.expected && !g.needed;
 }).map(([key]) => key);
 const gapsUsed = [...GAPS.values()].filter((g) => g.needed).length;
 

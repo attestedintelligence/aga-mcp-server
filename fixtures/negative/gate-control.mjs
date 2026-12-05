@@ -1,17 +1,18 @@
 /**
- * Control for run.mjs --gate: the gate can fail. Three runs of the JavaScript reference's column on
+ * Control for run.mjs --gate: the gate can fail. Five runs of the JavaScript reference's column on
  * the committed vectors:
  *   1. the corpus as committed, gated: must exit 0, so a failure below comes from the change made;
- *   2. one expected cell changed (s1-valid-pinned to FAILED/1), gated: must exit 1 and report one cell
- *      that differs from the rule;
+ *   2. one expected cell changed (s1-valid-pinned to FAILED/1, with the "fails_at" a FAILED/1 cell
+ *      requires), gated: must exit 1 and report one cell that differs from the rule;
  *   3. one expected cell deleted (go-reference on s1-valid-pinned): must exit 1 before any verifier runs;
  *   4. one wrong rule step planted (pin-wrong-key "fails_at" set to reading), gated: must exit 1 and
  *      report one cell, whose FAIL step is not a step of the reading clause;
  *   5. one output gap listed that the output does not show (no metadata line on s1-valid-pinned),
  *      gated: must exit 1 and report the gap as no longer applying.
- * Then two runs of aga-verify's column (`npm run build` in independent-verifier/ first) through a
- * wrapper that keeps its exit code but changes its output, gated, each of which must exit 1 and report
- * cells that differ: 6. the metadata line removed; 7. "OVERALL: VERIFIED" printed as "OVERALL: FAILED".
+ * Then aga-verify's column (`npm run build` in independent-verifier/ first) as built, which must pass,
+ * and three runs through a wrapper that keeps its exit code but changes its output, gated, each of
+ * which must exit 1 and report cells that differ: 6. the metadata line removed; 7. "OVERALL: VERIFIED"
+ * printed as "OVERALL: FAILED"; 8. trailing text after each FAIL step name.
  *
  *   node fixtures/negative/gate-control.mjs --vectors <dir>
  */
@@ -78,7 +79,7 @@ const check = (what, ok, detail) => { if (!ok) bad++; console.log(`${ok ? 'holds
 const asCommitted = run('as-committed', null);
 check('the committed corpus passes the gate', asCommitted.status === 0, `exit ${asCommitted.status}`);
 
-const changed = run('changed-cell', corpusWith('changed-cell', (v) => { v.expected['js-reference'] = 'FAILED/1'; }));
+const changed = run('changed-cell', corpusWith('changed-cell', (v) => { v.expected['js-reference'] = 'FAILED/1'; v.fails_at = 'step 4'; }));
 check('one changed expected cell fails the gate', changed.status === 1 && /gate: 1 of \d+ cells held to the rule differ/.test(changed.stderr),
   `exit ${changed.status}; ${changed.stderr.trim().split('\n').pop()}`);
 
@@ -91,7 +92,8 @@ const wrongStep = run('wrong-step', corpusTopWith('wrong-step', (c) => {
   if (!v || v.fails_at !== 'step 4') { console.error('gate control: pin-wrong-key is not the step 4 vector it was'); process.exit(1); }
   v.fails_at = 'reading';
 }));
-check('one planted wrong rule step fails the gate', wrongStep.status === 1 && differing(wrongStep) === 1,
+check('one planted wrong rule step fails the gate', wrongStep.status === 1 && differing(wrongStep) === 1
+  && /`pin-wrong-key`, js-reference: FAIL step .* is not a step of reading/.test(wrongStep.stdout),
   `exit ${wrongStep.status}; ${wrongStep.stderr.trim().split('\n').pop()}`);
 
 const staleGap = run('stale-gap', corpusTopWith('stale-gap', (c) => {
@@ -113,6 +115,10 @@ if (!existsSync(AGA_VERIFY_CLI)) {
     wrapper('flipped-verdict-line', "(s) => s.replace('OVERALL: VERIFIED', 'OVERALL: FAILED')")]);
   check('aga-verify printing FAILED on exit 0 fails the gate', flipped.status === 1 && differing(flipped) >= 1,
     `exit ${flipped.status}; ${differing(flipped)} cells differ`);
+  const suffixed = run('suffixed-step-line', null, ['--only', 'aga-verify', '--aga-verify-cli',
+    wrapper('suffixed-step-line', "(s, NL) => s.split(NL).map((l) => (l.trim().startsWith('FAIL ') ? `${l} (detail)` : l)).join(NL)")]);
+  check('aga-verify printing a FAIL line with trailing text fails the gate', suffixed.status === 1 && differing(suffixed) >= 1
+    && /step line not of the form/.test(suffixed.stdout), `exit ${suffixed.status}; ${differing(suffixed)} cells differ`);
 }
 
 if (bad > 0) { console.error(`gate control: ${bad} check(s) do not hold`); process.exit(1); }
