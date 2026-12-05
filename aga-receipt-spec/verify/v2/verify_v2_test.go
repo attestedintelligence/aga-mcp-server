@@ -9,11 +9,54 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"math"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 )
+
+// IssuerVerified is true only on a VERIFIED verdict, as in ../verify.go. The tampered bundle keeps
+// the pinned key as its envelope key, so a result that compared keys alone would report the
+// issuer verified.
+func TestIssuerVerifiedOnlyWhenVerified(t *testing.T) {
+	const vectors = "../../../fixtures/negative/vectors/"
+	raw, err := os.ReadFile(vectors + "s1-valid-pinned.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinsRaw, err := os.ReadFile(vectors + "pins.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pins := map[string]*string{}
+	if err := json.Unmarshal(pinsRaw, &pins); err != nil {
+		t.Fatal(err)
+	}
+	pin := pins["s1-valid-pinned"]
+	allow, _ := parseAllowList("legacy-ok")
+	parse := func() interface{} {
+		v, err := parseBundleText(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if good := VerifyWithRule(parse(), pin, allow); good.Verdict != "VERIFIED" || !good.IssuerVerified {
+		t.Fatalf("control: verdict %s, issuer verified %v; want VERIFIED, true", good.Verdict, good.IssuerVerified)
+	}
+	bundle := parse().(map[string]interface{})
+	r0 := bundle["receipts"].([]interface{})[0].(map[string]interface{})
+	sig := r0["signature"].(string)
+	last := "0"
+	if strings.HasSuffix(sig, "0") {
+		last = "1"
+	}
+	r0["signature"] = sig[:len(sig)-1] + last
+	if bad := VerifyWithRule(bundle, pin, allow); bad.Verdict != "FAILED" || bad.IssuerVerified {
+		t.Errorf("tampered: verdict %s, issuer verified %v; want FAILED, false", bad.Verdict, bad.IssuerVerified)
+	}
+}
 
 // compositeHex writes len32(a) || a || len32(b) || b in lowercase hex, the composite layout of
 // the v2 profile's keys and signatures.

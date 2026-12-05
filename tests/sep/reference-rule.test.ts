@@ -118,6 +118,13 @@ describe('JS reference: library contract kept for its callers', () => {
     expect(() => parseCliArgs(['--version', '--', 'b.json'])).toThrow();
     expect(() => parseCliArgs(['', 'b.json'])).toThrow();
   });
+  it('issuerVerified is true only on a VERIFIED verdict, even when the envelope key equals the pin', () => {
+    expect(verifySepBundle(s1(), PIN).issuerVerified).toBe(true);
+    const b = s1();
+    const s: string = b.receipts[0].signature;
+    b.receipts[0].signature = s.slice(0, -1) + (s.endsWith('0') ? '1' : '0');
+    expect(verifySepBundle(b, PIN)).toMatchObject({ verdict: 'FAILED', issuerVerified: false, keyTrust: 'none' });
+  });
   it('an allow-list that is not an array of strings is a usage error, never a substring match', () => {
     expect(verifySepBundle(s1(), PIN, { allow: ['Ed25519-SHA256-JCS'] }).verdict).toBe('VERIFIED');
     // The S2 identifier contains the S1 identifier, so a string would admit S1 through `includes`.

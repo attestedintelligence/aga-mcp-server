@@ -352,7 +352,8 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
         ? `VERIFIED (${algorithm}; provenance verified; expected signing key matched)`
         : `VERIFIED (${algorithm}; integrity only; no independently expected signing key supplied)`;
     return {
-      verdict, ...(verdict === 'FAILED' ? { reason: 'verification' as const } : {}), summary, issuerVerified, pinned,
+      // The issuer is verified only by a VERIFIED bundle: a matching key on a bundle that fails proves nothing.
+      verdict, ...(verdict === 'FAILED' ? { reason: 'verification' as const } : {}), summary, issuerVerified: verdict === 'VERIFIED' && issuerVerified, pinned,
       suiteClass, keyTrust: verdict === 'VERIFIED' && issuerVerified ? 'pinned' : 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable', steps,
     };
   } catch (e) {

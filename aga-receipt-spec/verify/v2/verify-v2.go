@@ -1049,7 +1049,8 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, expectedPubl
 	if verdict == "VERIFIED" && issuerVerified {
 		keyTrust = "pinned"
 	}
-	return Result{Verdict: verdict, Reason: reason, IssuerVerified: issuerVerified, Pinned: pinned,
+	// The issuer is verified only by a VERIFIED bundle: a matching key on a bundle that fails proves nothing.
+	return Result{Verdict: verdict, Reason: reason, IssuerVerified: verdict == "VERIFIED" && issuerVerified, Pinned: pinned,
 		SuiteClass: suiteClass[bundleAlgo], KeyTrust: keyTrust, Steps: steps}
 }
 

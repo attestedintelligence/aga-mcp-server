@@ -387,7 +387,8 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
 
     const verdict = steps.every((s) => s.ok) ? 'VERIFIED' : 'FAILED';
     return {
-      verdict, ...(verdict === 'FAILED' ? { reason: 'verification' } : {}), issuerVerified, pinned, suiteClass,
+      // The issuer is verified only by a VERIFIED bundle: a matching key on a bundle that fails proves nothing.
+      verdict, ...(verdict === 'FAILED' ? { reason: 'verification' } : {}), issuerVerified: verdict === 'VERIFIED' && issuerVerified, pinned, suiteClass,
       keyTrust: verdict === 'VERIFIED' && issuerVerified ? 'pinned' : 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable', steps,
     };
   } catch {

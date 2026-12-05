@@ -36,6 +36,14 @@ describe('controls', () => {
     expect(v2).toMatchObject({ verdict: 'VERIFIED', suiteClass: 'post-quantum', keyTrust: 'pinned' });
     expect(verifySepBundle(build(ED)).keyTrust).toBe('none');
   });
+  it('issuerVerified is true only on a VERIFIED verdict, even when the envelope key equals the pin', () => {
+    expect(verifySepBundle(build(ED), ED.publicKeyHex).issuerVerified).toBe(true);
+    const b = build(ED);
+    const s: string = b.receipts[0].signature;
+    b.receipts[0].signature = s.slice(0, -1) + (s.endsWith('0') ? '1' : '0');
+    const r = verifySepBundle(b, ED.publicKeyHex);
+    expect(r).toMatchObject({ verdict: 'FAILED', issuerVerified: false, keyTrust: 'none' });
+  });
 });
 
 describe('format versions (rule section 3)', () => {
