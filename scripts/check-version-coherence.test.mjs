@@ -81,10 +81,10 @@ for (const doc of ['CHANGELOG.md', 'independent-verifier/CHANGELOG.md']) {
     const dir = copyRepo();
     try {
       const p = join(dir, doc);
-      const t = readFileSync(p, 'utf8');
-      const i = t.search(/^## \[?\d+\.\d+\.\d+/m);
+      const text = readFileSync(p, 'utf8');
+      const i = text.search(/^## \[?\d+\.\d+\.\d+/m);
       assert.ok(i > 0, 'the committed changelog has a numbered heading');
-      writeFileSync(p, `${t.slice(0, i)}## 99.0.0 | 2099-01-01\n\n- Planted.\n\n${t.slice(i)}`);
+      writeFileSync(p, `${text.slice(0, i)}## 99.0.0 | 2099-01-01\n\n- Planted.\n\n${text.slice(i)}`);
       const r = run(dir);
       assert.equal(r.status, 1, r.out);
       assert.match(r.out, /first numbered heading is 99\.0\.0/);
