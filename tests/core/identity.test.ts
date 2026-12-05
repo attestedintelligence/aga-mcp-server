@@ -4,11 +4,11 @@ import { sha256Str } from '../../src/crypto/hash.js';
 import { createGenesisEvent } from '../../src/core/chain.js';
 import { keyFingerprint, isKeyValid, rotateKeyPair, recordKeyRotation } from '../../src/core/identity.js';
 
-describe('identity and key lifecycle (NCCoE §§2-3)', () => {
+describe('identity and key lifecycle', () => {
   const kp = generateKeyPair();
   const chainKP = generateKeyPair();
 
-  it('keyFingerprint returns 16-char hex (NCCoE §2)', () => {
+  it('keyFingerprint returns 16-char hex', () => {
     const fp = keyFingerprint(pkToHex(kp.publicKey));
     expect(fp).toMatch(/^[0-9a-f]{16}$/);
     expect(fp).toHaveLength(16);

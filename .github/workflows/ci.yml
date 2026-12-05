@@ -35,6 +35,15 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - name: Pack path guard on the built tarball
+        run: node scripts/check-pack.mjs
+      - name: Pack path guard self-test, and a control that a weakened guard fails it
+        if: matrix.node-version == 22
+        run: |
+          node scripts/check-pack.mjs --selftest
+          node -e 'const fs=require("fs");const s=fs.readFileSync("scripts/check-pack.mjs","utf8");const w=s.replace("key$/,","key$(?!)/,");if(w===s){console.error("control could not weaken the guard");process.exit(1)}fs.writeFileSync(process.env.RUNNER_TEMP+"/check-pack-weakened.mjs",w)'
+          if node "$RUNNER_TEMP/check-pack-weakened.mjs" --selftest; then echo "control FAILED: a weakened guard passed its self-test"; exit 1; fi
+          echo "control OK: a weakened guard fails its self-test"
       - name: Dependency CVE audit — prod deps only (gate on high+)
         # Fails the build on a high/critical CVE in a PRODUCTION dependency. Dev-only deps are
         # excluded (--omit=dev): they never ship in the published tarball. The audit is

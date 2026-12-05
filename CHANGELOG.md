@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `get_server_info` no longer returns the `nist_references` field, and the descriptions of the `revoke_artifact`, `delegate_to_subagent` and `measure_behavior` tools no longer end with a document label. A client that read that field must stop reading it. Source comments and test titles drop internal document cross-references. Signed formats, verification and tool behaviour are otherwise unchanged.
+- The pack guard (`scripts/check-pack.mjs`) keeps its path allowlist, path denylist and required-file checks and no longer carries a content-marker list. Content review of the packed artifact runs before publication against a rule set kept outside this repository; the guard records that rule set's version digest. CI now runs the guard on the built tarball and its self-test on every push, with a control that a weakened guard fails the self-test.
+
 ## Unreleased | 3.6.7 candidate
 
 - Remove em dashes from shipped documentation and runtime messages. CLI guidance now describes an independently expected signing key rather than claiming to prove a person or organization's identity. Verification verdicts and signed-format checks are unchanged.

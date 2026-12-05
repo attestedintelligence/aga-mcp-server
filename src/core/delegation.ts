@@ -1,6 +1,6 @@
 /**
  * Constrained Sub-Agent Delegation.
- * NCCoE filing: "Scope can only diminish through delegation, never expand."
+ * Scope can only diminish through delegation, never expand.
  *
  * Primary agent's portal issues a derived artifact to secondary agent:
  * - TTL <= parent's remaining TTL
