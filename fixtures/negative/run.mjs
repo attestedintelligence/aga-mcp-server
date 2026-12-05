@@ -24,7 +24,8 @@
  *   - verdict line: exactly one ("OVERALL: <verdict>", or for aga-proxy verify a line that begins with
  *     the verdict), naming the verdict its exit code means; after a usage error, no line says VERIFIED;
  *   - failing steps: on VERIFIED no FAIL line and at least one PASS line; on exit 3 FAIL lines only for
- *     suite_support or format_version_support; on exit 4 only for allow_list; on exit 1 at least one FAIL
+ *     suite_support or format_version_support; on exit 4 only for allow_list or, for a pin of another
+ *     suite, gateway_key_match; on exit 1 at least one FAIL
  *     line and every one a step of the rule step the vector's "fails_at" names (reading, step 1, step 4);
  *   - metadata line: exactly one "suite class: ...; key trust: ...; time evidence: ...; continuity: ...";
  *     on VERIFIED the suite class is that of the bundle's suite (corpus.json "suite_classes") and the key
@@ -116,7 +117,9 @@ const STEP_SETS = {
 };
 // At step 1 on a malformed pin, a verifier may also print its structural diagnostic of the bundle.
 const STEP1_DIAGNOSTIC = 'structural';
-const EXIT_STEPS = { 3: ['suite_support', 'format_version_support'], 4: ['allow_list'] };
+// Exit 4 has two causes (VERIFICATION_RULE.md section 6): a suite outside the allow-list, failed at
+// allow_list, and a pin that is a key of another suite, failed where the pin is judged.
+const EXIT_STEPS = { 3: ['suite_support', 'format_version_support'], 4: ['allow_list', 'gateway_key_match'] };
 const VERDICT_WORD = { 0: 'VERIFIED', 1: 'FAILED', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
 const TIME_EVIDENCE = ['signer clock', 'service-asserted', 'third-party'];
 const SUITE_CLASSES = corpus.suite_classes;
