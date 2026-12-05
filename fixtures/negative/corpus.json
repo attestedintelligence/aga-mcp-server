@@ -1758,7 +1758,7 @@
     {
       "id": "usage-capital-v-after-bundle",
       "added": "2026-12-05, verifier hardening",
-      "rule": "VERIFICATION_RULE.md section 6 (an unknown option, and the runtime's -V with any other argument, is a usage error)",
+      "rule": "VERIFICATION_RULE.md section 6 (an unknown option is a usage error; -V is not one of the help or version options, in any verifier)",
       "source": "Cryptographic read of 2026-12-04, finding F-09",
       "construction": "s1-receipt-signature-flipped, run with -V after the bundle and the pin.",
       "args": [
