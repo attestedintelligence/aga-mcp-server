@@ -1,6 +1,5 @@
 /**
- * Full lifecycle integration test matching the NCCoE lab demo scenario
- * from our NIST filing (NCCoE_Attested_Intelligence.pdf, Section 7).
+ * Full lifecycle integration test of the lab demo scenario.
  *
  * Phase 1: Attestation and Identity Binding
  * Phase 2: Authorized Operation (clean measurements with receipts)
@@ -20,7 +19,7 @@ import { createGenesisEvent, appendEvent, verifyChainIntegrity } from '../../src
 // legacy continuity bundle/checkpoint imports removed (P4)
 import { initQuarantine, captureInput, releaseQuarantine } from '../../src/core/quarantine.js';
 
-describe('NCCoE Lab Demo - Full AGA Lifecycle', () => {
+describe('Lab Demo - Full AGA Lifecycle', () => {
   const issuerKP = generateKeyPair();
   const portalKP = generateKeyPair();
   const chainKP = generateKeyPair();

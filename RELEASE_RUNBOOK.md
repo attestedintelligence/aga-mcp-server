@@ -7,8 +7,10 @@ runs **only** through GitHub Actions OIDC trusted publishing (no stored token, n
 ## Pre-publish gates (must be green)
 
 - `npm run check` → build + lint + **428 tests** (3.6.0; recompute per release, never cite a remembered number) + SEP conformance (6/6) + **`check:pack`**
-  (positive-allowlist + IP-rail content scan: exactly `dist/` + the 5 docs + `package.json`, no
-  forbidden artifacts, none of the four IP-rail markers in any shippable file).
+  (positive path allowlist: exactly `dist/` + the allowed docs + `package.json`, no forbidden
+  artifacts, every required entry point present).
+- The maintainer's content review of the packed tarball, run before publication against the rule
+  set whose version digest `scripts/check-pack.mjs` records, reads zero.
 - `npm run conformance:cross-stack` → **6 verifiers agree on the 54 object-level cases (5 on the 7 raw-byte cases; 61 total)**.
 - The release workflow runs BOTH as required gates before it will publish.
 
@@ -52,6 +54,5 @@ Rollback is **yank + fixed patch version**, never deletion-reliance (mirrors the
 
 - No local `npm publish` (loses provenance + fails the trusted-publisher config).
 - No publish if `check:pack` or the cross-stack gate is red.
-- No shipping any IP-rail-blocked marker in any package — the pack guards (`scripts/check-pack.mjs` /
-  `aga-python/scripts/check_pack.py`) hard-fail on these; run `node scripts/check-pack.mjs --selftest`
-  for the live marker list.
+- No publish before the maintainer's content review of the packed tarball reads zero. The path gates
+  in `scripts/check-pack.mjs` prove their own checks with `node scripts/check-pack.mjs --selftest`.

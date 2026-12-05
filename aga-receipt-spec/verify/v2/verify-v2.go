@@ -10,9 +10,8 @@
 //	v1  Ed25519-SHA256-JCS            -> crypto/ed25519 (stdlib), small-order + non-canonical-y rejected
 //	v2  ML-DSA-65+Ed25519-SHA256-JCS  -> CIRCL mldsa65 + crypto/ed25519 composite, AND-verify
 //
-// The composite primitive mirrors aga-k8s/internal/crypto/backends/hybrid.go (the PROVEN
-// Go side, byte-identical to noble/JS by the pinned cross-verify fixtures) AND the JS
-// edVerifyHardened guards (component-length checks, all-zero + small-order Ed25519 component
+// The composite primitive is byte-identical to the noble/JS engine by the pinned
+// cross-verify fixtures, and mirrors the JS edVerifyHardened guards (component-length checks, all-zero + small-order Ed25519 component
 // rejection, trailing-byte reject) so this oracle and the JS engine reach an identical verdict.
 //
 // Verdict trichotomy: VERIFIED (exit 0) | FAILED (exit 1) | UNSUPPORTED_PROFILE (exit 3).

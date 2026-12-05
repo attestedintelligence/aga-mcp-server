@@ -1,6 +1,5 @@
 /**
  * Scenario 2: Autonomous Vehicle Governance
- * NCCoE Use Case
  *
  * seal -> monitor -> disclosure substitution (vehicle.exact_position S4
  * -> grid_square/operational_area) -> drift -> SAFE_STATE -> bundle -> verify

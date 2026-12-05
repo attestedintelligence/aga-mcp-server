@@ -1,13 +1,13 @@
 /**
- * V3: Aligned with NIST-2025-0035 and NCCoE AI Agent Identity filings.
+ * Core types for policy artifacts, enforcement, receipts and the continuity chain.
 */
 import type { HashHex, SignatureBase64, SaltHex } from '../crypto/types.js';
 
-// ── Subject (100, 102, 104, 106, 126) ──────────────────────────
+// ── Subject ──────────────────────────
 
-export interface SubjectIdentifier {          // Ref 126
-  bytes_hash: HashHex;                        // Ref 104
-  metadata_hash: HashHex;                     // Ref 106
+export interface SubjectIdentifier {
+  bytes_hash: HashHex;
+  metadata_hash: HashHex;
 }
 
 export interface SubjectMetadata {
@@ -19,13 +19,13 @@ export interface SubjectMetadata {
   [key: string]: unknown;
 }
 
-// ── Enforcement (130–136, 162–168) ──────────────────────────────
+// ── Enforcement ──────────────────────────────
 
 export type EnforcementAction =
-  | 'TERMINATE'           // Ref 162: immediate kill
-  | 'QUARANTINE'          // Ref 164: phantom execution
-  | 'NETWORK_ISOLATE'     // Ref 166: sever network, continue local
-  | 'SAFE_STATE'          // Ref 168: return-to-home / controlled shutdown
+  | 'TERMINATE'           // immediate kill
+  | 'QUARANTINE'          // phantom execution
+  | 'NETWORK_ISOLATE'     // sever network, continue local
+  | 'SAFE_STATE'          // return-to-home / controlled shutdown
   | 'KEY_REVOKE'          // invalidate crypto keys
   | 'TOKEN_INVALIDATE'    // revoke access tokens
   | 'ACTUATOR_DISCONNECT' // sever physical actuator connections
@@ -37,28 +37,28 @@ export type MeasurementType =
   | 'MEMORY_REGIONS'   | 'CONTROL_FLOW'   | 'FILE_SYSTEM_STATE'
   | 'NETWORK_CONFIG';
 
-export interface EnforcementParams {           // Ref 130
-  measurement_cadence_ms: number;              // Ref 132
-  ttl_seconds: number;                         // Ref 134
-  enforcement_triggers: EnforcementAction[];   // Ref 136
+export interface EnforcementParams {
+  measurement_cadence_ms: number;
+  ttl_seconds: number;
+  enforcement_triggers: EnforcementAction[];
   re_attestation_required: boolean;
   measurement_types: MeasurementType[];
-  behavioral_baseline?: BehavioralBaselineRef; // NCCoE §6: optional behavioral baseline reference
+  behavioral_baseline?: BehavioralBaselineRef; // optional behavioral baseline reference
 }
 
-/** Inline behavioral baseline reference for EnforcementParams (NCCoE §6, behavioral-drift guard) */
+/** Inline behavioral baseline reference for EnforcementParams (behavioral-drift guard) */
 export interface BehavioralBaselineRef {
   permitted_tools: string[];
   forbidden_sequences: string[][];
   rate_limits: Record<string, number>;
 }
 
-// ── Policy & Disclosure (112, 138–142) ──────────────────────────
+// ── Policy & Disclosure ──────────────────────────
 
 export type Sensitivity = 'S1_LOW' | 'S2_MODERATE' | 'S3_HIGH' | 'S4_CRITICAL';
 export type DisclosureMode = 'PROOF_ONLY' | 'REVEAL_MIN' | 'REVEAL_FULL';
 
-export interface ClaimRecord {                 // Ref 140
+export interface ClaimRecord {
   claim_id: string;
   sensitivity: Sensitivity;
   substitutes: string[];
@@ -66,18 +66,18 @@ export interface ClaimRecord {                 // Ref 140
   permitted_modes: DisclosureMode[];
 }
 
-export interface SubstitutionRule {             // Ref 142
+export interface SubstitutionRule {
   original_claim_id: string;
   substitute_claim_id: string;
   conditions: Record<string, unknown>;
 }
 
-export interface DisclosurePolicy {            // Ref 138
+export interface DisclosurePolicy {
   claims_taxonomy: ClaimRecord[];
   substitution_rules: SubstitutionRule[];
 }
 
-// ── Evidence Commitment (114) ───────────────────────────────────
+// ── Evidence Commitment ───────────────────────────────────
 
 export interface EvidenceCommitmentRecord {
   commitment: HashHex;
@@ -85,15 +85,15 @@ export interface EvidenceCommitmentRecord {
   label: string;
 }
 
-// ── Policy Artifact (120, 122, 124, 144) ────────────────────────
+// ── Policy Artifact ────────────────────────
 
-export interface PolicyArtifact {              // Ref 122 (Weave Piece)
+export interface PolicyArtifact {
   schema_version: string;
   protocol_version: string;
   subject_identifier: SubjectIdentifier;
-  policy_reference: HashHex;                   // Ref 128
+  policy_reference: HashHex;
   policy_version: number;
-  sealed_hash: HashHex;                        // Ref 124
+  sealed_hash: HashHex;
   seal_salt: SaltHex;                          // stored for audit
   issued_timestamp: string;
   effective_timestamp: string;
@@ -102,14 +102,14 @@ export interface PolicyArtifact {              // Ref 122 (Weave Piece)
   enforcement_parameters: EnforcementParams;
   disclosure_policy: DisclosurePolicy;
   evidence_commitments: EvidenceCommitmentRecord[];
-  signature: SignatureBase64;                  // Ref 144
+  signature: SignatureBase64;
 }
 
-// ── Receipts (170, 172) ─────────────────────────────────────────
-// V3: Generated for EVERY measurement, not just drift. Per NIST filing:
-// "each measurement generates a signed receipt - match or mismatch"
+// ── Receipts ─────────────────────────────────────────
+// V3: Generated for EVERY measurement, not just drift: each measurement generates a signed
+// receipt, match or mismatch.
 
-export interface SignedReceipt {                // Ref 172
+export interface SignedReceipt {
   receipt_id: string;
   subject_identifier: SubjectIdentifier;
   artifact_reference: HashHex;
@@ -125,7 +125,7 @@ export interface SignedReceipt {                // Ref 172
   portal_signature: SignatureBase64;
 }
 
-// ── Continuity Chain (180–196) ──────────────────────────────────
+// ── Continuity Chain ──────────────────────────────────
 
 export type EventType =
   | 'GENESIS'
@@ -137,8 +137,8 @@ export type EventType =
   | 'DISCLOSURE'
   | 'SUBSTITUTION'
   | 'KEY_ROTATION'            // V3: key lifecycle event
-  | 'BEHAVIORAL_DRIFT'        // NCCoE §6: behavioral pattern deviation
-  | 'DELEGATION'              // NCCoE §4: sub-agent delegation
+  | 'BEHAVIORAL_DRIFT'        // behavioral pattern deviation
+  | 'DELEGATION'              // sub-agent delegation
   | 'DEGRADATION'             // graceful-degradation event
   | 'RE_ATTESTATION';         // TTL re-attestation
 
@@ -150,7 +150,7 @@ export interface GenesisPayload {
   marker: 'GENESIS';
 }
 
-export interface ContinuityEvent {             // Ref 184
+export interface ContinuityEvent {
   schema_version: string;
   protocol_version: string;
   event_type: EventType;
@@ -158,13 +158,13 @@ export interface ContinuityEvent {             // Ref 184
   sequence_number: number;
   timestamp: string;
   previous_leaf_hash: HashHex | null;
-  leaf_hash: HashHex;                          // Ref 186
-  payload: unknown;                            // Ref 192
-  payload_hash: HashHex;                       // Ref 194
-  event_signature: SignatureBase64;            // Ref 196
+  leaf_hash: HashHex;
+  payload: unknown;
+  payload_hash: HashHex;
+  event_signature: SignatureBase64;
 }
 
-export interface StructuralMetadata {          // Ref 190
+export interface StructuralMetadata {
   schema_version: string;
   protocol_version: string;
   event_type: EventType;
@@ -178,7 +178,7 @@ export interface StructuralMetadata {          // Ref 190
 // were removed (P4 + publish-hardening L-6) — they were unreachable after the continuity-evidence
 // path was deleted. The canonical evidence types live in src/sep (SepBundle, SignedCheckpoint).
 
-// ── Disclosure (250–256) ────────────────────────────────────────
+// ── Disclosure ────────────────────────────────────────
 
 export interface DisclosureRequest {
   requested_claim_id: string;
@@ -198,21 +198,21 @@ export interface SubstitutionReceipt {
   signature: SignatureBase64;
 }
 
-// ── Portal State Machine (150, 270–280) ─────────────────────────
+// ── Portal State Machine ─────────────────────────
 
 export type PortalState =
-  | 'INITIALIZATION'         // Ref 270
-  | 'ARTIFACT_VERIFICATION'  // Ref 272
-  | 'ACTIVE_MONITORING'      // Ref 274
-  | 'DRIFT_DETECTED'         // Ref 276
-  | 'PHANTOM_QUARANTINE'     // Ref 278
+  | 'INITIALIZATION'
+  | 'ARTIFACT_VERIFICATION'
+  | 'ACTIVE_MONITORING'
+  | 'DRIFT_DETECTED'
+  | 'PHANTOM_QUARANTINE'
   | 'SAFE_STATE'             // Graceful degradation (TTL expiry)
-  | 'TERMINATED';            // Ref 280
+  | 'TERMINATED';
 
 export type VerificationTier = 'BRONZE' | 'SILVER' | 'GOLD';
 
 // ── Revocation (V3) ────────────────────────────────────────────
-// Per NCCoE filing Phase 3b: "An administrator pushes a REVOCATION event
+// "An administrator pushes a REVOCATION event
 // to the continuity chain, invalidating the agent's active policy artifact."
 
 export interface RevocationRecord {
@@ -222,7 +222,7 @@ export interface RevocationRecord {
   timestamp: string;
 }
 
-// ── Quarantine (220–230) ────────────────────────────────────────
+// ── Quarantine ────────────────────────────────────────
 
 export interface QuarantineState {
   active: boolean;
@@ -233,7 +233,7 @@ export interface QuarantineState {
   forensic_receipts?: string[];  // Receipt IDs from forensic capture
 }
 
-// ── Delegation (NCCoE §4) ──────────────────────────────────────
+// ── Delegation ──────────────────────────────────────
 
 export interface DelegationRecord {
   sub_agent_id: string;

@@ -1,6 +1,5 @@
 /**
  * Scenario 3: AI Agent Governance
- * NCCoE §1, §4, §6
  *
  * seal -> monitor -> behavioral checks -> delegate to sub-agent
  * -> disclosure substitution (agent.model_weights_hash -> model_family)
