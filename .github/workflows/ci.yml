@@ -37,6 +37,20 @@ jobs:
       - run: npm test
       - name: Pack path guard on the built tarball
         run: node scripts/check-pack.mjs
+      - name: Version coherence of the documents and of both packed tarballs
+        # Every current-version literal (install references, "reference runtime", "Current runtime
+        # release:", a changelog's first numbered heading, an "X.Y.Z candidate" label naming the
+        # package's own version) must equal package.json. The test file plants each kind of stale
+        # literal and requires the check to fail on it.
+        run: |
+          set -euo pipefail
+          node scripts/check-version-coherence.mjs .
+          node --test scripts/check-version-coherence.test.mjs
+          mkdir -p "$RUNNER_TEMP/coherence"
+          server=$(npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP/coherence")
+          node scripts/check-version-coherence.mjs "$RUNNER_TEMP/coherence/$server" --repo .
+          verifier=$(cd independent-verifier && npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP/coherence")
+          node scripts/check-version-coherence.mjs "$RUNNER_TEMP/coherence/$verifier" --repo .
       - name: Pack path guard self-test, and a control that a weakened guard fails it
         if: matrix.node-version == 22
         run: |

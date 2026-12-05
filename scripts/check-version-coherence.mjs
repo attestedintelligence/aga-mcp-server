@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+/**
+ * Version coherence: every literal that states the CURRENT version of a package must equal the
+ * version in that package's package.json.
+ *
+ *   node scripts/check-version-coherence.mjs <repository root>
+ *   node scripts/check-version-coherence.mjs <package.tgz> [--repo <repository root>]
+ *
+ * A repository root is read as two packages: the runtime (`package.json`, documents README.md,
+ * CHANGELOG.md, DEPLOYMENT.md, THREAT_BOUNDARY.md, SECURITY.md, REPRODUCIBILITY.md) and the
+ * standalone verifier (`independent-verifier/package.json`, documents independent-verifier/README.md,
+ * independent-verifier/CHANGELOG.md, independent-verifier/SECURITY.md). A packed tarball is read in
+ * memory as one package: its package/package.json and every top-level Markdown file in it. With
+ * --repo, the other package's version is read from that checkout so the tarball's references to it
+ * are checked too; without it they are not checked, and the report says so.
+ *
+ * A current-version literal is one of these, and nothing else (historical sentences such as
+ * "measured on 3.6.2" or "since 3.5.0" are history, not a claim about the current version):
+ *   - an install or run reference `@attested-intelligence/<package>@X.Y.Z`;
+ *   - "reference runtime X.Y.Z" and "Current runtime release: X.Y.Z" (runtime);
+ *   - "Current verifier release: X.Y.Z" (verifier);
+ *   - the first numbered heading of a CHANGELOG ("## X.Y.Z ..." or "## [X.Y.Z] ..."; an "Unreleased"
+ *     heading above it is allowed);
+ *   - "X.Y.Z candidate" naming the package's own version, which is a stale label once the version is
+ *     in package.json (the release commit names the version, not a candidate).
+ * Exit 0 when every literal agrees, 1 when one does not (each is printed with file and line), 2 on a
+ * usage or read error. Zero documents read is an error, not a pass.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+
+const RUNTIME = '@attested-intelligence/aga-mcp-server';
+const VERIFIER = '@attested-intelligence/aga-verify';
+const V = String.raw`(\d+\.\d+\.\d+)`;
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+
+function die(msg) { console.error(`check-version-coherence: ${msg}`); process.exit(2); }
+
+// Literals for a package; `own` is that package's version, `peer` the other's (or null if unknown).
+function rules(pkg, own, peer) {
+  const peerName = pkg === RUNTIME ? VERIFIER : RUNTIME;
+  const out = [
+    { what: `${pkg}@<version>`, re: new RegExp(`${esc(pkg)}@${V}`, 'g'), want: own },
+    { what: `${peerName}@<version>`, re: new RegExp(`${esc(peerName)}@${V}`, 'g'), want: peer },
+    { what: '"<version> candidate" naming the current version', re: new RegExp(`\\b${V} candidate\\b`, 'g'), notEqual: own },
+  ];
+  if (pkg === RUNTIME) {
+    out.push({ what: '"reference runtime <version>"', re: new RegExp(`\\breference runtime ${V}`, 'gi'), want: own });
+    out.push({ what: '"Current runtime release: <version>"', re: new RegExp(`Current runtime release: \\[?${V}`, 'g'), want: own });
+  } else {
+    out.push({ what: '"Current verifier release: <version>"', re: new RegExp(`Current verifier release: \\[?${V}`, 'g'), want: own });
+  }
+  return out;
+}
+
+function checkDocument(name, text, pkg, own, peer, problems, notes) {
+  const lines = text.split(/\r?\n/);
+  for (const r of rules(pkg, own, peer)) {
+    lines.forEach((line, i) => {
+      for (const m of line.matchAll(r.re)) {
+        if (r.notEqual !== undefined) {
+          if (m[1] === r.notEqual) problems.push(`${name}:${i + 1}: ${r.what}: ${m[0]}`);
+        } else if (r.want === null) {
+          notes.add(`${r.what} not checked (the other package's version is unknown; pass --repo)`);
+        } else if (m[1] !== r.want) {
+          problems.push(`${name}:${i + 1}: ${r.what} says ${m[1]}, package.json says ${r.want}`);
+        }
+      }
+    });
+  }
+  if (/(^|\/)CHANGELOG\.md$/.test(name)) {
+    const idx = lines.findIndex((l) => new RegExp(`^## \\[?${V}`).test(l));
+    if (idx === -1) problems.push(`${name}: no numbered version heading`);
+    else {
+      const head = new RegExp(`^## \\[?${V}`).exec(lines[idx])[1];
+      if (head !== own) problems.push(`${name}:${idx + 1}: first numbered heading is ${head}, package.json says ${own}`);
+    }
+  }
+}
+
+// Minimal in-memory ustar reader for an npm tarball: regular files only.
+function readTgz(file) {
+  const tar = gunzipSync(readFileSync(file));
+  const files = new Map();
+  let off = 0;
+  let longName = null;
+  while (off + 512 <= tar.length) {
+    const h = tar.subarray(off, off + 512);
+    if (h.every((b) => b === 0)) break;
+    const str = (a, b) => h.subarray(a, b).toString('utf8').replace(/\0.*$/s, '');
+    let name = str(0, 100);
+    const prefix = str(345, 500);
+    if (prefix) name = `${prefix}/${name}`;
+    const size = parseInt(str(124, 136).trim() || '0', 8);
+    const type = String.fromCharCode(h[156] || 48);
+    const body = tar.subarray(off + 512, off + 512 + size);
+    off += 512 + Math.ceil(size / 512) * 512;
+    if (type === 'L') { longName = body.toString('utf8').replace(/\0.*$/s, ''); continue; }
+    if (longName) { name = longName; longName = null; }
+    if (type === '0' || type === '\0') files.set(name.replace(/^\.\//, ''), Buffer.from(body));
+  }
+  return files;
+}
+
+const versionOf = (path) => {
+  try { return JSON.parse(readFileSync(path, 'utf8')).version; } catch { return null; }
+};
+
+// ---- main ----
+const args = process.argv.slice(2);
+const target = args[0];
+if (!target || target.startsWith('-')) die('usage: check-version-coherence.mjs <repository root | package.tgz> [--repo <repository root>]');
+let repo = null;
+for (let i = 1; i < args.length; i++) {
+  if (args[i] === '--repo' && args[i + 1] && repo === null) { repo = args[++i]; continue; }
+  die(`unknown or repeated option ${args[i]}`);
+}
+if (!existsSync(target)) die(`no such path: ${target}`);
+
+const problems = [];
+const notes = new Set();
+let read = 0;
+
+if (target.endsWith('.tgz')) {
+  let files;
+  try { files = readTgz(target); } catch (e) { die(`could not read ${target}: ${e.message}`); }
+  const pj = files.get('package/package.json');
+  if (!pj) die(`${target} has no package/package.json`);
+  const { name, version } = JSON.parse(pj.toString('utf8'));
+  if (name !== RUNTIME && name !== VERIFIER) die(`${target} is ${name}, not one of the two packages this check knows`);
+  let peer = null;
+  if (repo) {
+    peer = versionOf(name === RUNTIME ? join(repo, 'independent-verifier', 'package.json') : join(repo, 'package.json'));
+    if (!peer) die(`--repo ${repo} has no readable package.json for the other package`);
+  }
+  for (const [path, buf] of files) {
+    if (!/^package\/[^/]+\.md$/i.test(path)) continue;
+    read++;
+    checkDocument(`${target}:${path}`, buf.toString('utf8'), name, version, peer, problems, notes);
+  }
+  console.log(`${name}@${version} (${target}): ${read} documents read`);
+} else {
+  if (repo) die('--repo is for a tarball; a repository root is read whole');
+  const runtime = versionOf(join(target, 'package.json'));
+  const verifier = versionOf(join(target, 'independent-verifier', 'package.json'));
+  if (!runtime || !verifier) die(`${target} lacks package.json or independent-verifier/package.json`);
+  const sets = [
+    [RUNTIME, runtime, verifier, ['README.md', 'CHANGELOG.md', 'DEPLOYMENT.md', 'THREAT_BOUNDARY.md', 'SECURITY.md', 'REPRODUCIBILITY.md']],
+    [VERIFIER, verifier, runtime, ['independent-verifier/README.md', 'independent-verifier/CHANGELOG.md', 'independent-verifier/SECURITY.md']],
+  ];
+  for (const [pkg, own, peer, docs] of sets) {
+    for (const d of docs) {
+      const p = join(target, d);
+      if (!existsSync(p)) die(`${d} is missing; the document list in this script names it`);
+      read++;
+      checkDocument(d, readFileSync(p, 'utf8'), pkg, own, peer, problems, notes);
+    }
+  }
+  console.log(`${RUNTIME}@${runtime} and ${VERIFIER}@${verifier} (${target}): ${read} documents read`);
+}
+
+if (read === 0) die('zero documents read; an empty read is not a pass');
+for (const n of notes) console.log(`note: ${n}`);
+if (problems.length) {
+  console.error(`version coherence FAILED: ${problems.length} literal(s) disagree with package.json`);
+  for (const p of problems) console.error(`  ${p}`);
+  process.exit(1);
+}
+console.log('version coherence OK: every current-version literal agrees with package.json');
