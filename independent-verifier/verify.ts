@@ -122,7 +122,10 @@ function canon(o: unknown): string {
     if (v === null || typeof v !== 'object') return JSON.stringify(v);
     if (Array.isArray(v)) return '[' + v.map((x) => rec(x, depth + 1)).join(',') + ']';
     const m = v as Record<string, unknown>;
-    return '{' + Object.keys(m).sort().map((k) => JSON.stringify(k) + ':' + rec(m[k], depth + 1)).join(',') + '}';
+    return '{' + Object.keys(m).sort().map((k) => {
+      if (LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');
+      return JSON.stringify(k) + ':' + rec(m[k], depth + 1);
+    }).join(',') + '}';
   };
   return rec(o, 0);
 }

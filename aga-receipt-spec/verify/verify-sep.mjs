@@ -11,6 +11,9 @@
  *           exit 0 VERIFIED, 1 FAILED, 2 usage error, 3 UNSUPPORTED_PROFILE, 4 FAILED (policy)
  */
 import { createHash, createPublicKey, verify as cryptoVerify } from 'node:crypto';
+import { readFileSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const S1 = 'Ed25519-SHA256-JCS';
 const S2 = 'ML-DSA-65+Ed25519-SHA256-JCS';
@@ -75,7 +78,10 @@ const canon = (o) => {
     if (typeof v === 'number' && !Number.isSafeInteger(v)) throw new Error('canonicalize: number is not a JS-safe integer');
     if (v === null || typeof v !== 'object') return JSON.stringify(v);
     if (Array.isArray(v)) return '[' + v.map((e) => rec(e, depth + 1)).join(',') + ']';
-    return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + rec(v[k], depth + 1)).join(',') + '}';
+    return '{' + Object.keys(v).sort().map((k) => {
+      if (LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');
+      return JSON.stringify(k) + ':' + rec(v[k], depth + 1);
+    }).join(',') + '}';
   };
   return rec(o, 0);
 };
@@ -539,7 +545,23 @@ export function parseCliArgs(args) {
   return { file, pk, allowSpec, help, version };
 }
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('verify-sep.mjs')) {
+// The command line runs only when this file is the script node was told to run: the resolved,
+// realpath'd argv[1] equals this module's own path (case-folded on Windows), as aga-verify decides
+// it. The previous test, argv[1] ending in "verify-sep.mjs", also fired for an importing script
+// whose name ends that way, which then had its stdout taken over and was exited.
+const isCliEntry = () => {
+  if (typeof process === 'undefined' || !process.argv?.[1]) return false;
+  try {
+    let self = fileURLToPath(import.meta.url);
+    let entry = resolve(process.argv[1]);
+    try { self = realpathSync(self); } catch { /* keep the unresolved path */ }
+    try { entry = realpathSync(entry); } catch { /* keep the resolved path */ }
+    if (process.platform === 'win32') { self = self.toLowerCase(); entry = entry.toLowerCase(); }
+    return self === entry;
+  } catch { return false; }
+};
+
+if (isCliEntry()) {
   const USAGE = 'usage: node verify/verify-sep.mjs <bundle.json> [--pubkey <key>] [--allow legacy-ok|post-quantum|<suite>[,<suite>]]\n'
     + '       node verify/verify-sep.mjs [--pubkey <key>] [--allow <list>] -- <bundle.json>\n'
     + '       node verify/verify-sep.mjs --help | --version';
@@ -560,7 +582,6 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   // Every FAILED verdict carries the metadata line (VERIFICATION_RULE.md section 6), an unreadable
   // file's too. Bytes that are not UTF-8 fail the reading clause (section 4), whose step is unambiguous_json.
   const noTrust = 'suite class: unknown; key trust: none; time evidence: signer clock; continuity: not applicable';
-  const { readFileSync } = await import('node:fs');
   let bytes;
   try { bytes = readFileSync(file); } catch (e) {
     console.log(`OVERALL: FAILED (could not read the bundle: ${e.message})`);

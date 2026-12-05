@@ -26,14 +26,33 @@ export const MAX_CANON_DEPTH = 100;
  */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
+/**
+ * RFC 8785 over the JSON data model only. A value JSON has no form for (undefined, a function, a
+ * symbol, a bigint, NaN or an infinity) throws: JSON.stringify would have written `undefined` text
+ * or `null` here, bytes no other stack produces from the bundle, so a signature over them could not
+ * be checked. The one exception is an object member whose value is undefined, which is omitted, as
+ * JSON.stringify omits it when the object is written, so the signed bytes match the written ones.
+ * A member name is held to the same lone-surrogate check as a string value.
+ */
 export function canonicalize(obj: unknown): string {
   const rec = (o: unknown, depth: number): string => {
     if (depth > MAX_CANON_DEPTH) throw new Error(`canonicalize: input nesting exceeds ${MAX_CANON_DEPTH} levels`);
-    if (typeof o === 'string' && LONE_SURROGATE.test(o)) throw new Error('canonicalize: lone surrogate');
-    if (o === null || typeof o !== 'object') return JSON.stringify(o);
-    if (Array.isArray(o)) return '[' + o.map((v) => rec(v, depth + 1)).join(',') + ']';
+    if (o === null || typeof o === 'boolean') return JSON.stringify(o);
+    if (typeof o === 'string') {
+      if (LONE_SURROGATE.test(o)) throw new Error('canonicalize: lone surrogate');
+      return JSON.stringify(o);
+    }
+    if (typeof o === 'number') {
+      if (!Number.isFinite(o)) throw new Error(`canonicalize: ${o} has no JSON form`);
+      return JSON.stringify(o);
+    }
+    if (typeof o !== 'object') throw new Error(`canonicalize: a value of type ${typeof o} has no JSON form`);
+    if (Array.isArray(o)) return '[' + Array.from(o, (v) => rec(v, depth + 1)).join(',') + ']'; // a hole is undefined: throws
     const m = o as Record<string, unknown>;
-    return '{' + Object.keys(m).sort().map((k) => JSON.stringify(k) + ':' + rec(m[k], depth + 1)).join(',') + '}';
+    return '{' + Object.keys(m).filter((k) => m[k] !== undefined).sort().map((k) => {
+      if (LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');
+      return JSON.stringify(k) + ':' + rec(m[k], depth + 1);
+    }).join(',') + '}';
   };
   return rec(obj, 0);
 }
