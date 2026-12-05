@@ -254,7 +254,10 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
   const env = isObject(bundle) ? bundle : {};
   const alg = env.algorithm;
   const fv = env.schema_version;
-  const suiteClass = SUITE_CLASS[alg] ?? null;
+  // A string and an own member only. An object as the key would be turned into a string, and one
+  // that cannot be (no toString or valueOf) would throw here, before any step; an array would read
+  // as its text; "constructor" or "toString" would read Object.prototype.
+  const suiteClass = typeof alg === 'string' && Object.prototype.hasOwnProperty.call(SUITE_CLASS, alg) ? SUITE_CLASS[alg] : null;
   const decided = (verdict, reason, step, note) => ({
     verdict, ...(reason ? { reason } : {}), ...(note ? { note } : {}), issuerVerified: false, pinned, suiteClass,
     keyTrust: 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable', steps: [{ name: step, ok: false }],

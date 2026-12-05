@@ -546,6 +546,12 @@ for (const id of ['usage-help-after-bundle', 'usage-h-after-bundle', 'usage-vers
   add(id, sigFlipped, ED.publicKeyHex);
 }
 
+// Suite identifiers that a plain-object lookup misreads: a well-formed identifier that names a
+// member of Object.prototype, an object with no primitive value, and an array.
+add('suite-constructor', { ...clone(s1), algorithm: 'constructor' }, ED.publicKeyHex);
+add('suite-object-no-primitive', { ...clone(s1), algorithm: { toString: null, valueOf: null } }, ED.publicKeyHex);
+add('suite-array', { ...clone(s1), algorithm: [ALG_ED25519] }, ED.publicKeyHex);
+
 // Every corpus id is generated, and nothing else.
 const ids = corpus.vectors.map((v) => v.id);
 const missing = ids.filter((id) => !vectors.has(id));

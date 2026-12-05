@@ -310,7 +310,8 @@ export function verifySepBundle(bundle: unknown, expectedPublicKey?: string, opt
   const env: Record<string, any> = isObject(bundle) ? bundle : {};
   const alg: unknown = env.algorithm;
   const fv: unknown = env.schema_version;
-  const suiteClass = typeof alg === 'string' ? SUITE_CLASS[alg] ?? null : null;
+  // An own member only: "constructor" or "toString" would otherwise read Object.prototype.
+  const suiteClass = typeof alg === 'string' && Object.prototype.hasOwnProperty.call(SUITE_CLASS, alg) ? SUITE_CLASS[alg] : null;
   const decided = (verdict: VerificationResult['verdict'], reason: VerificationResult['reason'], step: string, error: string): VerificationResult => ({
     verdict, ...(reason ? { reason } : {}), issuerVerified: false, pinned, suiteClass, keyTrust: 'none',
     timeEvidence: 'signer-clock', continuity: 'not-applicable', steps: [{ name: step, ok: false }], errors: [error],

@@ -207,7 +207,8 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
     bundle !== null && typeof bundle === 'object' && !Array.isArray(bundle) ? bundle : {};
   const algorithm = envelope.algorithm;
   const formatVersion = envelope.schema_version;
-  const suiteClass = typeof algorithm === 'string' ? SUITE_CLASS[algorithm] ?? null : null;
+  // An own member only: "constructor" or "toString" would otherwise read Object.prototype.
+  const suiteClass = typeof algorithm === 'string' && Object.prototype.hasOwnProperty.call(SUITE_CLASS, algorithm) ? SUITE_CLASS[algorithm] : null;
   const decided = (verdict: SepVerificationResult['verdict'], reason: SepVerificationResult['reason'],
     summary: string, step: string): SepVerificationResult => ({
     verdict, ...(reason ? { reason } : {}), summary, issuerVerified: false, pinned, suiteClass,
