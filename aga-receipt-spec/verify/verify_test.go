@@ -6,6 +6,8 @@ package main
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
+	"crypto/sha3"
 	"encoding/hex"
 	"encoding/json"
 	"math"
@@ -240,6 +242,37 @@ func TestDegenerateMLDSAKeyRefused(t *testing.T) {
 	}
 	if !wellFormedCompositeKey(key(bytesOf(32, 1), bytesOf(1920, 1))) {
 		t.Fatal("control: the probe-shaped key was refused")
+	}
+}
+
+// The composite signature check refuses the key too, not only the structural step. Control: the
+// standard library's ML-DSA-65 verification, which compositeSigOk calls after its key check,
+// accepts the forged signature, so the refusal comes from the key check and not from a broken
+// forgery. The forgery is built as fixtures/negative/generate.mjs builds it (FIPS 204, Algorithm 8,
+// z = 0 and h = 0).
+func TestDegenerateMLDSAKeyRefusedInSignatureCheck(t *testing.T) {
+	edPriv := ed25519.NewKeyFromSeed(bytesOf(32, 0x0d))
+	edPub := hex.EncodeToString(edPriv.Public().(ed25519.PublicKey))
+	msg := `{"decision":"PERMITTED"}`
+	ml := append(bytesOf(32, 0x0b), bytesOf(1920, 0)...)
+	tr := sha3.SumSHAKE256(ml, 64)
+	mu := sha3.SumSHAKE256(append(append(append([]byte{}, tr...), 0, 0), msg...), 64)
+	forged := sha3.SumSHAKE256(append(append([]byte{}, mu...), bytesOf(768, 0)...), 48)
+	for i := 0; i < 640; i++ {
+		forged = append(forged, 0x00, 0x00, 0x08, 0x00, 0x80)
+	}
+	forged = append(forged, bytesOf(61, 0)...)
+	pk, err := mldsa.NewPublicKey(mldsa.MLDSA65(), ml)
+	if err != nil {
+		t.Fatalf("control: crypto/mldsa refused to parse the key: %v", err)
+	}
+	if err := mldsa.Verify(pk, []byte(msg), forged, nil); err != nil {
+		t.Fatalf("control: crypto/mldsa refused the forged signature: %v", err)
+	}
+	pub := keyMLDSALen + hex.EncodeToString(ml) + keyEdLen + edPub
+	sig := sigMLDSALen + hex.EncodeToString(forged) + sigEdLen + hex.EncodeToString(ed25519.Sign(edPriv, []byte(msg)))
+	if compositeSigOk(pub, msg, sig) {
+		t.Fatal("compositeSigOk accepted a forged signature under a key whose t1 is all zero")
 	}
 }
 

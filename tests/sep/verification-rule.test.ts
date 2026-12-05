@@ -4,11 +4,12 @@
  * with a control that verifies, so a check cannot pass by rejecting everything.
  * The cross-verifier vectors for the same cases are in fixtures/negative/.
  */
+import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { SepGateway } from '../../src/sep/bundle.js';
 import { signerFromSeed, type SepSigner } from '../../src/sep/crypto.js';
-import { hybridSignerFromSeeds } from '../../src/sep/hybrid.js';
-import { ALG_ED25519, ALG_HYBRID, validPublicKeyForProfile } from '../../src/sep/profiles.js';
+import { hybridSignerFromSeeds, encodeComposite, verifyHybrid } from '../../src/sep/hybrid.js';
+import { ALG_ED25519, ALG_HYBRID, validPublicKeyForProfile, verifyForProfile } from '../../src/sep/profiles.js';
 import { verifySepBundle, verifySepBundleText, parseAllowList, ALLOW_LISTS } from '../../src/sep/verify.js';
 import { parseUnambiguousJson } from '../../src/sep/strict-json.js';
 import { parseUnambiguousJson as proxyParse } from '../../src/proxy/strict-json.js';
@@ -194,5 +195,24 @@ describe('degenerate ML-DSA-65 keys (rule section 5)', () => {
     expect(validPublicKeyForProfile(ALG_HYBRID, HY.publicKeyHex)).toBe(true);
     expect(validPublicKeyForProfile(ALG_HYBRID, withT1('0'.repeat(3840)))).toBe(false);
     expect(validPublicKeyForProfile(ALG_HYBRID, withT1('0'.repeat(3838) + '01'))).toBe(true);
+  });
+
+  it('the signature check refuses that key too; the composite primitive alone accepts the forgery', () => {
+    // FIPS 204 Algorithm 8 with z = 0 and h = 0, built as fixtures/negative/generate.mjs builds it.
+    const shake = (d: Uint8Array, n: number) => createHash('shake256', { outputLength: n }).update(d).digest();
+    const msg = '{"decision":"PERMITTED"}';
+    const ml = Buffer.concat([Buffer.alloc(32, 0x0b), Buffer.alloc(1920)]);
+    const mu = shake(Buffer.concat([shake(ml, 64), Buffer.from([0, 0]), Buffer.from(msg, 'utf8')]), 64);
+    const z = Buffer.concat(Array.from({ length: 640 }, () => Buffer.from([0x00, 0x00, 0x08, 0x00, 0x80])));
+    const forged = Buffer.concat([shake(Buffer.concat([mu, Buffer.alloc(768)]), 48), z, Buffer.alloc(61)]);
+    const ed = signerFromSeed(new Uint8Array(32).fill(0x0d));
+    const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
+    const pub = hex(encodeComposite(ml, Buffer.from(ed.publicKeyHex, 'hex')));
+    const sig = hex(encodeComposite(forged, Buffer.from(ed.sign(msg), 'hex')));
+    // Control: the primitive, which does not look at the key's form, accepts it.
+    expect(verifyHybrid(pub, msg, sig)).toBe(true);
+    expect(verifyForProfile(ALG_HYBRID, pub, msg, sig)).toBe(false);
+    // Control: a real key and its signature pass the same check.
+    expect(verifyForProfile(ALG_HYBRID, HY.publicKeyHex, msg, HY.sign(msg))).toBe(true);
   });
 });

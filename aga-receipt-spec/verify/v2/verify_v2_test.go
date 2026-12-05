@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha3"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -287,5 +288,51 @@ func TestDegenerateMLDSAKeyRefused(t *testing.T) {
 	degenerate[1951] = 1
 	if !validPubForProfile(algoV2, compositeHex(degenerate, ed)) {
 		t.Fatal("control: a key with one non-zero t1 byte was refused")
+	}
+}
+
+// forgeDegenerate is FIPS 204 Algorithm 8's signature with z = 0 and h = 0 under an ML-DSA-65 key
+// whose t1 is all zero (pure ML-DSA, empty context), built as fixtures/negative/generate.mjs builds
+// it: c~ = H(mu || w1Encode(0), 48) with mu = H(H(pk, 64) || 0x00 0x00 || msg, 64); z encodes
+// gamma1 - 0 = 2^19 in 20 bits per coefficient; the hint is 61 zero bytes.
+func forgeDegenerate(pk []byte, msg string) []byte {
+	tr := sha3.SumSHAKE256(pk, 64)
+	mu := sha3.SumSHAKE256(append(append(append([]byte{}, tr...), 0, 0), msg...), 64)
+	sig := sha3.SumSHAKE256(append(append([]byte{}, mu...), make([]byte, 768)...), 48)
+	for i := 0; i < 640; i++ {
+		sig = append(sig, 0x00, 0x00, 0x08, 0x00, 0x80)
+	}
+	return append(sig, make([]byte, 61)...)
+}
+
+// The signature step refuses the key too (verifyForProfile), not only the structural step.
+// Controls: verifyComposite, which does not look at the key's form, accepts the forged signature,
+// so the refusal comes from the key check and not from a broken forgery; and a real key with its
+// real signature passes verifyForProfile.
+func TestDegenerateMLDSAKeyRefusedInSignatureCheck(t *testing.T) {
+	edPriv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x0d}, 32))
+	edPub := edPriv.Public().(ed25519.PublicKey)
+	msg := `{"decision":"PERMITTED"}`
+	degenerate := append(bytes.Repeat([]byte{0x0b}, 32), make([]byte, 1920)...)
+	pub := compositeHex(degenerate, edPub)
+	sig := compositeHex(forgeDegenerate(degenerate, msg), ed25519.Sign(edPriv, []byte(msg)))
+	if len(sig) != 6762 {
+		t.Fatalf("the forged composite signature has %d hex characters, want 6762", len(sig))
+	}
+	if !verifyComposite(pub, msg, sig) {
+		t.Fatal("control: the composite check without the key check refused the forged signature")
+	}
+	if verifyForProfile(algoV2, pub, msg, sig) {
+		t.Fatal("verifyForProfile accepted a forged signature under a key whose t1 is all zero")
+	}
+	var seed [32]byte
+	mlPub, mlPriv := mldsa65.NewKeyFromSeed(&seed)
+	mlBytes, _ := mlPub.MarshalBinary()
+	mlSig := make([]byte, mldsa65.SignatureSize)
+	if err := mldsa65.SignTo(mlPriv, []byte(msg), nil, false, mlSig); err != nil {
+		t.Fatal(err)
+	}
+	if !verifyForProfile(algoV2, compositeHex(mlBytes, edPub), msg, compositeHex(mlSig, ed25519.Sign(edPriv, []byte(msg)))) {
+		t.Fatal("control: a real key and its signature were refused")
 	}
 }
