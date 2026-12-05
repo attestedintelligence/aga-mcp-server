@@ -122,12 +122,13 @@ func TestNormalizeNumberIsTheJavaScriptRule(t *testing.T) {
 }
 
 // encodeJSONString must write what JS JSON.stringify writes for the same string (RFC 8785
-// section 3.2.2.2). The first case is six ASCII characters, a backslash then u2028: the
-// backslash is doubled and nothing else changes.
+// section 3.2.2.2). The first two cases are six ASCII characters, a backslash then u2028 or
+// u2029: the backslash is doubled and nothing else changes. The third is two backslashes then
+// u2028. Each is split at the backslash in this source so that no tool reads it as an escape.
 func TestEncodeJSONStringIsRFC8785(t *testing.T) {
 	cases := []struct{ in, want string }{
-		{` `, `"\\u2028"`},
-		{` `, `"\\u2029"`},
+		{`\` + `u2028`, `"\\` + `u2028"`},
+		{`\` + `u2029`, `"\\` + `u2029"`},
 		{`\\u2028`, `"\\\\u2028"`},
 		{"  ", "\"  \""},
 		{"\b\f\n\r\t", `"\b\f\n\r\t"`},
