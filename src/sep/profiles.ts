@@ -32,7 +32,9 @@ export const ALL_PROFILES: readonly string[] = [ALG_ED25519, ALG_HYBRID];
 const COMPOSITE_PUBKEY_RE = /^000007a0[0-9a-f]{64}([0-9a-f]{3840})00000020([0-9a-f]{64})$/;
 /** An ML-DSA-65 public key is rho (32 bytes) then t1 (1920 bytes). With t1 all zero, z = 0 and
  *  h = 0 make w1 = 0, so a signature on any message is computable from the key alone (FIPS 204,
- *  Algorithm 8). Such a key is refused, as the Ed25519 small-order keys are. */
+ *  Algorithm 8). That one encoding is refused (rule section 5). It is not a strength test: other t1
+ *  values (all 0xff, or any t1 whose every polynomial is small after scaling by 2^13) admit the same
+ *  signature, and no inspection finds a key whose secret is known to others. */
 const DEGENERATE_T1_RE = /^0+$/;
 
 /** True iff `algorithm` is a profile the registry knows about (regardless of which verifier implements it). */
@@ -57,10 +59,13 @@ export function validPublicKeyForProfile(algorithm: string, pub: unknown): boole
 
 /**
  * Verify a lower-hex signature over a canonical message under the named profile's primitive.
- * Never throws; an unknown profile fails closed (false). v2 is composite AND-verify (no partial accept).
+ * Never throws; an unknown profile fails closed (false). v2 is composite AND-verify (no partial accept),
+ * under a key that is well-formed for v2 (as aga-verify, the JS reference and go-reference check it
+ * inside their composite signature check), so the refused key fails here too and not only in the
+ * structural step.
  */
 export function verifyForProfile(algorithm: string, pub: string, message: string, sig: unknown): boolean {
   if (algorithm === ALG_ED25519) return typeof sig === 'string' && verifyHex(pub, message, sig);
-  if (algorithm === ALG_HYBRID) return verifyHybrid(pub, message, sig);
+  if (algorithm === ALG_HYBRID) return validPublicKeyForProfile(ALG_HYBRID, pub) && verifyHybrid(pub, message, sig);
   return false;
 }

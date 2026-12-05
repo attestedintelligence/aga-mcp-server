@@ -602,8 +602,8 @@ func wellFormedCompositeKey(h string) bool {
 
 // degenerateMLDSAKey reports whether an ML-DSA-65 public key (hex) has t1 all zero. The key is
 // rho (32 bytes) then t1 (1920 bytes); with t1 = 0, z = 0 and h = 0 give a signature on any
-// message computable from the key alone (FIPS 204, Algorithm 8), so such a key is refused, as
-// the Ed25519 small-order keys are.
+// message computable from the key alone (FIPS 204, Algorithm 8), so that one encoding is
+// refused. It is not a strength test (rule section 5): other t1 values admit the same signature.
 func degenerateMLDSAKey(mlHex string) bool {
 	return strings.Trim(mlHex[64:], "0") == ""
 }

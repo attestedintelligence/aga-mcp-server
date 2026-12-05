@@ -540,6 +540,7 @@ func isLowerHexEven(s string) bool {
 // (lengths 1952 and 32 in their fields), whose Ed25519 component meets the v1 condition and
 // whose ML-DSA-65 component's t1 (the hex after its 32-byte rho) is not all zero: with t1 = 0,
 // z = 0 and h = 0 give a signature on any message computable from the key alone, as in ../verify.go.
+// That one encoding is refused; it is not a strength test (rule section 5).
 func validPubForProfile(algo, pub string) bool {
 	switch algo {
 	case algoV1:
@@ -557,7 +558,9 @@ func verifyForProfile(algo, pub, msg, sig string) bool {
 	case algoV1:
 		return sigOkV1(pub, msg, sig)
 	case algoV2:
-		return verifyComposite(pub, msg, sig)
+		// The key must be well-formed for v2 here too, as ../verify.go checks it inside its composite
+		// signature check, so the refused key fails this step and not only the structural one.
+		return validPubForProfile(algoV2, pub) && verifyComposite(pub, msg, sig)
 	}
 	return false
 }

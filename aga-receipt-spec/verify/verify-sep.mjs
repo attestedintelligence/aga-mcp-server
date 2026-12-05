@@ -203,7 +203,8 @@ export function nodeHasMlDsa65() {
 }
 // The composite key of rule section 2, whose Ed25519 component meets section 5 and whose ML-DSA-65
 // component is not degenerate: that key is rho (32 bytes) then t1 (1920 bytes), and with t1 all
-// zero, z = 0 and h = 0 give a signature on any message computable from the key alone.
+// zero, z = 0 and h = 0 give a signature on any message computable from the key alone. That one
+// encoding is refused; it is not a strength test (rule section 5: other t1 values admit the same).
 function wellFormedCompositeKey(hex) {
   if (!isHex(hex, 2 * (8 + MLDSA65_PUBLIC_KEY_BYTES + 32))) return false;
   const parts = splitComposite(Buffer.from(hex, 'hex'), MLDSA65_PUBLIC_KEY_BYTES, 32);
