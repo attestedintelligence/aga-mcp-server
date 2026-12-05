@@ -53,20 +53,23 @@
 // unreadable bundle to a FAILED line and exit 1 (D8). Exit codes: 0 VERIFIED,
 // 1 FAILED, 2 usage error, 3 UNSUPPORTED_PROFILE, 4 FAILED for policy.
 //
-// Canonicalization is byte-identical to the engine `canonicalize`: objects emit
-// {"key":value,...} with keys sorted lexicographically; arrays preserve order;
-// scalars use JSON encoding without HTML-escaping; an INTEGRAL number is emitted
-// as its shortest integer form (JCS/RFC 8785, T2: "2", never "2.0"/"2e0"),
-// matching JS JSON.stringify for the all-integer SEP numeric fields, while a
-// non-integral number keeps its source literal. It is DEPTH-BOUNDED at
-// MAX_CANON_DEPTH=100: input nested
-// deeper trips a controlled panic that D6 turns into FAILED (anti-DoS).
+// Canonicalization is byte-identical to the engine `canonicalize` (RFC 8785): objects
+// emit {"key":value,...} with keys sorted by UTF-16 code units; arrays preserve order;
+// strings are written by encodeJSONString as JSON.stringify writes them; a number must be
+// a JS-safe integer and is emitted in its shortest integer form ("2", never "2.0" or
+// "2e0"), and any other number panics, which D6 turns into FAILED. It is DEPTH-BOUNDED
+// at MAX_CANON_DEPTH=100: input nested deeper trips a controlled panic that D6 turns
+// into FAILED (anti-DoS). Signed bodies are flat, so a valid bundle never nears it.
 //
-// Library:  result := VerifySepBundle(bundle, &pinnedHex)            (allow-list legacy-ok)
-//           result := VerifyWithRule(bundle, &pinnedHex, allowList)
-// CLI:      go run verify.go <bundle.json> [--pubkey <key>] [--allow <list>]
-//           prints PASS/FAIL per step, "OVERALL: <verdict>", the suite class, key
-//           trust, time evidence and continuity, and exits 0|1|3|4 (2 on usage).
+// Library, with the allow-list legacy-ok or a given one:
+//
+//	result := VerifySepBundle(bundle, &pinnedHex)
+//	result := VerifyWithRule(bundle, &pinnedHex, allowList)
+//
+// Command line, which prints PASS or FAIL per step, "OVERALL: <verdict>", the suite
+// class, key trust, time evidence and continuity, and exits 0, 1, 3 or 4 (2 on usage):
+//
+//	go run verify.go <bundle.json> [--pubkey <key>] [--allow <list>]
 package main
 
 import (
