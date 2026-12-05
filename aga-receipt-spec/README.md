@@ -51,7 +51,8 @@ go run verify/verify.go examples/bundle.json
 ```
 
 Verifies chain hash linking and Merkle inclusion proofs using only the
-Go standard library.
+Go standard library. It needs Go 1.27 or later, whose `crypto/mldsa` it
+uses for the ML-DSA-65 half of ML-DSA-65+Ed25519-SHA256-JCS.
 
 ## Test Vectors
 

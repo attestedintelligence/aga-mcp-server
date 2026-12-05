@@ -33,8 +33,11 @@ let keyPath: string;
 /**
  * Ports are per-run so a stray proxy from another suite cannot make this one flaky, and the control
  * channel is NON-FATAL on bind failure, so a collision degrades to a missing line rather than a hang.
+ * The range starts at 20810, outside the 19800-20029 band the proxy suites draw their random ports
+ * from: at 19810 this suite's ports overlapped cross-verify's, and a parallel run failed there with
+ * EADDRINUSE (Node 26 CI, 2026-12-04).
  */
-let nextPort = 19810;
+let nextPort = 20810;
 
 interface Run { stdout: string; stderr: string; }
 

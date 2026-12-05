@@ -1,0 +1,1339 @@
+{
+  "format": "aga-negative-corpus/1",
+  "rule": "VERIFICATION_RULE.md",
+  "notation": "VERDICT/exit code. A verifier marked \"needs\": \"node-mldsa\" verifies S2 through node:crypto, which has ML-DSA from Node.js 24.6.0. Its expected cell is the result on a Node.js that has ML-DSA. On one that lacks it the verifier does not implement S2, so where a vector gives \"without_node_mldsa\", that value is expected instead (VERIFICATION_RULE.md section 4, step 2). A vector's \"args\" are options the runner passes after the bundle and the pin; the Python verifiers, which do not take them, are not run on such a vector.",
+  "predictions": "Filed before any run: each predicted cell is what the verifier at this commit was expected to return, read from its source. Vectors marked \"added\" were added after the first run, for the section 8 read of 2026-12-04, and carry no prediction.",
+  "verifiers": [
+    {
+      "id": "runtime",
+      "what": "aga-proxy verify, built from this commit (src/sep/verify.ts). Pin flag --pin.",
+      "held_to_rule": true
+    },
+    {
+      "id": "aga-verify",
+      "what": "The standalone verifier built from independent-verifier/verify.ts. Pin flag --pubkey.",
+      "held_to_rule": true,
+      "needs": "node-mldsa"
+    },
+    {
+      "id": "js-reference",
+      "what": "aga-receipt-spec/verify/verify-sep.mjs. Pin flag --pubkey.",
+      "held_to_rule": true,
+      "needs": "node-mldsa"
+    },
+    {
+      "id": "go-reference",
+      "what": "aga-receipt-spec/verify/verify.go. Pin flag --pubkey.",
+      "held_to_rule": true
+    },
+    {
+      "id": "go-v2",
+      "what": "aga-receipt-spec/verify/v2/verify-v2.go, which implements S1 and S2. Pin flag --pubkey.",
+      "held_to_rule": true
+    },
+    {
+      "id": "python-reference",
+      "what": "aga-receipt-spec/verify/verify.py with its default Ed25519 library (cryptography or PyNaCl). For information: not yet held to the rule.",
+      "held_to_rule": false
+    },
+    {
+      "id": "python-stdlib",
+      "what": "The same file with --ed25519 stdlib. For information: not yet held to the rule.",
+      "held_to_rule": false
+    }
+  ],
+  "suite_classes": {
+    "Ed25519-SHA256-JCS": "classical",
+    "ML-DSA-65+Ed25519-SHA256-JCS": "post-quantum"
+  },
+  "output_gaps": [
+    {
+      "verifier": "runtime",
+      "vectors": [
+        "invalid-utf8"
+      ],
+      "missing": [
+        "verdict",
+        "step",
+        "metadata"
+      ],
+      "why": "aga-proxy verify reports a bundle that is not UTF-8 on stderr only, with exit 1 and no verdict, step or metadata line. Tracked until the command prints them."
+    },
+    {
+      "verifier": "aga-verify",
+      "vectors": [
+        "invalid-utf8"
+      ],
+      "missing": [
+        "step",
+        "metadata"
+      ],
+      "why": "aga-verify prints the verdict line for a bundle that is not UTF-8 but no step line and no metadata line. Tracked until it prints them."
+    },
+    {
+      "verifier": "js-reference",
+      "vectors": [
+        "invalid-utf8"
+      ],
+      "missing": [
+        "step",
+        "metadata"
+      ],
+      "why": "The JS reference prints the verdict line for a bundle that is not UTF-8 but no step line and no metadata line. Tracked until it prints them."
+    },
+    {
+      "verifier": "aga-verify",
+      "vectors": [
+        "dup-receipt-member",
+        "dup-envelope-algorithm",
+        "lone-surrogate-signed-value",
+        "lone-surrogate-member-names",
+        "depth-1025",
+        "suite-unknown-depth-1025",
+        "suite-unknown-dup-member",
+        "allow-post-quantum-dup-member"
+      ],
+      "missing": [
+        "step"
+      ],
+      "why": "aga-verify fails a text that the reading clause refuses with no step line (it reports no unambiguous_json step). Tracked until it names the step."
+    }
+  ],
+  "vectors": [
+    {
+      "id": "s1-valid-pinned",
+      "rule": "control",
+      "source": "Positive control",
+      "construction": "A two-receipt S1 bundle, format version 2.0, pinned with its own key.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      },
+      "why_predicted": "Every verifier implements S1."
+    },
+    {
+      "id": "s1-valid-unpinned",
+      "rule": "control",
+      "source": "Positive control",
+      "construction": "The same bundle with no pin.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      },
+      "why_predicted": "Without a pin each verifier checks integrity only and passes it."
+    },
+    {
+      "id": "s1-schema-1.0",
+      "rule": "section 3",
+      "source": "Two present format versions, 1.0 and 2.0 (SECURITY.md line S24 in pull request #28)",
+      "construction": "The same bundle with schema_version 1.0, the value the reference gateway writes.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      },
+      "why_predicted": "No verifier reads schema_version (verify-sep.mjs, verify.go:785 lists it as not bound)."
+    },
+    {
+      "id": "s1-one-receipt",
+      "rule": "control",
+      "source": "Positive control",
+      "construction": "A one-receipt S1 bundle; its proof has empty siblings and directions arrays.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      },
+      "why_predicted": "A one-leaf tree's root is the leaf."
+    },
+    {
+      "id": "pin-wrong-key",
+      "rule": "control",
+      "fails_at": "step 4",
+      "source": "Negative control (fixtures/cross-stack/run-all-stacks.mjs:95)",
+      "construction": "The two-receipt S1 bundle pinned with a different, well-formed test key.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1",
+        "python-reference": "FAILED/1",
+        "python-stdlib": "FAILED/1"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "A well-formed pin that differs from the bundle key fails provenance everywhere."
+    },
+    {
+      "id": "s1-one-receipt-no-directions",
+      "rule": "section 4, step 4 (proof shapes)",
+      "fails_at": "step 4",
+      "source": "T1.1 list; directive section 2, verifiers disagree on malformed inputs",
+      "construction": "The one-receipt bundle with the directions member removed from its proof. Proofs are unsigned, so nothing is re-signed.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "JavaScript and Python read a missing directions as an empty array (verify-sep.mjs:187, src/sep/verify.ts:175, independent-verifier/verify.ts:251, verify.py:548); both Go verifiers require an array (verify.go:666, verify-v2.go:648)."
+    },
+    {
+      "id": "s1-receipt-labelled-s2",
+      "rule": "section 4, step 4 (one suite)",
+      "fails_at": "step 4",
+      "source": "Audit F6",
+      "construction": "An S1 bundle whose first receipt names the S2 identifier in its algorithm member; that receipt is signed with Ed25519 over its body as labelled, and the chain, tree and checkpoint are rebuilt over it.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "No verifier reads a receipt's own algorithm member; each reads only the envelope's and the checkpoint's (verify-sep.mjs:142,201; src/sep/verify.ts:134,190; verify.go:556,737; verify.py:493,588)."
+    },
+    {
+      "id": "dup-receipt-member",
+      "rule": "section 4, reading the text (repeated member names)",
+      "fails_at": "reading",
+      "source": "T1.1 list; verify.go:286 says a duplicate fails, but only the count of distinct names is checked",
+      "construction": "The two-receipt S1 bundle as text, with \"decision\":\"DENIED\" inserted before the first receipt's signed \"decision\":\"PERMITTED\". A reader that keeps the first value sees a denial; the signature covers the permission.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "JSON.parse, Go encoding/json and Python json keep the last value, and the member-set check counts distinct names."
+    },
+    {
+      "id": "dup-envelope-algorithm",
+      "rule": "section 4, reading the text (repeated member names)",
+      "fails_at": "reading",
+      "source": "T1.1 list",
+      "construction": "The same bundle as text, with an envelope algorithm member naming an unregistered suite inserted before the real one.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "Every parser keeps the last algorithm member, which names S1."
+    },
+    {
+      "id": "pin-63-hex",
+      "rule": "section 4, step 1 (malformed pin)",
+      "fails_at": "step 1",
+      "source": "Audit F11; fixtures/cross-stack/run-all-stacks.mjs:99 (malformed-pin semantics unruled)",
+      "construction": "The two-receipt S1 bundle, pinned with its key cut to 63 hex characters.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "The runtime fails an invalid pin (src/sep/verify.ts:136-142); aga-verify and the JS reference refuse it as a usage error (independent-verifier/verify.ts:324, verify-sep.mjs:243); both Go verifiers and Python treat it as no pin and check integrity only (verify.go:798, verify-v2.go:520, verify.py:460)."
+    },
+    {
+      "id": "pin-uppercase",
+      "rule": "section 4, step 1 (malformed pin)",
+      "fails_at": "step 1",
+      "source": "Audit F11",
+      "construction": "The same bundle, pinned with its key in uppercase hex.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "As pin-63-hex: every hex check here accepts only lowercase."
+    },
+    {
+      "id": "pin-noncanonical-y",
+      "renamed_from": "pin-not-a-point (its name in the first run, FIRST-RUN.md and PREDICTIONS.md)",
+      "rule": "section 4, step 1 (malformed pin)",
+      "fails_at": "step 1",
+      "source": "fixtures/cross-stack/run-all-stacks.mjs:99-110 (recorded divergence)",
+      "construction": "The same bundle, pinned with 64 hex f characters: y is 2^255 - 1, which is at least p, so the encoding is not canonical (section 5).",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "FAILED/1",
+        "python-stdlib": "FAILED/1"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "Most verifiers accept any 64 lowercase hex as a pin, so it mismatches; go-v2 counts a pin only if it is a well-formed key (verify-v2.go:520), so it checks integrity only. The harness comment says the runtime reads this VERIFIED; src/sep/verify.ts:136-142 now fails it, so FAILED is predicted."
+    },
+    {
+      "id": "ed25519-s-plus-l",
+      "rule": "section 4, step 4 (CANONICAL_CONSTRUCTION_v2 signature check)",
+      "fails_at": "step 4",
+      "source": "T1.1 list: non-canonical Ed25519 encodings",
+      "construction": "The two-receipt S1 bundle with the first receipt's signature scalar S replaced by S + L, the same value modulo the group order.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1",
+        "python-reference": "FAILED/1",
+        "python-stdlib": "FAILED/1"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "OpenSSL (through node:crypto and pyca), Go crypto/ed25519 and the stdlib path (verify.py:269) all reject S of at least L."
+    },
+    {
+      "id": "ed25519-noncanonical-identity-forgery",
+      "rule": "section 5 (keys)",
+      "fails_at": "step 4",
+      "source": "T1.1 list: non-canonical Ed25519 encodings; audit F8 (small-order component)",
+      "construction": "A bundle under the key ee ff..ff 7f, a non-canonical encoding of the identity point, with every signature set to R = base point, S = 1. That signature satisfies the verification equation for any message under this key. No pin.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1",
+        "python-reference": "FAILED/1",
+        "python-stdlib": "FAILED/1"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "Each verifier rejects a key whose y is not canonical before any signature check (verify-sep.mjs:116, src/sep/crypto.ts:94, verify.go:371)."
+    },
+    {
+      "id": "canon-decomposed-valid",
+      "rule": "section 8 (no normalization)",
+      "source": "T1.1 list: canonicalization; audit F14",
+      "construction": "An S1 bundle whose first receipt's reason is decomposed text (e followed by U+0301) and an astral character (U+1F600), signed as is.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      },
+      "why_predicted": "Every canonicalizer writes the string unchanged and none normalizes Unicode."
+    },
+    {
+      "id": "canon-composed-swap",
+      "rule": "section 8 (no normalization)",
+      "fails_at": "step 4",
+      "source": "T1.1 list: canonicalization; audit F14",
+      "construction": "The previous bundle with that reason replaced by its composed form (U+00E9), without re-signing.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1",
+        "python-reference": "FAILED/1",
+        "python-stdlib": "FAILED/1"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "Composed and decomposed text are different bytes; a verifier that normalized before checking would pass this."
+    },
+    {
+      "id": "canon-nonascii-member-names",
+      "rule": "section 3 (member sets); section 8 (member order)",
+      "fails_at": "step 4",
+      "source": "T1.1 list: member order by code unit against code point; audit F14",
+      "construction": "An S1 bundle whose first receipt carries two more members, named U+FB01 and U+1F600 (code-point order and UTF-16 code-unit order disagree on these two), signed in code-unit order.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1",
+        "python-reference": "FAILED/1",
+        "python-stdlib": "FAILED/1"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "A receipt must have exactly its fifteen members, so the member set fails before ordering could matter."
+    },
+    {
+      "id": "suite-unknown-well-formed",
+      "rule": "section 4, step 2",
+      "source": "Audit F3",
+      "construction": "A two-receipt bundle signed with the S1 key under the well-formed, unregistered identifier X-Unregistered-SHA256-JCS in the envelope, every receipt and the checkpoint.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1",
+        "python-reference": "FAILED/1",
+        "python-stdlib": "FAILED/1"
+      },
+      "expected": {
+        "runtime": "UNSUPPORTED_PROFILE/3",
+        "aga-verify": "UNSUPPORTED_PROFILE/3",
+        "js-reference": "UNSUPPORTED_PROFILE/3",
+        "go-reference": "UNSUPPORTED_PROFILE/3",
+        "go-v2": "UNSUPPORTED_PROFILE/3"
+      },
+      "why_predicted": "Every verifier treats an unregistered identifier as a structural failure (src/sep/verify.ts:101-103; verify-sep.mjs:254; verify.go:895)."
+    },
+    {
+      "id": "suite-malformed-space",
+      "rule": "section 4, step 1",
+      "fails_at": "step 1",
+      "source": "Audit F3",
+      "construction": "The two-receipt S1 bundle with the envelope's algorithm set to \"Ed25519 SHA256 JCS\".",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1",
+        "python-reference": "FAILED/1",
+        "python-stdlib": "FAILED/1"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "The envelope identifier matches no implemented suite."
+    },
+    {
+      "id": "suite-malformed-number",
+      "rule": "section 4, step 1",
+      "fails_at": "step 1",
+      "source": "Audit F3",
+      "construction": "The same bundle with the envelope's algorithm set to the number 1.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1",
+        "python-reference": "FAILED/1",
+        "python-stdlib": "FAILED/1"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "A non-string identifier matches no suite."
+    },
+    {
+      "id": "schema-unknown",
+      "rule": "section 4, step 2",
+      "source": "T1.1 list; audit F13",
+      "construction": "The two-receipt S1 bundle with schema_version 9.0.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "UNSUPPORTED_PROFILE/3",
+        "aga-verify": "UNSUPPORTED_PROFILE/3",
+        "js-reference": "UNSUPPORTED_PROFILE/3",
+        "go-reference": "UNSUPPORTED_PROFILE/3",
+        "go-v2": "UNSUPPORTED_PROFILE/3"
+      },
+      "why_predicted": "No verifier reads schema_version."
+    },
+    {
+      "id": "schema-malformed",
+      "rule": "section 4, step 1",
+      "fails_at": "step 1",
+      "source": "T1.1; audit F13",
+      "construction": "The same bundle with schema_version \"two\".",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "No verifier reads schema_version."
+    },
+    {
+      "id": "schema-absent",
+      "rule": "section 4, step 1",
+      "fails_at": "step 1",
+      "source": "T1.1; audit F13",
+      "construction": "The same bundle without schema_version.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "VERIFIED/0",
+        "python-stdlib": "VERIFIED/0"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "No verifier reads schema_version."
+    },
+    {
+      "id": "checkpoint-extra-member",
+      "rule": "section 3 (member sets)",
+      "fails_at": "step 4",
+      "source": "T1.1: a checkpoint whose members are not exactly those of its version",
+      "construction": "A two-receipt S1 bundle whose checkpoint carries an eighth member, signed with it.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1",
+        "python-reference": "FAILED/1",
+        "python-stdlib": "FAILED/1"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "Every verifier requires the checkpoint's seven members exactly (verify-sep.mjs:200)."
+    },
+    {
+      "id": "s2-valid-pinned",
+      "rule": "control (S2)",
+      "source": "Positive control; audit F2, F3",
+      "construction": "A two-receipt S2 bundle, pinned with its 3984-hex composite key.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "FAILED/1",
+        "js-reference": "UNSUPPORTED_PROFILE/3",
+        "go-reference": "UNSUPPORTED_PROFILE/3",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "UNSUPPORTED_PROFILE/3",
+        "python-stdlib": "UNSUPPORTED_PROFILE/3"
+      },
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3",
+      "why_predicted": "The runtime and go-v2 implement S2; the JS, Go and Python references refuse it as unsupported in their command line (verify-sep.mjs:255, verify.go:897, verify.py:672); aga-verify implements S1 only and fails it (independent-verifier/verify.ts:211)."
+    },
+    {
+      "id": "s2-stripped-mldsa",
+      "rule": "section 2 (S2 construction)",
+      "fails_at": "step 4",
+      "source": "T1.1 list: stripped components; audit F8",
+      "construction": "The S2 bundle with the ML-DSA-65 component of every signature replaced by an empty one (length 0); the Ed25519 component is kept.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "UNSUPPORTED_PROFILE/3",
+        "go-reference": "UNSUPPORTED_PROFILE/3",
+        "go-v2": "FAILED/1",
+        "python-reference": "UNSUPPORTED_PROFILE/3",
+        "python-stdlib": "UNSUPPORTED_PROFILE/3"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3",
+      "why_predicted": "Both S2 verifiers require both components at their exact lengths."
+    },
+    {
+      "id": "s2-swapped-components",
+      "rule": "section 2 (S2 construction)",
+      "fails_at": "step 4",
+      "source": "T1.1 list: swapped components; audit F8",
+      "construction": "The S2 bundle with the two components of every signature in the opposite order.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "UNSUPPORTED_PROFILE/3",
+        "go-reference": "UNSUPPORTED_PROFILE/3",
+        "go-v2": "FAILED/1",
+        "python-reference": "UNSUPPORTED_PROFILE/3",
+        "python-stdlib": "UNSUPPORTED_PROFILE/3"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3",
+      "why_predicted": "Component lengths and order are fixed."
+    },
+    {
+      "id": "s2-relabel-s1-ed-half",
+      "rule": "section 2 (stripping)",
+      "fails_at": "step 4",
+      "source": "T1.1 list: stripped components; audit F8, F9",
+      "construction": "A one-receipt S2 bundle relabelled as S1: the Ed25519 component of the key and of each signature replace the composite ones, and the unsigned tree and envelope are rebuilt to match. Pinned with that Ed25519 key.",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1",
+        "python-reference": "FAILED/1",
+        "python-stdlib": "FAILED/1"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "why_predicted": "The Ed25519 component signed the receipt and checkpoint as they were labelled, S2 identifier and composite key included, so it does not verify over the relabelled bodies."
+    },
+    {
+      "id": "s2-receipt-labelled-s1",
+      "rule": "section 4, step 4 (one suite)",
+      "fails_at": "step 4",
+      "source": "Audit F6, F8",
+      "construction": "An S2 bundle whose first receipt names S1 in its algorithm member, signed with the composite key over its body as labelled.",
+      "predicted": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "FAILED/1",
+        "js-reference": "UNSUPPORTED_PROFILE/3",
+        "go-reference": "UNSUPPORTED_PROFILE/3",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "UNSUPPORTED_PROFILE/3",
+        "python-stdlib": "UNSUPPORTED_PROFILE/3"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3",
+      "why_predicted": "As s1-receipt-labelled-s2: no verifier reads a receipt's own algorithm member."
+    },
+    {
+      "id": "s2-pin-ed-half",
+      "rule": "section 4, step 1 (malformed pin); section 5",
+      "fails_at": "step 1",
+      "source": "Audit F11; T1.1 fact: what an S2 pin is today",
+      "construction": "The S2 bundle pinned with only the Ed25519 component of its key (64 hex).",
+      "predicted": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "UNSUPPORTED_PROFILE/3",
+        "go-reference": "UNSUPPORTED_PROFILE/3",
+        "go-v2": "VERIFIED/0",
+        "python-reference": "UNSUPPORTED_PROFILE/3",
+        "python-stdlib": "UNSUPPORTED_PROFILE/3"
+      },
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3",
+      "why_predicted": "The runtime fails a pin that is not a composite key (src/sep/verify.ts:136-142); go-v2 treats it as no pin (verify-v2.go:520); the S1-only command lines accept 64 hex as a pin and then refuse the S2 bundle as unsupported."
+    },
+    {
+      "id": "s2-receipt-mldsa-flipped",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 2 (both components verify); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Section 8 read of 2026-12-04, finding F1",
+      "construction": "A two-receipt S2 bundle in which the first receipt's signature has one bit of byte 1000 of its ML-DSA-65 component flipped and a valid Ed25519 component; the chain, tree and checkpoint are rebuilt over it, so only receipt_signatures fails. A verifier that skips the ML-DSA-65 component returns VERIFIED (fixtures/negative/component-control.mjs).",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
+    },
+    {
+      "id": "s2-receipt-ed25519-flipped",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 2 (both components verify); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Section 8 read of 2026-12-04, finding F1",
+      "construction": "The same, with a valid ML-DSA-65 component and one bit of byte 40 (in S) of the first receipt's Ed25519 component flipped. A verifier that skips the Ed25519 component returns VERIFIED.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
+    },
+    {
+      "id": "s2-checkpoint-mldsa-flipped",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 2 (both components verify); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Section 8 read of 2026-12-04, finding F1",
+      "construction": "A two-receipt S2 bundle in which the checkpoint's signature has one bit of byte 1000 of its ML-DSA-65 component flipped and a valid Ed25519 component; the chain, tree and checkpoint are rebuilt over it, so only signed_checkpoint fails. A verifier that skips the ML-DSA-65 component returns VERIFIED (fixtures/negative/component-control.mjs).",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
+    },
+    {
+      "id": "s2-checkpoint-ed25519-flipped",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 2 (both components verify); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Section 8 read of 2026-12-04, finding F1",
+      "construction": "The same, with a valid ML-DSA-65 component and one bit of byte 40 (in S) of the checkpoint's Ed25519 component flipped. A verifier that skips the Ed25519 component returns VERIFIED.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
+    },
+    {
+      "id": "s1-ed25519-torsion-r",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 2 (the Ed25519 check); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Section 8 read of 2026-12-04, finding F2",
+      "construction": "A two-receipt S1 bundle whose first receipt is signed with R = r*B + (0, -1) and S = r + k*a over that R, rebuilt over it. The check of section 2 fails it; a cofactored check passes it (generate.mjs checks both).",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "s2-ed25519-torsion-r",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 2 (the Ed25519 check); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Section 8 read of 2026-12-04, finding F2",
+      "construction": "The same Ed25519 signature as the Ed25519 component of the first receipt of an S2 bundle, with a valid ML-DSA-65 component. The library verified this component with a cofactored check before this vector.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
+    },
+    {
+      "id": "lone-surrogate-signed-value",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, reading the text (unpaired surrogate)",
+      "fails_at": "reading",
+      "source": "Section 8 read of 2026-12-04, finding F3",
+      "construction": "The first receipt's reason is U+FFFD when signed and is written as the lone escape \\ud800, which Go's encoding/json decodes to U+FFFD.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "lone-surrogate-member-names",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, reading the text (unpaired surrogate)",
+      "fails_at": "reading",
+      "source": "Section 8 read of 2026-12-04, finding F3",
+      "construction": "A valid S1 bundle with two added envelope members named by the lone escapes \\ud800 and \\udbff, which Go decodes to one name.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "invalid-utf8",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, reading the text (UTF-8)",
+      "fails_at": "reading",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid S1 bundle with the byte 0xff inside the first receipt's reason.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "depth-1024-accepted",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, reading the text (nesting)",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid S1 bundle with an added envelope member holding 1024 nested arrays: the innermost is at level 1024, which is allowed; the member is not signed, so the bundle verifies.",
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      }
+    },
+    {
+      "id": "depth-1025",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, reading the text (nesting)",
+      "fails_at": "reading",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "The same with 1025 nested arrays: the innermost is at level 1025.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "suite-unknown-depth-1025",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, reading the text before step 2",
+      "fails_at": "reading",
+      "source": "Section 8 read of 2026-12-04, finding F6",
+      "construction": "A bundle under the unregistered suite X-Unregistered-SHA256-JCS with an envelope member holding 1025 nested arrays: reading the text fails it before step 2 could refuse the suite.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "suite-unknown-dup-member",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, reading the text before step 2",
+      "fails_at": "reading",
+      "source": "Section 8 read of 2026-12-04, finding F6",
+      "construction": "The same unregistered suite, with the first receipt's decision written twice.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "pin-not-on-curve",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 5 (a pin that is not a point); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Section 8 read of 2026-12-04, finding F7",
+      "construction": "A valid S1 bundle pinned with 02 followed by 31 zero bytes: y = 2 is canonical and not of small order, but no point has it, so the pin is well-formed and differs from the bundle's key.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "pin-not-on-curve-schema-unknown",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 5; section 4, step 2",
+      "source": "Section 8 read of 2026-12-04, finding F7",
+      "construction": "That pin with schema_version 9.0: the pin is well-formed, so step 2 refuses the format version.",
+      "expected": {
+        "runtime": "UNSUPPORTED_PROFILE/3",
+        "aga-verify": "UNSUPPORTED_PROFILE/3",
+        "js-reference": "UNSUPPORTED_PROFILE/3",
+        "go-reference": "UNSUPPORTED_PROFILE/3",
+        "go-v2": "UNSUPPORTED_PROFILE/3"
+      }
+    },
+    {
+      "id": "pin-malformed-schema-unknown",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, step 1 before step 2",
+      "fails_at": "step 1",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A 63-character pin with schema_version 9.0: step 1 fails the pin before step 2 reads the format version.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "allow-post-quantum-s1",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, step 3",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid pinned S1 bundle under --allow post-quantum: S1 is implemented and outside the list.",
+      "args": [
+        "--allow",
+        "post-quantum"
+      ],
+      "expected": {
+        "runtime": "FAILED/4",
+        "aga-verify": "FAILED/4",
+        "js-reference": "FAILED/4",
+        "go-reference": "FAILED/4",
+        "go-v2": "FAILED/4"
+      }
+    },
+    {
+      "id": "allow-post-quantum-s2",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, steps 3 and 4",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid pinned S2 bundle under --allow post-quantum.",
+      "args": [
+        "--allow",
+        "post-quantum"
+      ],
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
+    },
+    {
+      "id": "allow-post-quantum-suite-unknown",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, step 2 before step 3",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A bundle under the unregistered suite under --allow post-quantum: step 2 refuses it whatever the list.",
+      "args": [
+        "--allow",
+        "post-quantum"
+      ],
+      "expected": {
+        "runtime": "UNSUPPORTED_PROFILE/3",
+        "aga-verify": "UNSUPPORTED_PROFILE/3",
+        "js-reference": "UNSUPPORTED_PROFILE/3",
+        "go-reference": "UNSUPPORTED_PROFILE/3",
+        "go-v2": "UNSUPPORTED_PROFILE/3"
+      }
+    },
+    {
+      "id": "allow-post-quantum-pin-malformed",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, step 1 before step 3",
+      "fails_at": "step 1",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid S1 bundle with a 63-character pin under --allow post-quantum.",
+      "args": [
+        "--allow",
+        "post-quantum"
+      ],
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "allow-post-quantum-dup-member",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, reading the text before step 3",
+      "fails_at": "reading",
+      "source": "Section 8 read of 2026-12-04, finding F6",
+      "construction": "A valid S1 bundle with the first receipt's decision written twice, under --allow post-quantum.",
+      "args": [
+        "--allow",
+        "post-quantum"
+      ],
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "allow-list-s1",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, allow-list (an explicit list)",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid pinned S1 bundle under --allow Ed25519-SHA256-JCS.",
+      "args": [
+        "--allow",
+        "Ed25519-SHA256-JCS"
+      ],
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      }
+    },
+    {
+      "id": "allow-list-s2-on-s1",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, step 3 (an explicit list)",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid pinned S1 bundle under --allow ML-DSA-65+Ed25519-SHA256-JCS.",
+      "args": [
+        "--allow",
+        "ML-DSA-65+Ed25519-SHA256-JCS"
+      ],
+      "expected": {
+        "runtime": "FAILED/4",
+        "aga-verify": "FAILED/4",
+        "js-reference": "FAILED/4",
+        "go-reference": "FAILED/4",
+        "go-v2": "FAILED/4"
+      }
+    },
+    {
+      "id": "allow-legacy-ok-s2",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 4, allow-list (legacy-ok)",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid pinned S2 bundle under --allow legacy-ok.",
+      "args": [
+        "--allow",
+        "legacy-ok"
+      ],
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
+    },
+    {
+      "id": "usage-allow-empty",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 6, exit 2",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid pinned S1 bundle with an empty allow-list.",
+      "args": [
+        "--allow",
+        ""
+      ],
+      "expected": {
+        "runtime": "USAGE/2",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "USAGE/2",
+        "go-v2": "USAGE/2"
+      }
+    },
+    {
+      "id": "usage-allow-trailing-comma",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 6, exit 2",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid pinned S1 bundle with an allow-list ending in a comma.",
+      "args": [
+        "--allow",
+        "Ed25519-SHA256-JCS,"
+      ],
+      "expected": {
+        "runtime": "USAGE/2",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "USAGE/2",
+        "go-v2": "USAGE/2"
+      }
+    },
+    {
+      "id": "usage-allow-space",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 6, exit 2",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid pinned S1 bundle with an allow-list with a space.",
+      "args": [
+        "--allow",
+        "Ed25519-SHA256-JCS, ML-DSA-65+Ed25519-SHA256-JCS"
+      ],
+      "expected": {
+        "runtime": "USAGE/2",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "USAGE/2",
+        "go-v2": "USAGE/2"
+      }
+    },
+    {
+      "id": "usage-allow-twice",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 6, exit 2",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid pinned S1 bundle with --allow given twice.",
+      "args": [
+        "--allow",
+        "legacy-ok",
+        "--allow",
+        "legacy-ok"
+      ],
+      "expected": {
+        "runtime": "USAGE/2",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "USAGE/2",
+        "go-v2": "USAGE/2"
+      }
+    },
+    {
+      "id": "usage-allow-no-value",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 6, exit 2",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid pinned S1 bundle with --allow with no value.",
+      "args": [
+        "--allow"
+      ],
+      "expected": {
+        "runtime": "USAGE/2",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "USAGE/2",
+        "go-v2": "USAGE/2"
+      }
+    },
+    {
+      "id": "usage-unknown-option",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 6, exit 2",
+      "source": "Section 8 read of 2026-12-04, finding F8",
+      "construction": "A valid pinned S1 bundle with an unknown option.",
+      "args": [
+        "--frobnicate"
+      ],
+      "expected": {
+        "runtime": "USAGE/2",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "USAGE/2",
+        "go-v2": "USAGE/2"
+      }
+    },
+    {
+      "id": "allow-post-quantum-pin-not-on-curve",
+      "added": "2026-12-04, section 8 read",
+      "rule": "section 5 (a pin that is not a point); section 4, step 3",
+      "source": "Section 8 read of 2026-12-04, finding F7",
+      "construction": "A valid S1 bundle pinned with the y = 2 encoding of pin-not-on-curve, under --allow post-quantum: the pin is well-formed (section 5 does not decode the point), so step 3 refuses the suite. A verifier that decoded the point at step 1 would return FAILED, exit 1.",
+      "args": [
+        "--allow",
+        "post-quantum"
+      ],
+      "expected": {
+        "runtime": "FAILED/4",
+        "aga-verify": "FAILED/4",
+        "js-reference": "FAILED/4",
+        "go-reference": "FAILED/4",
+        "go-v2": "FAILED/4"
+      }
+    }
+  ]
+}

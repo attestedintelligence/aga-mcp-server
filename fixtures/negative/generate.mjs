@@ -1,0 +1,435 @@
+/**
+ * Negative corpus generator for VERIFICATION_RULE.md. Deterministic: the same source gives the
+ * same bytes.
+ *
+ *   npx tsx fixtures/negative/generate.mjs --out <dir>   write every vector to <dir>
+ *   npx tsx fixtures/negative/generate.mjs --check       regenerate and compare with fixtures/negative/vectors
+ *
+ * Each vector is written as the exact text a verifier reads, so a case that a JSON round trip
+ * would erase (a repeated member name) survives. pins.json gives the pin the runner passes with
+ * each vector (null for none); vectors.sha256 lists every file. The vector ids are those of
+ * corpus.json, which also holds what each verifier was predicted to return and what the rule
+ * expects.
+ *
+ * The keys are public TEST keys and protect nothing:
+ *   S1     Ed25519 seed of 32 bytes 0x07 (the seed of aga-receipt-spec/vectors/gen-evidence-bundle-vectors.mjs)
+ *   S2     ML-DSA-65 seed of 32 bytes 0x0b and Ed25519 seed of 32 bytes 0x0d (fixtures/cross-stack/generate-v2.mjs)
+ *   other  Ed25519 seed of 32 bytes 0x08, for the wrong-pin control
+ */
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, createPublicKey, verify as nodeVerify } from 'node:crypto';
+import { dirname, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import * as ed from '@noble/ed25519';
+import {
+  signerFromSeed, hybridSignerFromSeeds, leafHash, merkleRoot, merkleProof,
+  SEP_RECEIPT_VERSION, ALG_HYBRID, ALG_ED25519, verifySepBundle, verifySepBundleText,
+} from '../../src/sep/index.ts';
+import { canonicalize } from '../../src/sep/canonical.ts';
+import { encodeComposite, decodeComposite } from '../../src/sep/hybrid.ts';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const COMMITTED = join(HERE, 'vectors');
+const argv = process.argv.slice(2);
+const CHECK = argv.includes('--check');
+const outAt = argv.indexOf('--out');
+if (CHECK === (outAt !== -1) || (outAt !== -1 && !argv[outAt + 1])) {
+  console.error('usage: generate.mjs --out <dir> | --check');
+  process.exit(2);
+}
+const OUT = CHECK ? mkdtempSync(join(tmpdir(), 'aga-negative-')) : resolve(argv[outAt + 1]);
+const corpus = JSON.parse(readFileSync(join(HERE, 'corpus.json'), 'utf8'));
+
+const ED = signerFromSeed(new Uint8Array(32).fill(0x07));
+const OTHER = signerFromSeed(new Uint8Array(32).fill(0x08));
+const HY = hybridSignerFromSeeds(new Uint8Array(32).fill(0x0b), new Uint8Array(32).fill(0x0d));
+const GW = 'negative-corpus-gw';
+const GENERATED_AT = '2026-12-04T00:00:09.000Z';
+const UNKNOWN_SUITE = 'X-Unregistered-SHA256-JCS';
+const ORDER_L = (1n << 252n) + 27742317777372353535851937790883648493n;
+// The identity point, encoded with y = p + 1 (non-canonical), and the signature R = base point,
+// S = 1, which satisfies [S]B = R + [h]A for every message when A is the identity.
+const NONCANONICAL_IDENTITY = 'ee' + 'ff'.repeat(30) + '7f';
+const IDENTITY_FORGERY = '58' + '66'.repeat(31) + '01' + '00'.repeat(31);
+
+const toHex = (u8) => Buffer.from(u8).toString('hex');
+const fromHex = (h) => new Uint8Array(Buffer.from(h, 'hex'));
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const asText = (o) => JSON.stringify(o) + '\n';
+const sha256 = (s) => createHash('sha256').update(s, 'utf8').digest('hex');
+
+function receiptBody(signer, i, prev, alg, over) {
+  return {
+    receipt_id: `neg-${String(i).padStart(4, '0')}`, receipt_version: SEP_RECEIPT_VERSION, algorithm: alg,
+    timestamp: `2026-12-04T00:00:0${i}.000Z`, request_id: `n${i}`, method: 'tools/call',
+    tool_name: i % 2 === 0 ? 'measure_integrity' : 'revoke_artifact',
+    decision: i % 2 === 0 ? 'PERMITTED' : 'DENIED',
+    reason: `negative-corpus-${i}`, policy_reference: '', arguments_hash: '', previous_receipt_hash: prev,
+    gateway_id: GW, public_key: signer.publicKeyHex, ...over,
+  };
+}
+
+/** A self-consistent bundle: every receipt, the chain, the tree and the checkpoint are rebuilt and signed. */
+function build(signer, { n = 2, alg = signer.algorithm, receiptOver = () => ({}), cpOver = {} } = {}) {
+  let prev = '';
+  const receipts = [];
+  for (let i = 0; i < n; i++) {
+    const body = receiptBody(signer, i, prev, alg, receiptOver(i));
+    const receipt = { ...body, signature: signer.sign(canonicalize(body)) };
+    receipts.push(receipt);
+    prev = leafHash(receipt);
+  }
+  const leaves = receipts.map((r) => leafHash(r));
+  const root = merkleRoot(leaves);
+  const cpBody = {
+    algorithm: alg, gateway_id: GW, generated_at: GENERATED_AT,
+    head_leaf_hash: leaves[leaves.length - 1], leaf_count: n, merkle_root: root, ...cpOver,
+  };
+  return {
+    schema_version: '2.0', bundle_id: 'negative-corpus', algorithm: alg, generated_at: GENERATED_AT,
+    gateway_id: GW, public_key: signer.publicKeyHex, policy_reference: '', receipts, merkle_root: root,
+    merkle_proofs: leaves.map((_, i) => merkleProof(leaves, i)),
+    checkpoint: { ...cpBody, signature: signer.sign(canonicalize(cpBody)) }, offline_capable: true,
+  };
+}
+
+function replaceOnce(text, from, to) {
+  const at = text.indexOf(from);
+  if (at === -1 || text.indexOf(from, at + 1) !== -1) throw new Error(`expected exactly one occurrence of ${from}`);
+  return text.slice(0, at) + to + text.slice(at + from.length);
+}
+
+/** The same Ed25519 signature with its scalar S replaced by S + L (equal modulo the group order). */
+function scalarPlusOrder(sigHex) {
+  const sig = Buffer.from(sigHex, 'hex');
+  if (sig.length !== 64) throw new Error('not an Ed25519 signature');
+  let s = 0n;
+  for (let i = 31; i >= 0; i--) s = (s << 8n) | BigInt(sig[32 + i]);
+  if (s >= ORDER_L) throw new Error('scalar is already non-canonical');
+  let t = s + ORDER_L;
+  const out = Buffer.from(sig);
+  for (let i = 0; i < 32; i++) { out[32 + i] = Number(t & 0xffn); t >>= 8n; }
+  if (t !== 0n) throw new Error('S + L does not fit in 32 bytes');
+  return out.toString('hex');
+}
+
+/** Apply f to the two components of a composite (ML-DSA-65 first, Ed25519 second). */
+const recompose = (hex, f) => { const [mldsa, ed] = decodeComposite(fromHex(hex)); return toHex(f(mldsa, ed)); };
+const edComponent = (hex) => toHex(decodeComposite(fromHex(hex))[1]);
+function mapSignatures(bundle, f) {
+  const b = clone(bundle);
+  for (const r of b.receipts) r.signature = f(r.signature);
+  b.checkpoint.signature = f(b.checkpoint.signature);
+  return b;
+}
+
+const vectors = new Map();
+// body: a bundle object (written as JSON text), the exact text, or a Buffer of exact bytes (for a
+// vector that is not valid UTF-8).
+function add(id, body, pin) {
+  if (vectors.has(id)) throw new Error(`duplicate vector ${id}`);
+  vectors.set(id, { text: typeof body === 'string' || Buffer.isBuffer(body) ? body : asText(body), pin: pin ?? null });
+}
+
+// Controls
+const s1 = build(ED);
+const one = build(ED, { n: 1 });
+add('s1-valid-pinned', s1, ED.publicKeyHex);
+add('s1-valid-unpinned', s1, null);
+add('s1-schema-1.0', { ...clone(s1), schema_version: '1.0' }, ED.publicKeyHex);
+add('s1-one-receipt', one, ED.publicKeyHex);
+add('pin-wrong-key', s1, OTHER.publicKeyHex);
+
+// Proof shape
+{
+  const b = clone(one);
+  const p = b.merkle_proofs[0];
+  if (p.siblings.length !== 0 || !Array.isArray(p.directions) || p.directions.length !== 0) throw new Error('one-receipt proof is not empty');
+  delete p.directions;
+  add('s1-one-receipt-no-directions', b, ED.publicKeyHex);
+}
+
+// Suite consistency
+add('s1-receipt-labelled-s2', build(ED, { receiptOver: (i) => (i === 0 ? { algorithm: ALG_HYBRID } : {}) }), ED.publicKeyHex);
+
+// Repeated member names (text edits after serialization)
+add('dup-receipt-member',
+  replaceOnce(asText(s1), '"decision":"PERMITTED"', '"decision":"DENIED","decision":"PERMITTED"'), ED.publicKeyHex);
+add('dup-envelope-algorithm',
+  replaceOnce(asText(s1), `"bundle_id":"negative-corpus","algorithm":"${ALG_ED25519}"`,
+    `"bundle_id":"negative-corpus","algorithm":"${UNKNOWN_SUITE}","algorithm":"${ALG_ED25519}"`), ED.publicKeyHex);
+
+// Pins
+const upper = ED.publicKeyHex.toUpperCase();
+if (upper === ED.publicKeyHex) throw new Error('the test key has no hex letters');
+add('pin-63-hex', s1, ED.publicKeyHex.slice(0, 63));
+add('pin-uppercase', s1, upper);
+// 64 f characters: y = 2^255 - 1, which is at least p. Named pin-not-a-point in the first run.
+add('pin-noncanonical-y', s1, 'f'.repeat(64));
+
+// Non-canonical Ed25519
+{
+  const b = clone(s1);
+  b.receipts[0].signature = scalarPlusOrder(b.receipts[0].signature);
+  add('ed25519-s-plus-l', b, ED.publicKeyHex);
+}
+add('ed25519-noncanonical-identity-forgery',
+  build({ algorithm: ALG_ED25519, publicKeyHex: NONCANONICAL_IDENTITY, sign: () => IDENTITY_FORGERY }), null);
+
+// Canonicalization
+const DECOMPOSED = 'Café \u{1F600}';
+const COMPOSED = 'Café \u{1F600}';
+const decomposed = build(ED, { receiptOver: (i) => (i === 0 ? { reason: DECOMPOSED } : {}) });
+add('canon-decomposed-valid', decomposed, ED.publicKeyHex);
+{
+  const b = clone(decomposed);
+  b.receipts[0].reason = COMPOSED;
+  add('canon-composed-swap', b, ED.publicKeyHex);
+}
+add('canon-nonascii-member-names',
+  build(ED, { receiptOver: (i) => (i === 0 ? { 'ﬁ': 'first by code point', '\u{1F600}': 'first by code unit' } : {}) }),
+  ED.publicKeyHex);
+
+// Suites
+add('suite-unknown-well-formed', build(ED, { alg: UNKNOWN_SUITE }), ED.publicKeyHex);
+add('suite-malformed-space', { ...clone(s1), algorithm: 'Ed25519 SHA256 JCS' }, ED.publicKeyHex);
+add('suite-malformed-number', { ...clone(s1), algorithm: 1 }, ED.publicKeyHex);
+
+// Format versions
+add('schema-unknown', { ...clone(s1), schema_version: '9.0' }, ED.publicKeyHex);
+add('schema-malformed', { ...clone(s1), schema_version: 'two' }, ED.publicKeyHex);
+{
+  const b = clone(s1);
+  delete b.schema_version;
+  add('schema-absent', b, ED.publicKeyHex);
+}
+add('checkpoint-extra-member', build(ED, { cpOver: { surprise: 'extra' } }), ED.publicKeyHex);
+
+// S2
+const s2 = build(HY);
+const edOfComposite = edComponent(HY.publicKeyHex);
+add('s2-valid-pinned', s2, HY.publicKeyHex);
+add('s2-stripped-mldsa', mapSignatures(s2, (s) => recompose(s, (_mldsa, ed) => encodeComposite(new Uint8Array(0), ed))), HY.publicKeyHex);
+add('s2-swapped-components', mapSignatures(s2, (s) => recompose(s, (mldsa, ed) => encodeComposite(ed, mldsa))), HY.publicKeyHex);
+{
+  const b = clone(build(HY, { n: 1 }));
+  const r = b.receipts[0];
+  r.algorithm = ALG_ED25519;
+  r.public_key = edOfComposite;
+  r.signature = edComponent(r.signature);
+  const leaf = leafHash(r);
+  b.algorithm = ALG_ED25519;
+  b.public_key = edOfComposite;
+  b.merkle_root = leaf;
+  b.merkle_proofs = [merkleProof([leaf], 0)];
+  b.checkpoint = {
+    ...b.checkpoint, algorithm: ALG_ED25519, head_leaf_hash: leaf, merkle_root: leaf,
+    signature: edComponent(b.checkpoint.signature),
+  };
+  add('s2-relabel-s1-ed-half', b, edOfComposite);
+}
+add('s2-receipt-labelled-s1', build(HY, { receiptOver: (i) => (i === 0 ? { algorithm: ALG_ED25519 } : {}) }), HY.publicKeyHex);
+add('s2-pin-ed-half', s2, edOfComposite);
+
+// ---------------------------------------------------------------------------------------------------
+// Added on 2026-12-04 for the section 8 read of T1.1 and T1.2; corpus.json marks each "added".
+
+// The library's own verdict, as a self-check before anything is written: the only step that fails
+// is the one the vector is about. Unpinned, so gateway_key_match does not join in.
+function onlyStepFails(id, bundle, step) {
+  const r = verifySepBundle(bundle);
+  const failing = r.verdict === 'FAILED' ? r.steps.filter((s) => !s.ok).map((s) => s.name) : [`verdict ${r.verdict}`];
+  if (failing.length !== 1 || failing[0] !== step) throw new Error(`${id}: expected only ${step} to fail in the library, got ${failing.join(', ')}`);
+  return bundle;
+}
+// The library's text reader must refuse the text before step 1.
+function refusedAsText(id, text) {
+  const r = verifySepBundleText(text);
+  if (r.verdict !== 'FAILED' || r.reason !== 'malformed') throw new Error(`${id}: the library's text reader did not refuse it (${r.verdict})`);
+  return text;
+}
+
+// A signer that hands signature number `call` (counting from 0: the receipts in order, then the
+// checkpoint) and its message to f. build() rebuilds the chain, the tree and the checkpoint over
+// what f returns, so the changed signature is the only check that can fail.
+function signerChanging(base, call, f) {
+  let n = 0;
+  return {
+    algorithm: base.algorithm, publicKeyHex: base.publicKeyHex,
+    sign: (m) => { const s = base.sign(m); return n++ === call ? f(s, m) : s; },
+  };
+}
+
+// S2 components. One bit of byte 1000 of the ML-DSA-65 signature, or of byte 40 of the Ed25519
+// signature (in S), flipped; the other component is untouched. A verifier that skipped either
+// component would return VERIFIED on the matching vectors (fixtures/negative/component-control.mjs).
+const flipBit = (u8, at) => { const c = Uint8Array.from(u8); c[at] ^= 0x01; return c; };
+const wrongMldsa = (hex) => recompose(hex, (mldsa, edSig) => encodeComposite(flipBit(mldsa, 1000), edSig));
+const wrongEd = (hex) => recompose(hex, (mldsa, edSig) => encodeComposite(mldsa, flipBit(edSig, 40)));
+add('s2-receipt-mldsa-flipped', onlyStepFails('s2-receipt-mldsa-flipped', build(signerChanging(HY, 0, wrongMldsa)), 'receipt_signatures'), HY.publicKeyHex);
+add('s2-receipt-ed25519-flipped', onlyStepFails('s2-receipt-ed25519-flipped', build(signerChanging(HY, 0, wrongEd)), 'receipt_signatures'), HY.publicKeyHex);
+add('s2-checkpoint-mldsa-flipped', onlyStepFails('s2-checkpoint-mldsa-flipped', build(signerChanging(HY, 2, wrongMldsa)), 'signed_checkpoint'), HY.publicKeyHex);
+add('s2-checkpoint-ed25519-flipped', onlyStepFails('s2-checkpoint-ed25519-flipped', build(signerChanging(HY, 2, wrongEd)), 'signed_checkpoint'), HY.publicKeyHex);
+
+// Ed25519 in BigInt, only to build signatures whose R carries the point of order 2 (VERIFICATION_RULE.md
+// section 2). Twisted Edwards curve -x^2 + y^2 = 1 + d x^2 y^2 over p = 2^255 - 19 (RFC 8032 section 5.1).
+const FIELD_P = (1n << 255n) - 19n;
+const fmod = (a) => ((a % FIELD_P) + FIELD_P) % FIELD_P;
+const fpow = (b, e) => { let r = 1n; let x = fmod(b); for (let k = e; k > 0n; k >>= 1n) { if (k & 1n) r = fmod(r * x); x = fmod(x * x); } return r; };
+const finv = (a) => fpow(a, FIELD_P - 2n);
+const CURVE_D = fmod(-121665n * finv(121666n));
+const BASE = [
+  15112221349535400772501151409588531511454012693041857206046113283949847762202n,
+  46316835694926478169428394003475163141307993866256225615783033603165251855960n,
+];
+const onCurve = ([x, y]) => fmod(y * y - x * x - 1n - CURVE_D * x * x * y * y) === 0n;
+if (!onCurve(BASE)) throw new Error('the base point constant is not on the curve');
+const padd = ([x1, y1], [x2, y2]) => {
+  const t = fmod(CURVE_D * x1 * x2 * y1 * y2);
+  return [fmod((x1 * y2 + y1 * x2) * finv(1n + t)), fmod((y1 * y2 + x1 * x2) * finv(1n - t))];
+};
+const pmul = (scalar, point) => {
+  let r = [0n, 1n];
+  let q = point;
+  for (let k = scalar; k > 0n; k >>= 1n) { if (k & 1n) r = padd(r, q); q = padd(q, q); }
+  return r;
+};
+const leInt = (b) => { let v = 0n; for (let i = b.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(b[i]); return v; };
+const le32 = (value) => { const b = Buffer.alloc(32); let v = value; for (let i = 0; i < 32; i++) { b[i] = Number(v & 0xffn); v >>= 8n; } return b; };
+const encodePoint = ([x, y]) => { const b = le32(y); if (x & 1n) b[31] |= 0x80; return b; };
+const sha512 = (...parts) => createHash('sha512').update(Buffer.concat(parts)).digest();
+const ED25519_SPKI = Buffer.from('302a300506032b6570032100', 'hex');
+
+/**
+ * RFC 8032 signing, except that R is r*B plus (0, -1), the point of order 2, and S = r + k*a is
+ * computed over that R. Then [S]B - [k]A = r*B, whose encoding is not R, so the check of
+ * VERIFICATION_RULE.md section 2 fails it, while [8]([S]B - [k]A - R) = [8](0, -1) = 0, so a
+ * cofactored check passes it. Before writing, it checks both: node:crypto must reject the signature
+ * and @noble/ed25519, which the library used to verify S2's Ed25519 component, must accept it.
+ */
+function torsionSignature(seed, publicKeyHex, message) {
+  const h = sha512(Buffer.from(seed));
+  const head = Buffer.from(h.subarray(0, 32));
+  head[0] &= 248; head[31] &= 127; head[31] |= 64;
+  const a = leInt(head);
+  const A = encodePoint(pmul(a, BASE));
+  if (A.toString('hex') !== publicKeyHex) throw new Error('torsion: the BigInt arithmetic does not give the public key');
+  const M = Buffer.from(message, 'utf8');
+  const r = leInt(sha512(h.subarray(32), M)) % ORDER_L;
+  const [rx, ry] = pmul(r, BASE);
+  const R = encodePoint([fmod(-rx), fmod(-ry)]); // (x, y) + (0, -1) = (-x, -y)
+  const k = leInt(sha512(R, A, M)) % ORDER_L;
+  const signature = Buffer.concat([R, le32((r + k * a) % ORDER_L)]);
+  const key = createPublicKey({ key: Buffer.concat([ED25519_SPKI, A]), format: 'der', type: 'spki' });
+  if (nodeVerify(null, M, key, signature)) throw new Error('torsion: node:crypto accepted the signature');
+  if (!ed.verify(signature, M, A, { zip215: false })) {
+    throw new Error('torsion: @noble/ed25519 rejected the signature, so its verify is not cofactored and the vector shows nothing new');
+  }
+  return signature.toString('hex');
+}
+const SEED_S1 = new Uint8Array(32).fill(0x07);    // the seed of ED
+const SEED_S2_ED = new Uint8Array(32).fill(0x0d); // the Ed25519 seed of HY
+add('s1-ed25519-torsion-r', onlyStepFails('s1-ed25519-torsion-r',
+  build(signerChanging(ED, 0, (_s, m) => torsionSignature(SEED_S1, ED.publicKeyHex, m))), 'receipt_signatures'), ED.publicKeyHex);
+add('s2-ed25519-torsion-r', onlyStepFails('s2-ed25519-torsion-r',
+  build(signerChanging(HY, 0, (s, m) => recompose(s, (mldsa) => encodeComposite(mldsa, fromHex(torsionSignature(SEED_S2_ED, edOfComposite, m)))))),
+  'receipt_signatures'), HY.publicKeyHex);
+
+// Reading the text (VERIFICATION_RULE.md section 4, before step 1).
+const withEnvelopeMember = (text, member) => replaceOnce(text, '"bundle_id":"negative-corpus",', `"bundle_id":"negative-corpus",${member},`);
+const nested = (levels) => '['.repeat(levels) + ']'.repeat(levels);
+const repeatDecision = (text) => replaceOnce(text, '"decision":"PERMITTED"', '"decision":"DENIED","decision":"PERMITTED"');
+{
+  // Receipt 0's reason is U+FFFD when signed; the text writes it as the lone escape \ud800, which
+  // Go's encoding/json decodes to U+FFFD again.
+  const signed = build(ED, { receiptOver: (i) => (i === 0 ? { reason: '\u{FFFD}' } : {}) });
+  const id = 'lone-surrogate-signed-value';
+  add(id, refusedAsText(id, replaceOnce(asText(signed), '"reason":"\u{FFFD}"', '"reason":"\\ud800"')), ED.publicKeyHex);
+}
+add('lone-surrogate-member-names',
+  refusedAsText('lone-surrogate-member-names', withEnvelopeMember(asText(s1), '"\\ud800":1,"\\udbff":2')), ED.publicKeyHex);
+{
+  const bytes = Buffer.from(asText(s1), 'utf8');
+  const needle = Buffer.from('"reason":"negative-corpus-0', 'utf8');
+  const at = bytes.indexOf(needle);
+  if (at === -1 || bytes.indexOf(needle, at + 1) !== -1) throw new Error('expected one reason of receipt 0');
+  const cut = at + needle.length;
+  add('invalid-utf8', Buffer.concat([bytes.subarray(0, cut), Buffer.from([0xff]), bytes.subarray(cut)]), ED.publicKeyHex);
+}
+// The envelope is level 0, so the innermost of n nested arrays in one of its members is at level n.
+{
+  const text = withEnvelopeMember(asText(s1), `"nested":${nested(1024)}`);
+  const r = verifySepBundleText(text, ED.publicKeyHex);
+  if (r.verdict !== 'VERIFIED') throw new Error(`depth-1024-accepted: the library returned ${r.verdict}`);
+  add('depth-1024-accepted', text, ED.publicKeyHex);
+}
+add('depth-1025', refusedAsText('depth-1025', withEnvelopeMember(asText(s1), `"nested":${nested(1025)}`)), ED.publicKeyHex);
+const unknownSuite = build(ED, { alg: UNKNOWN_SUITE });
+add('suite-unknown-depth-1025',
+  refusedAsText('suite-unknown-depth-1025', withEnvelopeMember(asText(unknownSuite), `"nested":${nested(1025)}`)), ED.publicKeyHex);
+add('suite-unknown-dup-member', refusedAsText('suite-unknown-dup-member', repeatDecision(asText(unknownSuite))), ED.publicKeyHex);
+
+// Pins. y = 2 is canonical and not of small order, but (y^2 - 1) / (d y^2 + 1) is not a square
+// modulo p, so no point has this encoding (checked here by Euler's criterion).
+const NOT_ON_CURVE = '02' + '00'.repeat(31);
+{
+  const x2 = fmod(3n * finv(CURVE_D * 4n + 1n));
+  if (fpow(x2, (FIELD_P - 1n) / 2n) !== FIELD_P - 1n) throw new Error('y = 2 is the y of a point after all');
+}
+add('pin-not-on-curve', s1, NOT_ON_CURVE);
+add('pin-not-on-curve-schema-unknown', { ...clone(s1), schema_version: '9.0' }, NOT_ON_CURVE);
+add('pin-malformed-schema-unknown', { ...clone(s1), schema_version: '9.0' }, ED.publicKeyHex.slice(0, 63));
+
+// Allow-lists and usage errors: corpus.json gives the options ("args") the runner passes after
+// the bundle and the pin.
+add('allow-post-quantum-s1', s1, ED.publicKeyHex);
+add('allow-post-quantum-s2', s2, HY.publicKeyHex);
+add('allow-post-quantum-suite-unknown', unknownSuite, ED.publicKeyHex);
+add('allow-post-quantum-pin-malformed', s1, ED.publicKeyHex.slice(0, 63));
+add('allow-post-quantum-pin-not-on-curve', s1, NOT_ON_CURVE);
+add('allow-post-quantum-dup-member', repeatDecision(asText(s1)), ED.publicKeyHex);
+add('allow-list-s1', s1, ED.publicKeyHex);
+add('allow-list-s2-on-s1', s1, ED.publicKeyHex);
+add('allow-legacy-ok-s2', s2, HY.publicKeyHex);
+for (const id of ['usage-allow-empty', 'usage-allow-trailing-comma', 'usage-allow-space', 'usage-allow-twice',
+  'usage-allow-no-value', 'usage-unknown-option']) add(id, s1, ED.publicKeyHex);
+
+// Every corpus id is generated, and nothing else.
+const ids = corpus.vectors.map((v) => v.id);
+const missing = ids.filter((id) => !vectors.has(id));
+const extra = [...vectors.keys()].filter((id) => !ids.includes(id));
+if (missing.length || extra.length) {
+  console.error(`corpus.json and the generator disagree: missing ${missing.join(', ') || 'none'}; extra ${extra.join(', ') || 'none'}`);
+  process.exit(1);
+}
+
+mkdirSync(OUT, { recursive: true });
+const pins = {};
+const sums = [];
+for (const id of ids) {
+  const { text, pin } = vectors.get(id);
+  writeFileSync(join(OUT, `${id}.json`), text, 'utf8');
+  pins[id] = pin;
+  sums.push(`${sha256(text)}  ${id}.json`);
+}
+const pinsText = JSON.stringify(pins, null, 2) + '\n';
+writeFileSync(join(OUT, 'pins.json'), pinsText, 'utf8');
+sums.push(`${sha256(pinsText)}  pins.json`);
+writeFileSync(join(OUT, 'vectors.sha256'), sums.join('\n') + '\n', 'utf8');
+
+if (CHECK) {
+  let bad = !existsSync(COMMITTED);
+  const fresh = readdirSync(OUT).sort();
+  const kept = bad ? [] : readdirSync(COMMITTED).sort();
+  if (!bad && JSON.stringify(fresh) !== JSON.stringify(kept)) { console.error('file lists differ'); bad = true; }
+  for (const f of fresh) {
+    if (bad) break;
+    if (!readFileSync(join(OUT, f)).equals(readFileSync(join(COMMITTED, f)))) { console.error(`differs: ${f}`); bad = true; }
+  }
+  rmSync(OUT, { recursive: true, force: true });
+  if (bad) { console.error('fixtures/negative/vectors differs from a fresh generation'); process.exit(1); }
+  console.log(`vectors: ${fresh.length} files equal a fresh generation`);
+} else {
+  console.log(`wrote ${ids.length} vectors, pins.json and vectors.sha256 to ${OUT}`);
+}

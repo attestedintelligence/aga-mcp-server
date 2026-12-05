@@ -18,9 +18,10 @@ export const MAX_CANON_DEPTH = 100;
 
 /**
  * Lone (unpaired) UTF-16 surrogate detector. A signed string carrying an unpaired surrogate is
- * INVALID Unicode that Go/Python cannot UTF-8-encode (they reject the bundle). JS would otherwise
- * map it to U+FFFD self-consistently and VERIFY — a cross-stack split. Rejecting it here (throw,
- * caught by the verifier's never-throw try/catch -> FAILED) makes all six stacks reject it. Valid
+ * invalid Unicode. Go's encoding/json does NOT reject a lone \uD800-\uDFFF escape (it decodes it to
+ * U+FFFD), so the text parser (strict-json.ts) and both Go verifiers refuse the escape before
+ * decoding (VERIFICATION_RULE.md section 4, before step 1). Rejecting it here as well (throw, caught
+ * by the verifier's never-throw try/catch -> FAILED) covers a value handed in already parsed. Valid
  * surrogate PAIRS (astral chars / emoji) are unaffected.
  */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;

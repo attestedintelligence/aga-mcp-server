@@ -2,6 +2,28 @@
 
 All notable changes to `@attested-intelligence/aga-verify` are recorded here, newest first. This package follows [Semantic Versioning](https://semver.org). Any change that can flip a verification verdict is called out explicitly, first.
 
+## Unreleased
+
+Applies `VERIFICATION_RULE.md` and verifies the post-quantum suite. Verdict changes, all toward FAILED or
+UNSUPPORTED_PROFILE except the first:
+
+- `ML-DSA-65+Ed25519-SHA256-JCS` bundles are verified through `node:crypto` on Node.js 24.6.0 or later, still
+  with zero dependencies (they were FAILED). Where `node:crypto` has no ML-DSA, such a bundle is
+  UNSUPPORTED_PROFILE, exit 3, naming that version.
+- A member name repeated in any object is FAILED (it verified, reading the last copy).
+- A string or member name holding an unpaired surrogate escape (a lone `\ud800` to `\udfff`) is FAILED wherever it
+  appears (it was FAILED only inside a signed object; elsewhere, such as an added envelope member, it verified).
+- A missing or malformed `schema_version`, a receipt whose suite differs from the envelope's, and a Merkle
+  proof without exactly its five members (`directions` included) are FAILED.
+- A well-formed suite or format version this verifier does not implement is UNSUPPORTED_PROFILE, exit 3 (an
+  unregistered suite was FAILED).
+- A malformed `--pubkey` is judged against the bundle's suite after the bundle is read and is FAILED, exit 1
+  (it was a usage error, exit 2, before reading, which left an S2 key impossible to pin). It never downgrades
+  to an integrity-only check.
+- `--allow legacy-ok|post-quantum|<suites>` sets the accepted suites (default `legacy-ok`, both); a suite
+  outside it is FAILED with reason policy, exit 4.
+- Results also report suite class, key trust, time evidence and continuity.
+
 ## 2.2.3 · 2026-09-30
 
 Malformed supplied expected keys now produce FAILED in the library API rather than an integrity-only VERIFIED result. This is an intentional verdict change for invalid trust inputs; the signed record construction is unchanged.

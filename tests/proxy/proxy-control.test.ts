@@ -26,7 +26,8 @@ import {
 } from '../../src/proxy/control.js';
 import type { ToolPolicy } from '../../src/proxy/types.js';
 
-const PROXY_PORT = 19960 + Math.floor(Math.random() * 30);
+// 20000-20029: disjoint from the other proxy suites' bands (19800-19989), which run in parallel.
+const PROXY_PORT = 20000 + Math.floor(Math.random() * 30);
 
 const policy: ToolPolicy = {
   mode: 'allowlist',

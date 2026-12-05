@@ -62,11 +62,16 @@ Run these harnesses in disposable isolation without production credentials or pr
 ```bash
 npm run conformance:cross-stack    # JS reference + in-server engine + aga-verify + Go + 2× Python
 # => "6 verifier configurations agree on the 54 object-level cases; the 5 file-parsing verifiers
-#     ... agree on the 7 raw-byte/file-parse cases ; 61 cases total"
+#     ... agree on the 7 raw-byte/file-parse cases; 61 cases total"
 #    The engine is library-only (it receives parsed objects in-server, never raw file bytes), so it
-#    does not run the file-parse cases ; six configurations do NOT agree on all 61, and the tool no
+#    does not run the file-parse cases: six configurations do NOT agree on all 61, and the tool no
 #    longer claims they do. Includes the adversarial corpus (small-order keys,
 #    truncation, reorder, surrogate, non-canonical timestamp, uppercase-Merkle-sibling, …)
+npm run conformance:cross-stack-v2 # ML-DSA-65+Ed25519-SHA256-JCS: noble engine + Go (CIRCL) + Go (crypto/mldsa),
+#    plus the node:crypto JS reference and aga-verify on Node.js 24.6.0 or later; needs Go 1.27
+node fixtures/negative/run.mjs --vectors fixtures/negative/vectors --results /tmp/negative --gate
+#    VERIFICATION_RULE.md's negative corpus: every verifier's command line on 61 vectors, exit 1 if
+#    any verifier held to the rule departs from it
 ```
 
 These are six verifier configurations across three languages, not six independent cryptographic implementations. The result covers only the labeled corpus as the harness supplies it; object-level cases are reserialized and can normalize numeric spellings. Outside that corpus the implementations have documented differences.
@@ -81,16 +86,20 @@ npx vitest run tests/sep/jcs-rfc8785-conformance.test.ts
 
 ## 5. Inspect negative controls in isolation
 
-The full verifier is `aga-receipt-spec/verify/verify-sep.mjs` (~245 lines) and `CORE_VERIFICATION.md` is
+The full verifier is `aga-receipt-spec/verify/verify-sep.mjs` (about 450 lines) and `CORE_VERIFICATION.md` is
 the plain-language, vendor-independent algorithm. The negative vectors in
 `fixtures/cross-stack/vectors.json` are real mounted forgeries (tampered roots and checkpoints,
 truncation/splice, re-sign, canon ambiguity, envelope lies, malformed proofs), each labeled with its intended control. Check the profile, parser and expected verdict of the exact implementation; the library engine does not consume raw file bytes. Mint your own
-bundle with a key you choose (`signerFromSeed`) and attack it ; the construction is designed to be attacked.
+bundle with a key you choose (`signerFromSeed`) and attack it: the construction is designed to be attacked.
+`fixtures/negative/` holds the vectors of `VERIFICATION_RULE.md` (repeated member names, pins,
+proof shape, suite consistency, malformed and unknown suites and format versions, and post-quantum
+component stripping, swapping and relabelling), with the verdict and exit code the rule expects
+from each verifier.
 
 ## 6. What a PASS does and does not prove (read this before relying on it)
 
 - **Proves:** every receipt *present* is authentic (Ed25519), correctly ordered (hash chain), Merkle-
-  included, checkpoint-bound, and ; when you pin the gateway key (`--pubkey`) ; issued by that key.
+  included, checkpoint-bound and, when you pin the gateway key (`--pubkey`), issued by that key.
 - **Does NOT prove non-omission:** a *self-signed* checkpoint cannot stop a malicious or compromised
   issuer from suppressing a `DENIED` record before export. Defending against issuer equivocation needs
   an external transparency log/witness, which SEP deliberately does not include.
@@ -99,5 +108,5 @@ bundle with a key you choose (`signerFromSeed`) and attack it ; the construction
 
 ## 7. Pin the key for provenance
 
-Without `--pubkey`, a PASS is **integrity-only** (`issuerVerified=false`) ; a self-consistent bundle
-signed by *any* key passes. Obtain and retain the expected public key through a separately trusted channel. A key returned by the same mutable service is not an independent identity witness. Standalone verifier 2.2.3 refuses malformed supplied keys and missing CLI values. Other implementations retain different semantics; check the exact version and issuer-match result. A key match does not establish truthful inputs, policy correctness, execution, complete capture, freshness or a secure deployment.
+Without `--pubkey`, a PASS is **integrity-only** (`issuerVerified=false`): a self-consistent bundle
+signed by *any* key passes. Obtain and retain the expected public key through a separately trusted channel. A key returned by the same mutable service is not an independent identity witness. Standalone verifier 2.2.3 refuses malformed supplied keys and missing CLI values. The verifiers that apply `VERIFICATION_RULE.md` (the JavaScript and Go references in this repository, and the runtime and aga-verify from their first releases after 3.6.7 and 2.2.3) judge a supplied key against the bundle's suite once the bundle is read and report a malformed one as FAILED (exit 1); for the post-quantum suite the key is the full 3984-character composite key. Other implementations retain different semantics; check the exact version and issuer-match result. A key match does not establish truthful inputs, policy correctness, execution, complete capture, freshness or a secure deployment.
