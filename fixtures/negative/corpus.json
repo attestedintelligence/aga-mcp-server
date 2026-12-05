@@ -141,6 +141,21 @@
       "why_predicted": "A one-leaf tree's root is the leaf."
     },
     {
+      "id": "receipts-empty",
+      "added": "2026-12-05, adversarial review",
+      "rule": "section 3 (an empty receipts array); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Adversarial review of 2026-12-05",
+      "construction": "The valid pinned S1 bundle with its receipts and merkle_proofs arrays emptied; the checkpoint is unchanged.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
       "id": "pin-wrong-key",
       "rule": "control",
       "fails_at": "step 4",
@@ -830,6 +845,38 @@
       "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
     },
     {
+      "id": "s2-mldsa-hint-unsorted",
+      "added": "2026-12-05, adversarial review",
+      "rule": "section 2 (each component is a valid signature; FIPS 204 Algorithm 21); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Adversarial review of 2026-12-05",
+      "construction": "A two-receipt S2 bundle in which the first receipt's ML-DSA-65 component has two hint positions of one polynomial swapped, so they do not increase; the hint they encode is unchanged, and the Ed25519 component is valid. FIPS 204 refuses the encoding; a lenient decoder reads the same hint and accepts. The chain, tree and checkpoint are rebuilt over it, so only receipt_signatures fails.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
+    },
+    {
+      "id": "s2-mldsa-hint-padding",
+      "added": "2026-12-05, adversarial review",
+      "rule": "section 2 (each component is a valid signature; FIPS 204 Algorithm 21); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Adversarial review of 2026-12-05",
+      "construction": "As s2-mldsa-hint-unsorted, with the hint's last padding byte (after the last position) set to 1 instead: the hint it encodes is unchanged. FIPS 204 refuses the encoding; a lenient decoder accepts.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
+    },
+    {
       "id": "s1-ed25519-torsion-r",
       "added": "2026-12-04, section 8 read",
       "rule": "section 2 (the Ed25519 check); section 4, step 4",
@@ -897,6 +944,51 @@
       "fails_at": "reading",
       "source": "Section 8 read of 2026-12-04, finding F8",
       "construction": "A valid S1 bundle with the byte 0xff inside the first receipt's reason.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "utf8-encoded-surrogate",
+      "added": "2026-12-05, adversarial review",
+      "rule": "section 4, reading the text (UTF-8)",
+      "fails_at": "reading",
+      "source": "Adversarial review of 2026-12-05",
+      "construction": "A valid S1 bundle with the bytes ED A0 80 (U+D800 encoded as if it were a code point) inside the first receipt's reason. Not UTF-8 (RFC 3629 section 3).",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "utf8-overlong",
+      "added": "2026-12-05, adversarial review",
+      "rule": "section 4, reading the text (UTF-8)",
+      "fails_at": "reading",
+      "source": "Adversarial review of 2026-12-05",
+      "construction": "A valid S1 bundle with the overlong encoding C0 AF (of \"/\") inside the first receipt's reason. Not UTF-8 (RFC 3629 section 3).",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "utf8-bom",
+      "added": "2026-12-05, adversarial review",
+      "rule": "section 4, reading the text (no byte order mark)",
+      "fails_at": "reading",
+      "source": "Adversarial review of 2026-12-05",
+      "construction": "A valid S1 bundle preceded by the UTF-8 byte order mark EF BB BF. RFC 8259 section 8.1 lets a parser ignore it; the rule does not.",
       "expected": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",
@@ -1563,6 +1655,20 @@
       "rule": "control; CANONICAL_CONSTRUCTION_v2.md section 6.4",
       "source": "Cryptographic read of 2026-12-04, finding F-07",
       "construction": "A valid two-receipt S1 bundle whose first proof's unsigned leaf_index is written 0.0, which JSON.parse reads as 0.",
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      }
+    },
+    {
+      "id": "leaf-count-exponent-valid",
+      "added": "2026-12-05, adversarial review",
+      "rule": "control; section 3 (leaf_count an integer) and CANONICAL_CONSTRUCTION_v2.md section 1 (RFC 8785 numbers)",
+      "source": "Adversarial review of 2026-12-05",
+      "construction": "A valid two-receipt S1 bundle whose checkpoint's signed leaf_count is written 2e0, the integer 2. RFC 8785 writes it 2, so the checkpoint signature holds whichever spelling the text uses.",
       "expected": {
         "runtime": "VERIFIED/0",
         "aga-verify": "VERIFIED/0",

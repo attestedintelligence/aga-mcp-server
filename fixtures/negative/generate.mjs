@@ -139,6 +139,8 @@ add('s1-valid-pinned', s1, ED.publicKeyHex);
 add('s1-valid-unpinned', s1, null);
 add('s1-schema-1.0', { ...clone(s1), schema_version: '1.0' }, ED.publicKeyHex);
 add('s1-one-receipt', one, ED.publicKeyHex);
+// No receipts: the valid S1 bundle with its receipts and proofs emptied (rule section 3).
+add('receipts-empty', { ...clone(s1), receipts: [], merkle_proofs: [] }, ED.publicKeyHex);
 add('pin-wrong-key', s1, OTHER.publicKeyHex);
 
 // Proof shape
@@ -272,6 +274,34 @@ add('s2-receipt-ed25519-flipped', onlyStepFails('s2-receipt-ed25519-flipped', bu
 add('s2-checkpoint-mldsa-flipped', onlyStepFails('s2-checkpoint-mldsa-flipped', build(signerChanging(HY, 2, wrongMldsa)), 'signed_checkpoint'), HY.publicKeyHex);
 add('s2-checkpoint-ed25519-flipped', onlyStepFails('s2-checkpoint-ed25519-flipped', build(signerChanging(HY, 2, wrongEd)), 'signed_checkpoint'), HY.publicKeyHex);
 
+// ML-DSA-65's hint (FIPS 204, Algorithm 21, HintBitUnpack) is the last omega + k = 55 + 6 bytes of
+// the 3309-byte signature: positions, then each polynomial's cumulative count. A strict decoder
+// refuses positions that do not increase within a polynomial and a non-zero byte after the last
+// position. A lenient one reads the same hint from either, so its signature bytes are malleable and
+// its verifier accepts what a strict one refuses. onlyStepFails shows the library is strict.
+const HINT_AT = 3309 - 61, OMEGA = 55, K = 6;
+const hintCounts = (s) => Array.from(s.subarray(HINT_AT + OMEGA, HINT_AT + OMEGA + K));
+const unsortedHint = (hex) => recompose(hex, (mldsa, edSig) => {
+  const s = Uint8Array.from(mldsa);
+  const cum = hintCounts(s);
+  for (let i = 0, start = 0; i < K; start = cum[i], i++) {
+    if (cum[i] - start >= 2) {
+      const a = HINT_AT + start;
+      [s[a], s[a + 1]] = [s[a + 1], s[a]];
+      return encodeComposite(s, edSig);
+    }
+  }
+  throw new Error('no polynomial of this hint has two positions to swap');
+});
+const paddedHint = (hex) => recompose(hex, (mldsa, edSig) => {
+  const s = Uint8Array.from(mldsa);
+  if (hintCounts(s)[K - 1] >= OMEGA) throw new Error('this hint has no padding byte');
+  s[HINT_AT + OMEGA - 1] = 0x01;
+  return encodeComposite(s, edSig);
+});
+add('s2-mldsa-hint-unsorted', onlyStepFails('s2-mldsa-hint-unsorted', build(signerChanging(HY, 0, unsortedHint)), 'receipt_signatures'), HY.publicKeyHex);
+add('s2-mldsa-hint-padding', onlyStepFails('s2-mldsa-hint-padding', build(signerChanging(HY, 0, paddedHint)), 'receipt_signatures'), HY.publicKeyHex);
+
 // Ed25519 in BigInt, only to build signatures whose R carries the point of order 2 (VERIFICATION_RULE.md
 // section 2). Twisted Edwards curve -x^2 + y^2 = 1 + d x^2 y^2 over p = 2^255 - 19 (RFC 8032 section 5.1).
 const FIELD_P = (1n << 255n) - 19n;
@@ -356,6 +386,14 @@ add('lone-surrogate-member-names',
   if (at === -1 || bytes.indexOf(needle, at + 1) !== -1) throw new Error('expected one reason of receipt 0');
   const cut = at + needle.length;
   add('invalid-utf8', Buffer.concat([bytes.subarray(0, cut), Buffer.from([0xff]), bytes.subarray(cut)]), ED.publicKeyHex);
+  // Two byte sequences a lenient decoder turns into a character: a UTF-16 surrogate encoded as if
+  // it were a code point (CESU-8 style, ED A0 80 for U+D800) and an overlong encoding of "/"
+  // (C0 AF). Neither is UTF-8 (RFC 3629 section 3).
+  add('utf8-encoded-surrogate', Buffer.concat([bytes.subarray(0, cut), Buffer.from([0xed, 0xa0, 0x80]), bytes.subarray(cut)]), ED.publicKeyHex);
+  add('utf8-overlong', Buffer.concat([bytes.subarray(0, cut), Buffer.from([0xc0, 0xaf]), bytes.subarray(cut)]), ED.publicKeyHex);
+  // A byte order mark before the text: RFC 8259 section 8.1 lets a parser ignore one, so the rule
+  // says whether a verifier does (section 4: it does not).
+  add('utf8-bom', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), bytes]), ED.publicKeyHex);
 }
 // The envelope is level 0, so the innermost of n nested arrays in one of its members is at level n.
 // Depth 1024 is read; the added member is then refused at step 4, where the envelope's members must
@@ -488,6 +526,9 @@ for (const [id, value] of [['prev-hash-null', null], ['prev-hash-false', false],
 add('leaf-count-2pow32-plus-1', failsInLibrary('leaf-count-2pow32-plus-1', build(ED, { n: 1, cpOver: { leaf_count: 4294967297 } })), ED.publicKeyHex);
 // 0.0 is the number 0 after JSON.parse, so every verifier must read it as 0.
 add('leaf-index-float-zero-valid', replaceOnce(asText(s1), '"leaf_index":0,', '"leaf_index":0.0,'), ED.publicKeyHex);
+// The SIGNED leaf_count written 2e0 is the integer 2 (rule section 3); RFC 8785 writes it 2, so the
+// checkpoint signature holds on every stack whichever spelling the text uses.
+add('leaf-count-exponent-valid', replaceOnce(asText(s1), '"leaf_count":2,', '"leaf_count":2e0,'), ED.publicKeyHex);
 
 // Trees. A bundle of n receipts whose proofs are crafted(leaves), a siblings and directions list
 // per index, and whose root is where those proofs walk. The checkpoint is signed over that root

@@ -59,7 +59,7 @@ Each signed member has exactly one type, the one the emitter writes:
 
 A value of another type is FAILED at step 4. The checkpoint's `generated_at` is checked for its form only, not for its order against the receipts' timestamps.
 
-The envelope has exactly the twelve members `schema_version`, `bundle_id`, `algorithm`, `generated_at`, `gateway_id`, `public_key`, `policy_reference`, `receipts`, `merkle_root`, `merkle_proofs`, `checkpoint` and `offline_capable`. It may also have three optional members, which the published Python emitter writes: `roughtime_attestations`, an array, and `batch_metadata` and `identity_metadata`, each an object or null. A verifier reads none of the three; they say nothing a verification shows. An envelope that lacks a required member, has an optional member of another type, or has any other member is FAILED, and this is checked at step 4 only, so that a bundle of a format version the verifier does not implement still gets UNSUPPORTED_PROFILE at step 2. The envelope's members are not signed: what they say is trusted only where step 4 compares it with signed members.
+The envelope has exactly the twelve members `schema_version`, `bundle_id`, `algorithm`, `generated_at`, `gateway_id`, `public_key`, `policy_reference`, `receipts`, `merkle_root`, `merkle_proofs`, `checkpoint` and `offline_capable`. It may also have three optional members, which the published Python emitter writes: `roughtime_attestations`, an array, and `batch_metadata` and `identity_metadata`, each an object or null. A verifier reads none of the three; they say nothing a verification shows. An envelope that lacks a required member, has an optional member of another type, or has any other member is FAILED, and this is checked at step 4 only, so that a bundle of a format version the verifier does not implement still gets UNSUPPORTED_PROFILE at step 2. The envelope's members are not signed: what they say is trusted only where step 4 compares it with signed members. A bundle whose `receipts` array is empty is FAILED at step 4.
 
 ## 4. The rule
 
@@ -70,6 +70,8 @@ The envelope has exactly the twelve members `schema_version`, `bundle_id`, `algo
 - nothing is nested deeper than 1024 levels, the top-level value being at level 0.
 
 A text that fails one of these has no single reading, or none at all, from which steps 1 to 3 could take a suite, so it is FAILED whatever suite, format version or allow-list it names.
+
+A byte order mark is not part of the text: a bundle whose first bytes are EF BB BF is FAILED, although RFC 8259 section 8.1 lets a parser ignore them, so that no verifier reads a bundle another refuses.
 
 A verifier applies these steps in this order and stops at the first one that decides. Steps 1 to 3 read only the envelope's suite identifier, never one inside a receipt or the checkpoint.
 
