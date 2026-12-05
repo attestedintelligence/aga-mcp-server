@@ -1598,6 +1598,95 @@
         "go-reference": "VERIFIED/0",
         "go-v2": "VERIFIED/0"
       }
+    },
+    {
+      "id": "merkle-one-receipt-padded",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 5 (the canonical tree) and 6.4; section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-01",
+      "construction": "A one-receipt S1 bundle whose proof has one sibling, 32 zero bytes, on the right. The root is H(L0, 0^32); the checkpoint is signed over it and the envelope merkle_root matches.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "merkle-hidden-subtree",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 5 and 6.4; section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-01",
+      "construction": "A two-receipt S1 bundle whose proofs each carry a second level, a sibling H(X2, X3) on the right over two leaves that are not in the bundle. The root is H(H(L0, L1), H(X2, X3)); the checkpoint is signed over it and the envelope merkle_root matches.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "merkle-duplicated-odd-node",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 5 (an odd node is promoted, not duplicated) and 6.4; section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-01",
+      "construction": "A three-receipt S1 bundle whose root is H(H(L0, L1), H(L2, L2)) rather than the promoted H(H(L0, L1), L2), with proofs that walk to it; the checkpoint is signed over it and the envelope merkle_root matches.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "merkle-reversed-orientation",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 5 and 6.4; section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-01",
+      "construction": "A two-receipt S1 bundle whose root is H(L1, L0): proof 0 has sibling L1 on the left and proof 1 has sibling L0 on the right. The checkpoint is signed over that root and the envelope merkle_root matches.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "proof-extra-member",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 4, step 4 (exact proof shape)",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-01 (regression guard)",
+      "construction": "A valid two-receipt S1 bundle with a sixth member added to the unsigned proof 0.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "merkle-three-receipts-valid",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "control; CANONICAL_CONSTRUCTION_v2.md section 5 (an odd node is promoted)",
+      "source": "Cryptographic read of 2026-12-04, finding F-01",
+      "construction": "A valid three-receipt S1 bundle as the emitter builds it, whose third leaf is promoted.",
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      }
     }
   ]
 }

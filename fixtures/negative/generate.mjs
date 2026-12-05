@@ -486,6 +486,53 @@ add('leaf-count-2pow32-plus-1', failsInLibrary('leaf-count-2pow32-plus-1', build
 // 0.0 is the number 0 after JSON.parse, so every verifier must read it as 0.
 add('leaf-index-float-zero-valid', replaceOnce(asText(s1), '"leaf_index":0,', '"leaf_index":0.0,'), ED.publicKeyHex);
 
+// Trees. A bundle of n receipts whose proofs are crafted(leaves), a siblings and directions list
+// per index, and whose root is where those proofs walk. The checkpoint is signed over that root
+// with leaf_count n and the true head leaf, and the envelope merkle_root matches, so every check
+// but one holds: the proofs are not those of the canonical tree (section 5, an odd node promoted).
+const nodeOf = (l, r) => createHash('sha256').update(Buffer.concat([Buffer.from(l, 'hex'), Buffer.from(r, 'hex')])).digest('hex');
+function withTree(id, n, crafted) {
+  const b = clone(build(ED, { n }));
+  const leaves = b.receipts.map((r) => leafHash(r));
+  const shapes = crafted(leaves);
+  const walk = (i) => shapes[i].siblings.reduce((cur, s, j) => (shapes[i].directions[j] === 'left' ? nodeOf(s, cur) : nodeOf(cur, s)), leaves[i]);
+  const root = walk(0);
+  for (let i = 0; i < n; i++) if (walk(i) !== root) throw new Error(`${id}: proof ${i} does not walk to the root`);
+  if (root === merkleRoot(leaves)) throw new Error(`${id}: the crafted root is the canonical root`);
+  b.merkle_root = root;
+  b.merkle_proofs = leaves.map((leaf_hash, i) => ({ leaf_hash, leaf_index: i, siblings: shapes[i].siblings, directions: shapes[i].directions, merkle_root: root }));
+  const { signature: _unused, ...cpBody } = b.checkpoint;
+  cpBody.merkle_root = root;
+  b.checkpoint = { ...cpBody, signature: ED.sign(canonicalize(cpBody)) };
+  return onlyStepFails(id, b, 'merkle_and_bijection');
+}
+add('merkle-one-receipt-padded', withTree('merkle-one-receipt-padded', 1, () => [
+  { siblings: ['00'.repeat(32)], directions: ['right'] },
+]), ED.publicKeyHex);
+{
+  const hidden = nodeOf(sha256('hidden leaf 2'), sha256('hidden leaf 3'));
+  add('merkle-hidden-subtree', withTree('merkle-hidden-subtree', 2, ([l0, l1]) => [
+    { siblings: [l1, hidden], directions: ['right', 'right'] },
+    { siblings: [l0, hidden], directions: ['left', 'right'] },
+  ]), ED.publicKeyHex);
+}
+add('merkle-duplicated-odd-node', withTree('merkle-duplicated-odd-node', 3, ([l0, l1, l2]) => [
+  { siblings: [l1, nodeOf(l2, l2)], directions: ['right', 'right'] },
+  { siblings: [l0, nodeOf(l2, l2)], directions: ['left', 'right'] },
+  { siblings: [l2, nodeOf(l0, l1)], directions: ['right', 'left'] },
+]), ED.publicKeyHex);
+add('merkle-reversed-orientation', withTree('merkle-reversed-orientation', 2, ([l0, l1]) => [
+  { siblings: [l1], directions: ['left'] },
+  { siblings: [l0], directions: ['right'] },
+]), ED.publicKeyHex);
+{
+  const b = clone(s1);
+  b.merkle_proofs[0].note = 'not a proof member';
+  add('proof-extra-member', failsInLibrary('proof-extra-member', b), ED.publicKeyHex);
+}
+// A three-receipt bundle built by the emitter, whose third leaf is promoted: the canonical tree.
+add('merkle-three-receipts-valid', verifiesInLibrary('merkle-three-receipts-valid', build(ED, { n: 3 })), ED.publicKeyHex);
+
 // Every corpus id is generated, and nothing else.
 const ids = corpus.vectors.map((v) => v.id);
 const missing = ids.filter((id) => !vectors.has(id));

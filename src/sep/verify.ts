@@ -140,6 +140,35 @@ const hasExactKeys = (o: unknown, fields: readonly string[]): boolean => {
   return keys.length === fields.length && fields.every((f) => Object.prototype.hasOwnProperty.call(o, f));
 };
 
+/** The canonical tree of section 5 over the recomputed leaves, built here rather than through the
+ *  emitter's merkle.ts: an odd node is promoted, never duplicated. Returns the root and, for each
+ *  index, the siblings and directions of that leaf's canonical proof. A bundle's proofs must equal
+ *  these; a proof that walks to some other root its checkpoint signs (padding, a hidden subtree, a
+ *  duplicated odd node, a reversed orientation) is not the bundle's tree. */
+const canonicalTree = (leaves: readonly string[]): { root: string; proofs: Array<{ siblings: string[]; directions: string[] }> } => {
+  const levels: string[][] = [[...leaves]];
+  while (levels[levels.length - 1].length > 1) {
+    const level = levels[levels.length - 1];
+    const next: string[] = [];
+    for (let i = 0; i < level.length; i += 2) next.push(i + 1 < level.length ? nodeHash(level[i], level[i + 1]) : level[i]);
+    levels.push(next);
+  }
+  const proofs = leaves.map((_, leafIndex) => {
+    const siblings: string[] = [];
+    const directions: string[] = [];
+    let index = leafIndex;
+    for (let depth = 0; depth < levels.length - 1; depth++) {
+      const level = levels[depth];
+      if (index % 2 === 1) { siblings.push(level[index - 1]); directions.push('left'); }
+      else if (index + 1 < level.length) { siblings.push(level[index + 1]); directions.push('right'); }
+      index = Math.floor(index / 2);
+    }
+    return { siblings, directions };
+  });
+  return { root: levels[levels.length - 1][0], proofs };
+};
+const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+
 /** Rule section 4, step 4: exactly the five proof members, siblings and directions arrays of equal
  *  length (present and empty in a one-receipt bundle), each sibling 64 lowercase hex, each direction
  *  the string "left" or "right". */
@@ -255,6 +284,7 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
     let root: string | null = null;
     let merkle = proofs.length === receipts.length && proofs.length > 0;
     const seen = new Set<number>();
+    const tree = canonicalTree(leaves);
     for (let i = 0; i < proofs.length; i++) {
       const p = proofs[i];
       seen.add(p?.leaf_index);
@@ -264,10 +294,15 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
       const sib: string[] = Array.isArray(p?.siblings) ? p.siblings : [];
       const dir: string[] = Array.isArray(p?.directions) ? p.directions : [];
       if (dir.length !== sib.length || !dir.every((d) => d === 'left' || d === 'right') || !sib.every((s) => isHex(s, 64))) merkle = false;
+      // The proof is the canonical proof for its index: its siblings and directions, in order.
+      const idx = p?.leaf_index;
+      const canonical = Number.isInteger(idx) && idx >= 0 && idx < leaves.length ? tree.proofs[idx] : null;
+      if (canonical === null || !sameList(sib, canonical.siblings) || !sameList(dir, canonical.directions)) merkle = false;
       for (let j = 0; j < sib.length; j++) cur = dir[j] === 'left' ? nodeHash(sib[j], cur) : nodeHash(cur, sib[j]);
       if (p?.merkle_root !== cur) merkle = false;          // the proof's own claimed root must match what it walks to
       if (root === null) root = cur; else if (root !== cur) merkle = false;
     }
+    if (root !== tree.root) merkle = false;                // the one root is the canonical tree's root
     const bijection = seen.size === receipts.length && [...seen].every((n) => Number.isInteger(n) && n >= 0 && n < receipts.length);
     add('merkle_and_bijection', merkle && bijection);
 

@@ -135,3 +135,31 @@ func TestEncodeJSONStringIsRFC8785(t *testing.T) {
 		}
 	}
 }
+
+// canonicalTree promotes an odd node and never duplicates it: three leaves a, b, c give the root
+// H(H(a, b), c), and c's proof is the one sibling H(a, b) on the left.
+func TestCanonicalTreePromotesTheOddNode(t *testing.T) {
+	a, b, c := strings.Repeat("aa", 32), strings.Repeat("bb", 32), strings.Repeat("cc", 32)
+	ab := nodeHash(a, b)
+	root, sibs, dirs := canonicalTree([]string{a, b, c})
+	if root != nodeHash(ab, c) {
+		t.Errorf("root = %s, want H(H(a, b), c)", root)
+	}
+	want := []struct{ sibs, dirs []string }{
+		{[]string{b, c}, []string{"right", "right"}},
+		{[]string{a, c}, []string{"left", "right"}},
+		{[]string{ab}, []string{"left"}},
+	}
+	for i, w := range want {
+		if strings.Join(sibs[i], ",") != strings.Join(w.sibs, ",") || strings.Join(dirs[i], ",") != strings.Join(w.dirs, ",") {
+			t.Errorf("proof %d = %v %v, want %v %v", i, sibs[i], dirs[i], w.sibs, w.dirs)
+		}
+	}
+	root, sibs, dirs = canonicalTree([]string{a})
+	if root != a || len(sibs[0]) != 0 || len(dirs[0]) != 0 {
+		t.Errorf("one leaf: root %s, proof %v %v; want the leaf and an empty proof", root, sibs[0], dirs[0])
+	}
+	if root, _, _ = canonicalTree(nil); root != "" {
+		t.Error("no leaves gave a root")
+	}
+}

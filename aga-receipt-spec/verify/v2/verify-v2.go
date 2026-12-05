@@ -248,6 +248,61 @@ func nodeHash(leftHex, rightHex string) string {
 	return shaHex(append(append([]byte{}, l...), r...))
 }
 
+// canonicalTree is the tree of §5 over the recomputed leaves (an odd node is promoted, never
+// duplicated): its root and, for each index, the siblings and directions of that leaf's canonical
+// proof. A bundle's proofs must equal these: a proof that walks to some other root its checkpoint
+// signs (padding, a hidden subtree, a duplicated odd node, a reversed orientation) is not the
+// bundle's tree.
+func canonicalTree(leaves []string) (string, [][]string, [][]string) {
+	if len(leaves) == 0 {
+		return "", nil, nil
+	}
+	levels := [][]string{leaves}
+	for len(levels[len(levels)-1]) > 1 {
+		level := levels[len(levels)-1]
+		next := make([]string, 0, (len(level)+1)/2)
+		for i := 0; i < len(level); i += 2 {
+			if i+1 < len(level) {
+				next = append(next, nodeHash(level[i], level[i+1]))
+			} else {
+				next = append(next, level[i]) // promote odd
+			}
+		}
+		levels = append(levels, next)
+	}
+	sibs := make([][]string, len(leaves))
+	dirs := make([][]string, len(leaves))
+	for leafIndex := range leaves {
+		sibs[leafIndex], dirs[leafIndex] = []string{}, []string{}
+		index := leafIndex
+		for depth := 0; depth < len(levels)-1; depth++ {
+			level := levels[depth]
+			if index%2 == 1 {
+				sibs[leafIndex] = append(sibs[leafIndex], level[index-1])
+				dirs[leafIndex] = append(dirs[leafIndex], "left")
+			} else if index+1 < len(level) {
+				sibs[leafIndex] = append(sibs[leafIndex], level[index+1])
+				dirs[leafIndex] = append(dirs[leafIndex], "right")
+			}
+			index /= 2
+		}
+	}
+	return levels[len(levels)-1][0], sibs, dirs
+}
+
+// sameStrings reports whether list is exactly want: the same length, each element the same string.
+func sameStrings(list []interface{}, want []string) bool {
+	if len(list) != len(want) {
+		return false
+	}
+	for i, v := range list {
+		if s, ok := v.(string); !ok || s != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func strip(m map[string]interface{}, f string) map[string]interface{} {
 	out := make(map[string]interface{}, len(m))
 	for k, v := range m {
@@ -814,6 +869,20 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, expectedPubl
 	root := ""
 	rootSet := false
 	merkle := len(proofs) == len(receipts) && len(proofs) > 0
+	// The canonical tree over the recomputed leaves, built only when every receipt is present.
+	allReceipts := len(receipts) > 0
+	for _, r := range receipts {
+		if r == nil {
+			allReceipts = false
+		}
+	}
+	var treeRoot string
+	var treeSibs, treeDirs [][]string
+	if allReceipts {
+		treeRoot, treeSibs, treeDirs = canonicalTree(leaves)
+	} else {
+		merkle = false
+	}
 	seen := map[int]struct{}{}
 	for _, p := range proofs {
 		if p == nil {
@@ -864,6 +933,10 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, expectedPubl
 		if !dirsWellFormed || !sibsWellFormed {
 			merkle = false
 		}
+		// The proof is the canonical proof for its index: its siblings and directions, in order.
+		if idx < 0 || idx >= len(treeSibs) || !sameStrings(sibs, treeSibs[idx]) || !sameStrings(dirs, treeDirs[idx]) {
+			merkle = false
+		}
 		// The walk reads siblings and directions unchecked: when any is not a string,
 		// sibsWellFormed or dirsWellFormed above has already failed this step.
 		for j := 0; j < len(sibs); j++ {
@@ -888,6 +961,9 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, expectedPubl
 		} else if root != cur {
 			merkle = false
 		}
+	}
+	if !rootSet || root != treeRoot { // the one root is the canonical tree's root
+		merkle = false
 	}
 	bijection := len(seen) == len(receipts)
 	for n := range seen {
