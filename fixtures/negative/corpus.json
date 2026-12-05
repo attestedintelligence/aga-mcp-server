@@ -42,6 +42,63 @@
       "held_to_rule": false
     }
   ],
+  "suite_classes": {
+    "Ed25519-SHA256-JCS": "classical",
+    "ML-DSA-65+Ed25519-SHA256-JCS": "post-quantum"
+  },
+  "output_gaps": [
+    {
+      "verifier": "runtime",
+      "vectors": [
+        "invalid-utf8"
+      ],
+      "missing": [
+        "verdict",
+        "step",
+        "metadata"
+      ],
+      "why": "aga-proxy verify reports a bundle that is not UTF-8 on stderr only, with exit 1 and no verdict, step or metadata line. Tracked until the command prints them."
+    },
+    {
+      "verifier": "aga-verify",
+      "vectors": [
+        "invalid-utf8"
+      ],
+      "missing": [
+        "step",
+        "metadata"
+      ],
+      "why": "aga-verify prints the verdict line for a bundle that is not UTF-8 but no step line and no metadata line. Tracked until it prints them."
+    },
+    {
+      "verifier": "js-reference",
+      "vectors": [
+        "invalid-utf8"
+      ],
+      "missing": [
+        "step",
+        "metadata"
+      ],
+      "why": "The JS reference prints the verdict line for a bundle that is not UTF-8 but no step line and no metadata line. Tracked until it prints them."
+    },
+    {
+      "verifier": "aga-verify",
+      "vectors": [
+        "dup-receipt-member",
+        "dup-envelope-algorithm",
+        "lone-surrogate-signed-value",
+        "lone-surrogate-member-names",
+        "depth-1025",
+        "suite-unknown-depth-1025",
+        "suite-unknown-dup-member",
+        "allow-post-quantum-dup-member"
+      ],
+      "missing": [
+        "step"
+      ],
+      "why": "aga-verify fails a text that the reading clause refuses with no step line (it reports no unambiguous_json step). Tracked until it names the step."
+    }
+  ],
   "vectors": [
     {
       "id": "s1-valid-pinned",
@@ -138,6 +195,7 @@
     {
       "id": "pin-wrong-key",
       "rule": "control",
+      "fails_at": "step 4",
       "source": "Negative control (fixtures/cross-stack/run-all-stacks.mjs:95)",
       "construction": "The two-receipt S1 bundle pinned with a different, well-formed test key.",
       "predicted": {
@@ -161,6 +219,7 @@
     {
       "id": "s1-one-receipt-no-directions",
       "rule": "section 4, step 4 (proof shapes)",
+      "fails_at": "step 4",
       "source": "T1.1 list; directive section 2, verifiers disagree on malformed inputs",
       "construction": "The one-receipt bundle with the directions member removed from its proof. Proofs are unsigned, so nothing is re-signed.",
       "predicted": {
@@ -184,6 +243,7 @@
     {
       "id": "s1-receipt-labelled-s2",
       "rule": "section 4, step 4 (one suite)",
+      "fails_at": "step 4",
       "source": "Audit F6",
       "construction": "An S1 bundle whose first receipt names the S2 identifier in its algorithm member; that receipt is signed with Ed25519 over its body as labelled, and the chain, tree and checkpoint are rebuilt over it.",
       "predicted": {
@@ -206,7 +266,8 @@
     },
     {
       "id": "dup-receipt-member",
-      "rule": "section 4, step 4 (repeated member names)",
+      "rule": "section 4, reading the text (repeated member names)",
+      "fails_at": "reading",
       "source": "T1.1 list; verify.go:286 says a duplicate fails, but only the count of distinct names is checked",
       "construction": "The two-receipt S1 bundle as text, with \"decision\":\"DENIED\" inserted before the first receipt's signed \"decision\":\"PERMITTED\". A reader that keeps the first value sees a denial; the signature covers the permission.",
       "predicted": {
@@ -229,7 +290,8 @@
     },
     {
       "id": "dup-envelope-algorithm",
-      "rule": "section 4, step 4 (repeated member names)",
+      "rule": "section 4, reading the text (repeated member names)",
+      "fails_at": "reading",
       "source": "T1.1 list",
       "construction": "The same bundle as text, with an envelope algorithm member naming an unregistered suite inserted before the real one.",
       "predicted": {
@@ -253,6 +315,7 @@
     {
       "id": "pin-63-hex",
       "rule": "section 4, step 1 (malformed pin)",
+      "fails_at": "step 1",
       "source": "Audit F11; fixtures/cross-stack/run-all-stacks.mjs:99 (malformed-pin semantics unruled)",
       "construction": "The two-receipt S1 bundle, pinned with its key cut to 63 hex characters.",
       "predicted": {
@@ -276,6 +339,7 @@
     {
       "id": "pin-uppercase",
       "rule": "section 4, step 1 (malformed pin)",
+      "fails_at": "step 1",
       "source": "Audit F11",
       "construction": "The same bundle, pinned with its key in uppercase hex.",
       "predicted": {
@@ -300,6 +364,7 @@
       "id": "pin-noncanonical-y",
       "renamed_from": "pin-not-a-point (its name in the first run, FIRST-RUN.md and PREDICTIONS.md)",
       "rule": "section 4, step 1 (malformed pin)",
+      "fails_at": "step 1",
       "source": "fixtures/cross-stack/run-all-stacks.mjs:99-110 (recorded divergence)",
       "construction": "The same bundle, pinned with 64 hex f characters: y is 2^255 - 1, which is at least p, so the encoding is not canonical (section 5).",
       "predicted": {
@@ -323,6 +388,7 @@
     {
       "id": "ed25519-s-plus-l",
       "rule": "section 4, step 4 (CANONICAL_CONSTRUCTION_v2 signature check)",
+      "fails_at": "step 4",
       "source": "T1.1 list: non-canonical Ed25519 encodings",
       "construction": "The two-receipt S1 bundle with the first receipt's signature scalar S replaced by S + L, the same value modulo the group order.",
       "predicted": {
@@ -346,6 +412,7 @@
     {
       "id": "ed25519-noncanonical-identity-forgery",
       "rule": "section 5 (keys)",
+      "fails_at": "step 4",
       "source": "T1.1 list: non-canonical Ed25519 encodings; audit F8 (small-order component)",
       "construction": "A bundle under the key ee ff..ff 7f, a non-canonical encoding of the identity point, with every signature set to R = base point, S = 1. That signature satisfies the verification equation for any message under this key. No pin.",
       "predicted": {
@@ -392,6 +459,7 @@
     {
       "id": "canon-composed-swap",
       "rule": "section 8 (no normalization)",
+      "fails_at": "step 4",
       "source": "T1.1 list: canonicalization; audit F14",
       "construction": "The previous bundle with that reason replaced by its composed form (U+00E9), without re-signing.",
       "predicted": {
@@ -415,6 +483,7 @@
     {
       "id": "canon-nonascii-member-names",
       "rule": "section 3 (member sets); section 8 (member order)",
+      "fails_at": "step 4",
       "source": "T1.1 list: member order by code unit against code point; audit F14",
       "construction": "An S1 bundle whose first receipt carries two more members, named U+FB01 and U+1F600 (code-point order and UTF-16 code-unit order disagree on these two), signed in code-unit order.",
       "predicted": {
@@ -461,6 +530,7 @@
     {
       "id": "suite-malformed-space",
       "rule": "section 4, step 1",
+      "fails_at": "step 1",
       "source": "Audit F3",
       "construction": "The two-receipt S1 bundle with the envelope's algorithm set to \"Ed25519 SHA256 JCS\".",
       "predicted": {
@@ -484,6 +554,7 @@
     {
       "id": "suite-malformed-number",
       "rule": "section 4, step 1",
+      "fails_at": "step 1",
       "source": "Audit F3",
       "construction": "The same bundle with the envelope's algorithm set to the number 1.",
       "predicted": {
@@ -530,6 +601,7 @@
     {
       "id": "schema-malformed",
       "rule": "section 4, step 1",
+      "fails_at": "step 1",
       "source": "T1.1; audit F13",
       "construction": "The same bundle with schema_version \"two\".",
       "predicted": {
@@ -553,6 +625,7 @@
     {
       "id": "schema-absent",
       "rule": "section 4, step 1",
+      "fails_at": "step 1",
       "source": "T1.1; audit F13",
       "construction": "The same bundle without schema_version.",
       "predicted": {
@@ -576,6 +649,7 @@
     {
       "id": "checkpoint-extra-member",
       "rule": "section 3 (member sets)",
+      "fails_at": "step 4",
       "source": "T1.1: a checkpoint whose members are not exactly those of its version",
       "construction": "A two-receipt S1 bundle whose checkpoint carries an eighth member, signed with it.",
       "predicted": {
@@ -623,6 +697,7 @@
     {
       "id": "s2-stripped-mldsa",
       "rule": "section 2 (S2 construction)",
+      "fails_at": "step 4",
       "source": "T1.1 list: stripped components; audit F8",
       "construction": "The S2 bundle with the ML-DSA-65 component of every signature replaced by an empty one (length 0); the Ed25519 component is kept.",
       "predicted": {
@@ -647,6 +722,7 @@
     {
       "id": "s2-swapped-components",
       "rule": "section 2 (S2 construction)",
+      "fails_at": "step 4",
       "source": "T1.1 list: swapped components; audit F8",
       "construction": "The S2 bundle with the two components of every signature in the opposite order.",
       "predicted": {
@@ -671,6 +747,7 @@
     {
       "id": "s2-relabel-s1-ed-half",
       "rule": "section 2 (stripping)",
+      "fails_at": "step 4",
       "source": "T1.1 list: stripped components; audit F8, F9",
       "construction": "A one-receipt S2 bundle relabelled as S1: the Ed25519 component of the key and of each signature replace the composite ones, and the unsigned tree and envelope are rebuilt to match. Pinned with that Ed25519 key.",
       "predicted": {
@@ -694,6 +771,7 @@
     {
       "id": "s2-receipt-labelled-s1",
       "rule": "section 4, step 4 (one suite)",
+      "fails_at": "step 4",
       "source": "Audit F6, F8",
       "construction": "An S2 bundle whose first receipt names S1 in its algorithm member, signed with the composite key over its body as labelled.",
       "predicted": {
@@ -718,6 +796,7 @@
     {
       "id": "s2-pin-ed-half",
       "rule": "section 4, step 1 (malformed pin); section 5",
+      "fails_at": "step 1",
       "source": "Audit F11; T1.1 fact: what an S2 pin is today",
       "construction": "The S2 bundle pinned with only the Ed25519 component of its key (64 hex).",
       "predicted": {
@@ -743,6 +822,7 @@
       "id": "s2-receipt-mldsa-flipped",
       "added": "2026-12-04, section 8 read",
       "rule": "section 2 (both components verify); section 4, step 4",
+      "fails_at": "step 4",
       "source": "Section 8 read of 2026-12-04, finding F1",
       "construction": "A two-receipt S2 bundle in which the first receipt's signature has one bit of byte 1000 of its ML-DSA-65 component flipped and a valid Ed25519 component; the chain, tree and checkpoint are rebuilt over it, so only receipt_signatures fails. A verifier that skips the ML-DSA-65 component returns VERIFIED (fixtures/negative/component-control.mjs).",
       "expected": {
@@ -758,6 +838,7 @@
       "id": "s2-receipt-ed25519-flipped",
       "added": "2026-12-04, section 8 read",
       "rule": "section 2 (both components verify); section 4, step 4",
+      "fails_at": "step 4",
       "source": "Section 8 read of 2026-12-04, finding F1",
       "construction": "The same, with a valid ML-DSA-65 component and one bit of byte 40 (in S) of the first receipt's Ed25519 component flipped. A verifier that skips the Ed25519 component returns VERIFIED.",
       "expected": {
@@ -773,6 +854,7 @@
       "id": "s2-checkpoint-mldsa-flipped",
       "added": "2026-12-04, section 8 read",
       "rule": "section 2 (both components verify); section 4, step 4",
+      "fails_at": "step 4",
       "source": "Section 8 read of 2026-12-04, finding F1",
       "construction": "A two-receipt S2 bundle in which the checkpoint's signature has one bit of byte 1000 of its ML-DSA-65 component flipped and a valid Ed25519 component; the chain, tree and checkpoint are rebuilt over it, so only signed_checkpoint fails. A verifier that skips the ML-DSA-65 component returns VERIFIED (fixtures/negative/component-control.mjs).",
       "expected": {
@@ -788,6 +870,7 @@
       "id": "s2-checkpoint-ed25519-flipped",
       "added": "2026-12-04, section 8 read",
       "rule": "section 2 (both components verify); section 4, step 4",
+      "fails_at": "step 4",
       "source": "Section 8 read of 2026-12-04, finding F1",
       "construction": "The same, with a valid ML-DSA-65 component and one bit of byte 40 (in S) of the checkpoint's Ed25519 component flipped. A verifier that skips the Ed25519 component returns VERIFIED.",
       "expected": {
@@ -803,6 +886,7 @@
       "id": "s1-ed25519-torsion-r",
       "added": "2026-12-04, section 8 read",
       "rule": "section 2 (the Ed25519 check); section 4, step 4",
+      "fails_at": "step 4",
       "source": "Section 8 read of 2026-12-04, finding F2",
       "construction": "A two-receipt S1 bundle whose first receipt is signed with R = r*B + (0, -1) and S = r + k*a over that R, rebuilt over it. The check of section 2 fails it; a cofactored check passes it (generate.mjs checks both).",
       "expected": {
@@ -817,6 +901,7 @@
       "id": "s2-ed25519-torsion-r",
       "added": "2026-12-04, section 8 read",
       "rule": "section 2 (the Ed25519 check); section 4, step 4",
+      "fails_at": "step 4",
       "source": "Section 8 read of 2026-12-04, finding F2",
       "construction": "The same Ed25519 signature as the Ed25519 component of the first receipt of an S2 bundle, with a valid ML-DSA-65 component. The library verified this component with a cofactored check before this vector.",
       "expected": {
@@ -832,6 +917,7 @@
       "id": "lone-surrogate-signed-value",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, reading the text (unpaired surrogate)",
+      "fails_at": "reading",
       "source": "Section 8 read of 2026-12-04, finding F3",
       "construction": "The first receipt's reason is U+FFFD when signed and is written as the lone escape \\ud800, which Go's encoding/json decodes to U+FFFD.",
       "expected": {
@@ -846,6 +932,7 @@
       "id": "lone-surrogate-member-names",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, reading the text (unpaired surrogate)",
+      "fails_at": "reading",
       "source": "Section 8 read of 2026-12-04, finding F3",
       "construction": "A valid S1 bundle with two added envelope members named by the lone escapes \\ud800 and \\udbff, which Go decodes to one name.",
       "expected": {
@@ -860,6 +947,7 @@
       "id": "invalid-utf8",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, reading the text (UTF-8)",
+      "fails_at": "reading",
       "source": "Section 8 read of 2026-12-04, finding F8",
       "construction": "A valid S1 bundle with the byte 0xff inside the first receipt's reason.",
       "expected": {
@@ -888,6 +976,7 @@
       "id": "depth-1025",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, reading the text (nesting)",
+      "fails_at": "reading",
       "source": "Section 8 read of 2026-12-04, finding F8",
       "construction": "The same with 1025 nested arrays: the innermost is at level 1025.",
       "expected": {
@@ -902,6 +991,7 @@
       "id": "suite-unknown-depth-1025",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, reading the text before step 2",
+      "fails_at": "reading",
       "source": "Section 8 read of 2026-12-04, finding F6",
       "construction": "A bundle under the unregistered suite X-Unregistered-SHA256-JCS with an envelope member holding 1025 nested arrays: reading the text fails it before step 2 could refuse the suite.",
       "expected": {
@@ -916,6 +1006,7 @@
       "id": "suite-unknown-dup-member",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, reading the text before step 2",
+      "fails_at": "reading",
       "source": "Section 8 read of 2026-12-04, finding F6",
       "construction": "The same unregistered suite, with the first receipt's decision written twice.",
       "expected": {
@@ -930,6 +1021,7 @@
       "id": "pin-not-on-curve",
       "added": "2026-12-04, section 8 read",
       "rule": "section 5 (a pin that is not a point); section 4, step 4",
+      "fails_at": "step 4",
       "source": "Section 8 read of 2026-12-04, finding F7",
       "construction": "A valid S1 bundle pinned with 02 followed by 31 zero bytes: y = 2 is canonical and not of small order, but no point has it, so the pin is well-formed and differs from the bundle's key.",
       "expected": {
@@ -958,6 +1050,7 @@
       "id": "pin-malformed-schema-unknown",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, step 1 before step 2",
+      "fails_at": "step 1",
       "source": "Section 8 read of 2026-12-04, finding F8",
       "construction": "A 63-character pin with schema_version 9.0: step 1 fails the pin before step 2 reads the format version.",
       "expected": {
@@ -1027,6 +1120,7 @@
       "id": "allow-post-quantum-pin-malformed",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, step 1 before step 3",
+      "fails_at": "step 1",
       "source": "Section 8 read of 2026-12-04, finding F8",
       "construction": "A valid S1 bundle with a 63-character pin under --allow post-quantum.",
       "args": [
@@ -1045,6 +1139,7 @@
       "id": "allow-post-quantum-dup-member",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, reading the text before step 3",
+      "fails_at": "reading",
       "source": "Section 8 read of 2026-12-04, finding F6",
       "construction": "A valid S1 bundle with the first receipt's decision written twice, under --allow post-quantum.",
       "args": [

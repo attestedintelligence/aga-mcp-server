@@ -4,17 +4,25 @@
  *   1. the corpus as committed, gated: must exit 0, so a failure below comes from the change made;
  *   2. one expected cell changed (s1-valid-pinned to FAILED/1), gated: must exit 1 and report one cell
  *      that differs from the rule;
- *   3. one expected cell deleted (go-reference on s1-valid-pinned): must exit 1 before any verifier runs.
+ *   3. one expected cell deleted (go-reference on s1-valid-pinned): must exit 1 before any verifier runs;
+ *   4. one wrong rule step planted (pin-wrong-key "fails_at" set to reading), gated: must exit 1 and
+ *      report one cell, whose FAIL step is not a step of the reading clause;
+ *   5. one output gap listed that the output does not show (no metadata line on s1-valid-pinned),
+ *      gated: must exit 1 and report the gap as no longer applying.
+ * Then two runs of aga-verify's column (`npm run build` in independent-verifier/ first) through a
+ * wrapper that keeps its exit code but changes its output, gated, each of which must exit 1 and report
+ * cells that differ: 6. the metadata line removed; 7. "OVERALL: VERIFIED" printed as "OVERALL: FAILED".
  *
  *   node fixtures/negative/gate-control.mjs --vectors <dir>
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const AGA_VERIFY_CLI = resolve(HERE, '..', '..', 'independent-verifier', 'dist', 'aga-verify.mjs');
 const vi = process.argv.indexOf('--vectors');
 const VECTORS = vi === -1 ? undefined : process.argv[vi + 1];
 if (!VECTORS || process.argv.length !== 4) { console.error('usage: gate-control.mjs --vectors <dir>'); process.exit(2); }
@@ -32,9 +40,37 @@ const corpusWith = (name, change) => {
   writeFileSync(file, JSON.stringify(c, null, 2) + '\n', 'utf8');
   return file;
 };
-const run = (name, corpusFile) => spawnSync(process.execPath, [join(HERE, 'run.mjs'), '--vectors', VECTORS,
-  '--results', join(work, name), '--only', 'js-reference', '--gate', ...(corpusFile ? ['--corpus', corpusFile] : [])],
+const run = (name, corpusFile, only = ['--only', 'js-reference']) => spawnSync(process.execPath, [join(HERE, 'run.mjs'), '--vectors', VECTORS,
+  '--results', join(work, name), ...only, '--gate', ...(corpusFile ? ['--corpus', corpusFile] : [])],
 { encoding: 'utf8', timeout: 600000, maxBuffer: 64 * 1024 * 1024 });
+// A copy of the committed corpus with one top-level change.
+const corpusTopWith = (name, change) => {
+  const c = JSON.parse(JSON.stringify(committed));
+  change(c);
+  const file = join(work, `${name}.json`);
+  writeFileSync(file, JSON.stringify(c, null, 2) + '\n', 'utf8');
+  return file;
+};
+// A wrapper around aga-verify that keeps its exit code and applies `edit` (source text of a function
+// from the output text to the output text) to what it prints.
+const wrapper = (name, edit) => {
+  const file = join(work, `${name}.mjs`);
+  writeFileSync(file, [
+    "import { spawnSync } from 'node:child_process';",
+    `const r = spawnSync(process.execPath, [${JSON.stringify(AGA_VERIFY_CLI)}, ...process.argv.slice(2)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });`,
+    'const NL = String.fromCharCode(10);',
+    `const edit = ${edit};`,
+    "process.stdout.write(edit(r.stdout ?? '', NL));",
+    "process.stderr.write(r.stderr ?? '');",
+    'process.exit(r.status ?? 1);',
+    '',
+  ].join('\n'), 'utf8');
+  return file;
+};
+const differing = (r) => {
+  const m = /gate: (\d+) of \d+ cells held to the rule differ/.exec(r.stderr);
+  return m ? Number(m[1]) : 0;
+};
 
 let bad = 0;
 const check = (what, ok, detail) => { if (!ok) bad++; console.log(`${ok ? 'holds' : 'DOES NOT HOLD'}: ${what} (${detail})`); };
@@ -50,5 +86,34 @@ const deleted = run('deleted-cell', corpusWith('deleted-cell', (v) => { delete v
 check('one deleted expected cell stops the run', deleted.status === 1 && /has no expected cell for go-reference/.test(deleted.stderr),
   `exit ${deleted.status}; ${deleted.stderr.trim().split('\n').pop()}`);
 
+const wrongStep = run('wrong-step', corpusTopWith('wrong-step', (c) => {
+  const v = c.vectors.find((x) => x.id === 'pin-wrong-key');
+  if (!v || v.fails_at !== 'step 4') { console.error('gate control: pin-wrong-key is not the step 4 vector it was'); process.exit(1); }
+  v.fails_at = 'reading';
+}));
+check('one planted wrong rule step fails the gate', wrongStep.status === 1 && differing(wrongStep) === 1,
+  `exit ${wrongStep.status}; ${wrongStep.stderr.trim().split('\n').pop()}`);
+
+const staleGap = run('stale-gap', corpusTopWith('stale-gap', (c) => {
+  c.output_gaps = [...(c.output_gaps ?? []), { verifier: 'js-reference', vectors: ['s1-valid-pinned'], missing: ['metadata'], why: 'gate control' }];
+}));
+check('one listed gap the output does not show fails the gate', staleGap.status === 1 && /tracked output gap\(s\) no longer apply/.test(staleGap.stderr),
+  `exit ${staleGap.status}; ${staleGap.stderr.trim().split('\n').pop()}`);
+
+if (!existsSync(AGA_VERIFY_CLI)) {
+  check('aga-verify is built for the output controls', false, `missing ${AGA_VERIFY_CLI}`);
+} else {
+  const asIs = run('aga-verify-as-built', null, ['--only', 'aga-verify']);
+  check('aga-verify as built passes the gate', asIs.status === 0, `exit ${asIs.status}`);
+  const noMeta = run('no-metadata', null, ['--only', 'aga-verify', '--aga-verify-cli',
+    wrapper('no-metadata', "(s, NL) => s.split(NL).filter((l) => !l.startsWith('suite class:')).join(NL)")]);
+  check('aga-verify without its metadata line fails the gate', noMeta.status === 1 && differing(noMeta) >= 10,
+    `exit ${noMeta.status}; ${differing(noMeta)} cells differ`);
+  const flipped = run('flipped-verdict-line', null, ['--only', 'aga-verify', '--aga-verify-cli',
+    wrapper('flipped-verdict-line', "(s) => s.replace('OVERALL: VERIFIED', 'OVERALL: FAILED')")]);
+  check('aga-verify printing FAILED on exit 0 fails the gate', flipped.status === 1 && differing(flipped) >= 1,
+    `exit ${flipped.status}; ${differing(flipped)} cells differ`);
+}
+
 if (bad > 0) { console.error(`gate control: ${bad} check(s) do not hold`); process.exit(1); }
-console.log('gate control: the gate passes the committed corpus and fails a changed or deleted cell');
+console.log('gate control: the gate passes the committed corpus and fails a changed or deleted cell, a wrong rule step, a stale output gap, a missing metadata line and a verdict line that contradicts the exit code');

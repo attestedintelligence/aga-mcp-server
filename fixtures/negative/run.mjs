@@ -19,6 +19,20 @@
  * --source names that copy in the results. A verifier's result is its exit code, read as the rule's codes: 0 VERIFIED, 1 FAILED,
  * 2 USAGE, 3 UNSUPPORTED_PROFILE, 4 FAILED for policy. Any other exit, a signal or a timeout is ERROR.
  *
+ * For a verifier held to the rule, a cell meets the rule only when its exit code is the expected one
+ * AND its output says the same thing (VERIFICATION_RULE.md section 6):
+ *   - verdict line: exactly one ("OVERALL: <verdict>", or for aga-proxy verify a line that begins with
+ *     the verdict), naming the verdict its exit code means; after a usage error, no line says VERIFIED;
+ *   - failing steps: on VERIFIED no FAIL line and at least one PASS line; on exit 3 FAIL lines only for
+ *     suite_support or format_version_support; on exit 4 only for allow_list; on exit 1 at least one FAIL
+ *     line and every one a step of the rule step the vector's "fails_at" names (reading, step 1, step 4);
+ *   - metadata line: exactly one "suite class: ...; key trust: ...; time evidence: ...; continuity: ...";
+ *     on VERIFIED the suite class is that of the bundle's suite (corpus.json "suite_classes") and the key
+ *     trust is pinned exactly when a pin was given; on any other verdict the key trust is none.
+ * A line a verifier is known not to print yet is listed in corpus.json "output_gaps" and excused there;
+ * with --gate, a listed gap that the output no longer shows (the line is now printed) also fails the run,
+ * so the list cannot outlive the gap.
+ *
  * A verifier marked "needs": "node-mldsa" in corpus.json verifies S2 through node:crypto. Where the
  * Node.js running this harness has no ML-DSA, a vector's "without_node_mldsa" value is expected from
  * it instead of its expected cell. The harness probes node:crypto the way those verifiers do.
@@ -92,6 +106,45 @@ for (const v of corpus.vectors) {
     console.error(`corpus: vector ${v.id} has args that are not a list of strings`); process.exit(1);
   }
 }
+// The output contract (see the header). A vector with a FAILED/1 cell names the rule step that
+// decides it; the step names each verifier prints for that rule step are these.
+const STEP_SETS = {
+  reading: ['unambiguous_json'],
+  'step 1': ['suite_identifier', 'format_version', 'gateway_key_match'],
+  'step 4': ['structural', 'envelope_consistency', 'one_suite', 'proof_shape', 'receipt_signatures',
+    'chain_and_ordering', 'merkle_and_bijection', 'signed_checkpoint', 'gateway_key_match', 'verifier_exception'],
+};
+// At step 1 on a malformed pin, aga-proxy verify also prints its structural diagnostic of the bundle.
+const STEP1_DIAGNOSTIC = 'structural';
+const EXIT_STEPS = { 3: ['suite_support', 'format_version_support'], 4: ['allow_list'] };
+const VERDICT_WORD = { 0: 'VERIFIED', 1: 'FAILED', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
+const TIME_EVIDENCE = ['signer clock', 'service-asserted', 'third-party'];
+const SUITE_CLASSES = corpus.suite_classes;
+if (!SUITE_CLASSES || typeof SUITE_CLASSES !== 'object' || Object.keys(SUITE_CLASSES).length === 0
+  || !Object.values(SUITE_CLASSES).every((c) => typeof c === 'string' && c.length > 0)) {
+  console.error('corpus: "suite_classes" must map each suite identifier to its class'); process.exit(1);
+}
+for (const v of corpus.vectors) {
+  const cells = [...Object.values(v.expected), ...(v.without_node_mldsa ? [v.without_node_mldsa] : [])];
+  const needs = cells.includes('FAILED/1');
+  if (needs !== (v.fails_at !== undefined) || (needs && !Object.prototype.hasOwnProperty.call(STEP_SETS, v.fails_at))) {
+    console.error(`corpus: vector ${v.id} ${needs ? `needs "fails_at" (one of ${Object.keys(STEP_SETS).join(', ')})` : 'has "fails_at" but no FAILED/1 cell'}`);
+    process.exit(1);
+  }
+}
+// Tracked output gaps: key "verifier|vector|kind"; "needed" is set when the output shows the gap.
+const GAP_KINDS = ['verdict', 'step', 'metadata'];
+const GAPS = new Map();
+const vectorIds = new Set(corpus.vectors.map((v) => v.id));
+for (const g of corpus.output_gaps ?? []) {
+  if (!HELD.includes(g.verifier) || !Array.isArray(g.vectors) || !g.vectors.every((id) => vectorIds.has(id))
+    || !Array.isArray(g.missing) || g.missing.length === 0 || !g.missing.every((k) => GAP_KINDS.includes(k))
+    || typeof g.why !== 'string' || g.why.length === 0) {
+    console.error(`corpus: an output gap is malformed (${JSON.stringify(g).slice(0, 200)})`); process.exit(1);
+  }
+  for (const id of g.vectors) for (const kind of g.missing) GAPS.set(`${g.verifier}|${id}|${kind}`, { needed: false });
+}
+
 // The expected cell for verifier id on vector v, on this Node.js.
 const expectedFor = (v, id) => {
   if (!Object.prototype.hasOwnProperty.call(v.expected, id)) return null;
@@ -141,6 +194,69 @@ if (ONLY && (ONLY.length === 0 || !ONLY.every((id) => order.includes(id)))) {
 for (const id of order) if (!selected(id) && !VERIFIERS[id].skip) VERIFIERS[id].skip = 'not selected (--only)';
 
 const NAMES = { 0: 'VERIFIED', 1: 'FAILED', 2: 'USAGE', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
+
+// The envelope's suite of a vector, for the suite class a VERIFIED result must report.
+const envelopeSuite = (file) => {
+  try { const b = JSON.parse(readFileSync(file, 'utf8')); return typeof b?.algorithm === 'string' ? b.algorithm : null; }
+  catch { return null; }
+};
+
+// What a held verifier's output says, against the contract in the header. Returns the differences.
+function checkOutput(id, v, file, pin, status, stdout) {
+  const problems = [];
+  const gap = (kind) => {
+    const g = GAPS.get(`${id}|${v.id}|${kind}`);
+    if (g) g.needed = true;
+    return Boolean(g);
+  };
+  const lines = (stdout ?? '').split(/\r?\n/).map((s) => s.trim());
+  if (status === 2) {
+    if (lines.some((l) => /^(OVERALL: )?VERIFIED\b/.test(l))) problems.push('a usage error printed a VERIFIED line');
+    return problems;
+  }
+  const verdictRe = id === 'runtime' ? /^(VERIFIED|FAILED|UNSUPPORTED_PROFILE)\b/ : /^OVERALL: (VERIFIED|FAILED|UNSUPPORTED_PROFILE)\b/;
+  const verdicts = lines.map((l) => verdictRe.exec(l)).filter(Boolean).map((m) => m[1]);
+  if (verdicts.length === 0) { if (!gap('verdict')) problems.push('no verdict line'); }
+  else if (verdicts.length > 1) problems.push(`${verdicts.length} verdict lines`);
+  else if (verdicts[0] !== VERDICT_WORD[status]) problems.push(`verdict line says ${verdicts[0]}, exit ${status} means ${VERDICT_WORD[status]}`);
+
+  const steps = lines.map((l) => /^(PASS|FAIL)\s+([a-z0-9_]+)$/.exec(l)).filter(Boolean);
+  const fails = steps.filter((m) => m[1] === 'FAIL').map((m) => m[2]);
+  if (status === 0) {
+    if (fails.length) problems.push(`FAIL line on a VERIFIED result: ${fails.join(', ')}`);
+    if (steps.length === 0) problems.push('no step line');
+  } else {
+    const allowed = status === 1 ? (v.fails_at ? STEP_SETS[v.fails_at] : null) : EXIT_STEPS[status];
+    if (fails.length === 0) { if (!gap('step')) problems.push('no FAIL step line'); }
+    else if (allowed) {
+      const diagnostic = status === 1 && v.fails_at === 'step 1' ? [STEP1_DIAGNOSTIC] : [];
+      const outside = fails.filter((n) => !allowed.includes(n) && !diagnostic.includes(n));
+      if (outside.length) problems.push(`FAIL step ${outside.join(', ')} is not a step of ${status === 1 ? v.fails_at : `exit ${status}`}`);
+      if (diagnostic.length && !fails.some((n) => allowed.includes(n))) problems.push('no FAIL line for a step 1 check');
+    }
+  }
+
+  const metas = lines.filter((l) => l.startsWith('suite class:'));
+  if (metas.length === 0) { if (!gap('metadata')) problems.push('no metadata line'); }
+  else if (metas.length > 1) problems.push(`${metas.length} metadata lines`);
+  else {
+    const m = /^suite class: ([^;]+); key trust: ([^;]+); time evidence: ([^;]+); continuity: (.+)$/.exec(metas[0]);
+    if (!m) problems.push('metadata line is not "suite class: ...; key trust: ...; time evidence: ...; continuity: ..."');
+    else {
+      const [, cls, trust, time] = m;
+      if (!['unknown', ...Object.values(SUITE_CLASSES)].includes(cls)) problems.push(`suite class ${cls} is not a class`);
+      if (!TIME_EVIDENCE.includes(time)) problems.push(`time evidence ${time} is not one the rule names`);
+      if (status === 0) {
+        const want = SUITE_CLASSES[envelopeSuite(file)];
+        if (cls !== want) problems.push(`suite class ${cls} on a VERIFIED bundle of class ${want ?? 'unknown'}`);
+        const wantTrust = pin === null ? 'none' : 'pinned';
+        if (trust !== wantTrust) problems.push(`key trust ${trust} on a VERIFIED result ${pin === null ? 'without' : 'with'} a pin`);
+      } else if (trust !== 'none') problems.push(`key trust ${trust} on a ${VERDICT_WORD[status]} result`);
+    }
+  }
+  return problems;
+}
+
 const rows = [];
 let errors = 0;
 for (const v of corpus.vectors) {
@@ -163,7 +279,10 @@ for (const v of corpus.vectors) {
     }
     const said = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.split('\n').map((s) => s.trim()).filter(Boolean)
       .filter((s) => /OVERALL|VERIFIED|FAILED|UNSUPPORTED|error|usage/i.test(s)).pop() ?? '';
-    cells[id] = { observed, predicted: predictedFor(id), expected: expectedFor(v, id), said: said.slice(0, 300) };
+    const expected = expectedFor(v, id);
+    const output = expected !== null && r.status in NAMES ? checkOutput(id, v, file, pins[v.id], r.status, r.stdout) : [];
+    const fails = (r.stdout ?? '').split(/\r?\n/).map((s) => /^FAIL\s+([a-z0-9_]+)$/.exec(s.trim())).filter(Boolean).map((m) => m[1]);
+    cells[id] = { observed, predicted: predictedFor(id), expected, output, fails, said: said.slice(0, 300) };
   }
   rows.push({ id: v.id, cells });
 }
@@ -174,10 +293,11 @@ const observedIn = (vector, id) => rows.find((r) => r.id === vector).cells[id].o
 const controlsHold = controlIds.every((id) => observedIn('s1-valid-pinned', id) === 'VERIFIED/0'
   && observedIn('pin-wrong-key', id) === 'FAILED/1');
 
-let predictedCells = 0, predictedMatch = 0, heldCells = 0, heldMatch = 0;
+let predictedCells = 0, predictedMatch = 0, heldCells = 0, heldMatch = 0, outputDiffers = 0, byException = 0;
 const short = { 'VERIFIED/0': 'V 0', 'FAILED/1': 'F 1', 'USAGE/2': 'U 2', 'UNSUPPORTED_PROFILE/3': 'S 3', 'FAILED/4': 'F 4', NOT_RUN: 'not run' };
 const show = (s) => short[s] ?? s;
 const table = [];
+const outputLines = [];
 for (const row of rows) {
   const out = [];
   for (const id of order) {
@@ -188,8 +308,15 @@ for (const row of rows) {
     const asPredicted = !hasPrediction || c.observed === c.predicted;
     if (hasPrediction && asPredicted) predictedMatch++;
     let held = true;
-    if (c.expected !== null) { heldCells++; held = c.observed === c.expected; if (held) heldMatch++; }
+    if (c.expected !== null) {
+      heldCells++;
+      if (c.output.length) { outputDiffers++; outputLines.push(`- \`${row.id}\`, ${id}: ${c.output.join('; ')}`); }
+      held = c.observed === c.expected && c.output.length === 0;
+      if (held) heldMatch++;
+      if (c.fails.includes('verifier_exception')) byException++;
+    }
     let cell = show(c.observed);
+    if (c.output.length) cell += ' (output)';
     if (!held) cell = `**${cell}**`;
     if (!asPredicted) cell += ` (predicted ${show(c.predicted)})`;
     out.push(cell);
@@ -199,6 +326,13 @@ for (const row of rows) {
 // Every held verifier that ran must have given a cell on every vector.
 const heldRun = HELD.filter((id) => !VERIFIERS[id].skip).length;
 const heldComplete = heldCells === corpus.vectors.length * heldRun;
+// A listed gap whose verifier ran that vector, and whose output now shows the line, is stale.
+const stale = [...GAPS].filter(([key, g]) => {
+  const [id, vector] = key.split('|');
+  const c = rows.find((r) => r.id === vector).cells[id];
+  return c.observed !== 'NOT_RUN' && !c.observed.startsWith('ERROR') && !g.needed;
+}).map(([key]) => key);
+const gapsUsed = [...GAPS.values()].filter((g) => g.needed).length;
 
 const sh = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8' }).trim(); } catch { return 'unknown'; } };
 const commit = process.env.GITHUB_SHA || sh('git', ['-C', ROOT, 'rev-parse', 'HEAD']);
@@ -208,13 +342,14 @@ const md = [
   `Commit \`${commit}\`; Node ${process.version} (ML-DSA in node:crypto: ${NODE_HAS_MLDSA ? 'yes' : 'no'}); ${sh('go', ['version'])}; ${sh('python3', ['--version'])}; run ${new Date().toISOString()}; ${GATE ? 'gating on the rule' : 'observing'}.`,
   ...(ONLY ? ['', `Verifiers run: ${ONLY.join(', ')}.${SOURCE ? ` Source: ${SOURCE}.` : ''}`] : (SOURCE ? ['', `Source: ${SOURCE}.`] : [])),
   '',
-  `Each cell is the verdict and exit code the verifier returned (V verified, F failed, U usage error, S unsupported profile). Bold: differs from what VERIFICATION_RULE.md expects (Python columns are not held to the rule).${NODE_HAS_MLDSA ? '' : ' This Node.js has no ML-DSA, so aga-verify and the JS reference are expected to return S 3 on the S2 vectors that give "without_node_mldsa".'} "(predicted ...)": differs from the prediction filed before the first run.`,
+  `Each cell is the verdict and exit code the verifier returned (V verified, F failed, U usage error, S unsupported profile). Bold: differs from what VERIFICATION_RULE.md expects, in its exit code or in its output (Python columns are not held to the rule). "(output)": the verdict line, the failing step names or the metadata line differ from the contract in run.mjs's header; the differences are listed under the table.${NODE_HAS_MLDSA ? '' : ' This Node.js has no ML-DSA, so aga-verify and the JS reference are expected to return S 3 on the S2 vectors that give "without_node_mldsa".'} "(predicted ...)": differs from the prediction filed before the first run.`,
   '',
   `| Vector | ${order.join(' | ')} |`,
   `|---|${order.map(() => '---').join('|')}|`,
   ...table,
   '',
-  `Observed equals predicted in ${predictedMatch} of ${predictedCells} cells run that have a prediction (vectors added after the first run have none). Observed meets the rule in ${heldMatch} of ${heldCells} cells held to it (${corpus.vectors.length} vectors, ${heldRun} held verifiers run${heldComplete ? '' : '; INCOMPLETE'}). Verifier errors: ${errors}. Controls in ${ONLY ? controlIds.join(', ') : 'the JS reference'}: ${controlsHold ? 'hold' : 'DO NOT HOLD'}. ML-DSA probe: ${probeHolds ? 'holds' : 'FOUND NOTHING on a Node.js that has ML-DSA'}.`,
+  ...(outputLines.length ? ['Output differences:', '', ...outputLines, ''] : []),
+  `Observed equals predicted in ${predictedMatch} of ${predictedCells} cells run that have a prediction (vectors added after the first run have none). Observed meets the rule in ${heldMatch} of ${heldCells} cells held to it (${corpus.vectors.length} vectors, ${heldRun} held verifiers run${heldComplete ? '' : '; INCOMPLETE'}); the output differs in ${outputDiffers} of them. Held cells decided by a caught exception (FAIL verifier_exception): ${byException}. Tracked output gaps: ${gapsUsed} shown by the output, ${stale.length} no longer shown${stale.length ? ` (${stale.join(', ')})` : ''}. Verifier errors: ${errors}. Controls in ${ONLY ? controlIds.join(', ') : 'the JS reference'}: ${controlsHold ? 'hold' : 'DO NOT HOLD'}. ML-DSA probe: ${probeHolds ? 'holds' : 'FOUND NOTHING on a Node.js that has ML-DSA'}.`,
   '',
 ].join('\n');
 
@@ -225,5 +360,9 @@ console.log(md);
 if (errors > 0 || !controlsHold || !probeHolds || !heldComplete) process.exit(1);
 if (GATE && heldMatch !== heldCells) {
   console.error(`gate: ${heldCells - heldMatch} of ${heldCells} cells held to the rule differ from it`);
+  process.exit(1);
+}
+if (GATE && stale.length) {
+  console.error(`gate: ${stale.length} tracked output gap(s) no longer apply; remove them from corpus.json: ${stale.join(', ')}`);
   process.exit(1);
 }
