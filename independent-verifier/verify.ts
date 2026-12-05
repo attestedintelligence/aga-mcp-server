@@ -334,7 +334,8 @@ export function verifySepBundle(bundle: unknown, expectedPublicKey?: string, opt
   let chain = receipts.length > 0;
   let prevTs = '';
   for (let i = 0; i < receipts.length; i++) {
-    if ((receipts[i].previous_receipt_hash || '') !== (i === 0 ? '' : leaves[i - 1])) chain = false;
+    // Compared as it is: the first receipt's value is the empty string, and null, false or 0 is not.
+    if (receipts[i].previous_receipt_hash !== (i === 0 ? '' : leaves[i - 1])) chain = false;
     // request_id is the upstream request id (string|number|null), informational, NOT a sequence
     // counter. Ordering is enforced cryptographically by the chain linkage above; timestamps add
     // a strict non-decreasing check. A non-canonical ts is a FAILURE, not silently skipped.

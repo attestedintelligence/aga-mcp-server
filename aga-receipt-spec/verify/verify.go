@@ -977,8 +977,11 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 			}
 		}
 	}
-	pub, _ := asString(bundle["public_key"])
-	bundleGatewayID, _ := asString(bundle["gateway_id"])
+	// Every member read below as a string is read with its type checked: a member of another type,
+	// or a missing one, fails the step that reads it. It never reads as "" (which would equal
+	// another missing member, or the first receipt's empty previous_receipt_hash).
+	pub, pubOK := asString(bundle["public_key"])
+	bundleGatewayID, bundleGatewayIDOK := asString(bundle["gateway_id"])
 	cp, cpIsMap := asMap(bundle["checkpoint"])
 
 	// §6.1 structural floor, incl. STRICT receipt schema (D1): every receipt must
@@ -998,24 +1001,24 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 	// One suite: every receipt and the checkpoint name the envelope's suite.
 	oneSuite := len(receipts) > 0 && cpIsMap
 	for _, r := range receipts {
-		if ra, _ := asString(r["algorithm"]); r == nil || ra != bundleAlgo {
+		if ra, raOK := asString(r["algorithm"]); r == nil || !raOK || ra != bundleAlgo {
 			oneSuite = false
 		}
 	}
-	if ca, _ := asString(cp["algorithm"]); ca != bundleAlgo {
+	if ca, caOK := asString(cp["algorithm"]); !caOK || ca != bundleAlgo {
 		oneSuite = false
 	}
 	add("one_suite", oneSuite)
 
 	// §6.2 receipt signatures
-	recSigs := len(receipts) > 0
+	recSigs := len(receipts) > 0 && pubOK
 	for _, r := range receipts {
 		if r == nil {
 			recSigs = false
 			continue
 		}
-		sig, _ := asString(r["signature"])
-		if !su.sigOK(pub, canon(strip(r, "signature")), sig) {
+		sig, sigOK := asString(r["signature"])
+		if !sigOK || !su.sigOK(pub, canon(strip(r, "signature")), sig) {
 			recSigs = false
 		}
 	}
@@ -1050,8 +1053,10 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 		if i > 0 {
 			expectPrev = leaves[i-1]
 		}
-		prev, _ := asString(r["previous_receipt_hash"]) // missing -> "" (|| '' in engine)
-		if prev != expectPrev {
+		// The first receipt's previous_receipt_hash is the empty STRING: null, false, 0 or a missing
+		// member is not.
+		prev, prevOK := asString(r["previous_receipt_hash"])
+		if !prevOK || prev != expectPrev {
 			chain = false
 		}
 		if !validTimestamp(r["timestamp"]) {
@@ -1059,8 +1064,8 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 			havePrev = false // no usable anchor for the next receipt's ordering
 			continue
 		}
-		tsStr, _ := asString(r["timestamp"]) // validTimestamp guarantees string
-		if havePrev && tsStr < prevTs {      // lexicographic; EQUAL allowed
+		tsStr := r["timestamp"].(string) // validTimestamp has checked that it is a string
+		if havePrev && tsStr < prevTs {  // lexicographic; EQUAL allowed
 			chain = false
 		}
 		prevTs = tsStr
@@ -1094,13 +1099,16 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 			recomputed = "" // null in engine
 			merkle = false
 		}
-		leafHashField, _ := asString(p["leaf_hash"])
-		if recomputed == "" || recomputed != leafHashField {
+		leafHashField, leafHashOK := asString(p["leaf_hash"])
+		if !leafHashOK || recomputed == "" || recomputed != leafHashField {
 			merkle = false
 		}
 		// walk siblings/directions
 		cur := leafHashField
-		sibs, _ := asSlice(p["siblings"])
+		sibs, sibsIsArr := asSlice(p["siblings"])
+		if !sibsIsArr {
+			merkle = false
+		}
 		dirs, dirsIsArr := asSlice(p["directions"])
 		// C1 MERKLE DIRECTIONS STRICTNESS: directions is UNSIGNED, so a rewritten
 		// token like "right"->"RIGHT" must not silently walk to the correct root via
@@ -1133,6 +1141,8 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 		if !dirsWellFormed || !sibsWellFormed {
 			merkle = false
 		}
+		// The walk reads siblings and directions unchecked: when any is not a string,
+		// sibsWellFormed or dirsWellFormed above has already failed this step.
 		for j := 0; j < len(sibs); j++ {
 			sib, _ := asString(sibs[j])
 			dir := ""
@@ -1146,8 +1156,8 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 			}
 		}
 		// D4: the proof's own claimed merkle_root must equal what it walks to.
-		claimedRoot, _ := asString(p["merkle_root"])
-		if claimedRoot != cur {
+		claimedRoot, claimedRootOK := asString(p["merkle_root"])
+		if !claimedRootOK || claimedRoot != cur {
 			merkle = false
 		}
 		if !rootSet {
@@ -1171,16 +1181,17 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 	// binding.
 	cpOK := false
 	if cpIsMap && hasExactKeys(cp, sepCheckpointFields) {
-		cpAlgo, _ := asString(cp["algorithm"])
-		sig, _ := asString(cp["signature"])
-		mr, _ := asString(cp["merkle_root"])
-		hlh, _ := asString(cp["head_leaf_hash"])
+		cpAlgo, cpAlgoOK := asString(cp["algorithm"])
+		sig, sigOK := asString(cp["signature"])
+		mr, mrOK := asString(cp["merkle_root"])
+		hlh, hlhOK := asString(cp["head_leaf_hash"])
 		lc, lcOK := numToInt(cp["leaf_count"])
 		lastLeaf := ""
 		if len(leaves) > 0 {
 			lastLeaf = leaves[len(leaves)-1]
 		}
-		cpOK = cpAlgo == bundleAlgo &&
+		cpOK = cpAlgoOK && sigOK && mrOK && hlhOK && pubOK &&
+			cpAlgo == bundleAlgo &&
 			su.sigOK(pub, canon(strip(cp, "signature")), sig) &&
 			rootSet && mr == root &&
 			lcOK && lc == len(receipts) &&
@@ -1191,28 +1202,29 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 	// §6.5b envelope consistency (D5): per-receipt identity + the UNSIGNED envelope
 	// must agree with the signed/recomputed values, so nothing outside the signed
 	// objects can mislead a consumer that reads the envelope.
-	envelopeOK := len(receipts) > 0
+	envelopeOK := len(receipts) > 0 && pubOK && bundleGatewayIDOK
 	for _, r := range receipts {
 		if r == nil {
 			envelopeOK = false
 			continue
 		}
-		rPub, _ := asString(r["public_key"])
-		if rPub != pub { // every receipt signed under the bundle key
+		rPub, rPubOK := asString(r["public_key"])
+		if !rPubOK || rPub != pub { // every receipt signed under the bundle key
 			envelopeOK = false
 		}
-		rGw, _ := asString(r["gateway_id"])
-		if rGw != bundleGatewayID { // receipts <-> envelope gateway_id
+		rGw, rGwOK := asString(r["gateway_id"])
+		if !rGwOK || rGw != bundleGatewayID { // receipts <-> envelope gateway_id
 			envelopeOK = false
 		}
 	}
-	cpGatewayID := ""
-	cpGeneratedAt := ""
+	cpGatewayID, cpGatewayIDOK := "", false
+	cpGeneratedAt, cpGeneratedAtOK := "", false
 	if cpIsMap {
-		cpGatewayID, _ = asString(cp["gateway_id"])
-		cpGeneratedAt, _ = asString(cp["generated_at"])
-	} else {
-		envelopeOK = false // no checkpoint object => cannot agree with envelope
+		cpGatewayID, cpGatewayIDOK = asString(cp["gateway_id"])
+		cpGeneratedAt, cpGeneratedAtOK = asString(cp["generated_at"])
+	}
+	if !cpGatewayIDOK || !cpGeneratedAtOK { // no checkpoint object, or a member that is not a string
+		envelopeOK = false
 	}
 	if cpGatewayID != bundleGatewayID { // checkpoint <-> envelope gateway_id
 		envelopeOK = false
@@ -1221,12 +1233,12 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 	// (equal by construction). This closes an unsigned-envelope generated_at lie.
 	// bundle_id / schema_version / policy_reference / offline_capable are NOT bound
 	// (no signed counterpart; documented residual).
-	bundleGeneratedAt, _ := asString(bundle["generated_at"])
-	if bundleGeneratedAt != cpGeneratedAt {
+	bundleGeneratedAt, bundleGeneratedAtOK := asString(bundle["generated_at"])
+	if !bundleGeneratedAtOK || bundleGeneratedAt != cpGeneratedAt {
 		envelopeOK = false
 	}
-	bundleMerkleRoot, _ := asString(bundle["merkle_root"])
-	if !rootSet || bundleMerkleRoot != root { // envelope merkle_root <-> recomputed
+	bundleMerkleRoot, bundleMerkleRootOK := asString(bundle["merkle_root"])
+	if !bundleMerkleRootOK || !rootSet || bundleMerkleRoot != root { // envelope merkle_root <-> recomputed
 		envelopeOK = false
 	}
 	add("envelope_consistency", envelopeOK)

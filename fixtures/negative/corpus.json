@@ -1449,6 +1449,111 @@
         "go-reference": "VERIFIED/0",
         "go-v2": "VERIFIED/0"
       }
+    },
+    {
+      "id": "prev-hash-null",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 6.3 (the first previous_receipt_hash is the empty string); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-05",
+      "construction": "A two-receipt S1 bundle whose first receipt is signed with previous_receipt_hash null; everything else is rebuilt over it.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "prev-hash-false",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 6.3; section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-05",
+      "construction": "As prev-hash-null, with false.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "prev-hash-zero",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 6.3; section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-05",
+      "construction": "As prev-hash-null, with the number 0.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "prev-hash-true",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 6.3; section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-05",
+      "construction": "As prev-hash-null, with true.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "gateway-id-empty-envelope-number",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 6.5b (envelope consistency); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-05",
+      "construction": "An S1 bundle whose receipts and checkpoint are signed with gateway_id the empty string; the unsigned envelope gateway_id is then set to the number 123.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "gateway-id-signed-numbers",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 6.5b; section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-05",
+      "construction": "An S1 bundle whose two receipts are signed with gateway_id 1 and 2 and whose checkpoint is signed with gateway_id 3; the envelope gateway_id is the empty string.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "generated-at-empty-envelope-absent",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 6.5b; section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-05",
+      "construction": "An S1 bundle whose checkpoint is signed with generated_at the empty string; the envelope has no generated_at member.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
     }
   ]
 }

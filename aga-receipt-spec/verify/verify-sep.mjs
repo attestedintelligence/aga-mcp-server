@@ -272,7 +272,8 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
     let prevTs = null;
     for (let i = 0; i < receipts.length; i++) {
       const expectPrev = i === 0 ? '' : leaves[i - 1];
-      if ((receipts[i].previous_receipt_hash || '') !== expectPrev) chain = false;
+      // Compared as it is: the first receipt's value is the empty string, and null, false or 0 is not.
+      if (receipts[i].previous_receipt_hash !== expectPrev) chain = false;
       // Ordering is enforced cryptographically by the chain linkage above. request_id is the
       // upstream request id (string|number|null), informational, NOT a sequence counter.
       // Canonical timestamps: a ts that fails the regex or calendar-range check is a failure, and

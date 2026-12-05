@@ -448,6 +448,34 @@ add('num-request-id-overflow', withNumberLiteral('1e400'), ED.publicKeyHex);
 add('num-request-id-safe-integer-valid',
   verifiesInLibrary('num-request-id-safe-integer-valid', build(ED, { receiptOver: (i) => (i === 0 ? { request_id: 2 } : {}) })), ED.publicKeyHex);
 
+// The library returns FAILED (reason verification), whichever step-4 checks fail.
+function failsInLibrary(id, bundle, pin = bundle.public_key) {
+  const r = verifySepBundle(bundle, pin);
+  if (r.verdict !== 'FAILED' || r.reason !== 'verification') throw new Error(`${id}: the library returned ${r.verdict} (${r.reason})`);
+  return bundle;
+}
+
+// Member types. A member that should be a string read as the empty string when it was null, false,
+// 0, another type or missing. Each bundle below is consistent under that reading and must fail.
+for (const [id, value] of [['prev-hash-null', null], ['prev-hash-false', false], ['prev-hash-zero', 0], ['prev-hash-true', true]]) {
+  add(id, failsInLibrary(id, build(ED, { receiptOver: (i) => (i === 0 ? { previous_receipt_hash: value } : {}) })), ED.publicKeyHex);
+}
+{
+  const b = build(ED, { receiptOver: () => ({ gateway_id: '' }), cpOver: { gateway_id: '' } });
+  b.gateway_id = 123;
+  add('gateway-id-empty-envelope-number', failsInLibrary('gateway-id-empty-envelope-number', b), ED.publicKeyHex);
+}
+{
+  const b = build(ED, { receiptOver: (i) => ({ gateway_id: i + 1 }), cpOver: { gateway_id: 3 } });
+  b.gateway_id = '';
+  add('gateway-id-signed-numbers', failsInLibrary('gateway-id-signed-numbers', b), ED.publicKeyHex);
+}
+{
+  const b = build(ED, { cpOver: { generated_at: '' } });
+  delete b.generated_at;
+  add('generated-at-empty-envelope-absent', failsInLibrary('generated-at-empty-envelope-absent', b), ED.publicKeyHex);
+}
+
 // Every corpus id is generated, and nothing else.
 const ids = corpus.vectors.map((v) => v.id);
 const missing = ids.filter((id) => !vectors.has(id));

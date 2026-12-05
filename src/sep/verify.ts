@@ -240,7 +240,8 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
     let prevTs: string | null = null;
     for (let i = 0; i < receipts.length; i++) {
       const expectPrev = i === 0 ? '' : leaves[i - 1];
-      if ((receipts[i].previous_receipt_hash || '') !== expectPrev) chain = false;
+      // Compared as it is: the first receipt's value is the empty string, and null, false or 0 is not.
+      if (receipts[i].previous_receipt_hash !== expectPrev) chain = false;
       const ts = receipts[i].timestamp;
       if (!isValidTimestamp(ts)) chain = false;
       else { if (prevTs !== null && ts < prevTs) chain = false; prevTs = ts; }
