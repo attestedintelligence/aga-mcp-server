@@ -101,6 +101,12 @@ describe('JS reference: library contract kept for its callers', () => {
     expect(parseAllowList('a,,b')).toBeNull();
   });
 
+  it('an allow-list that is not an array of strings is a usage error, never a substring match', () => {
+    expect(verifySepBundle(s1(), PIN, { allow: ['Ed25519-SHA256-JCS'] }).verdict).toBe('VERIFIED');
+    // The S2 identifier contains the S1 identifier, so a string would admit S1 through `includes`.
+    expect(() => verifySepBundle(s1(), PIN, { allow: S2 })).toThrow(TypeError);
+    expect(() => verifySepBundle(s1(), PIN, { allow: [42] })).toThrow(TypeError);
+  });
   it('the allow-list refuses a classical bundle with reason policy, exit code 4', () => {
     const r = verifySepBundle(s1(), PIN, { allow: parseAllowList('post-quantum') });
     expect(r.verdict).toBe('FAILED');

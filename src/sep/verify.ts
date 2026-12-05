@@ -169,6 +169,15 @@ const canonicalTree = (leaves: readonly string[]): { root: string; proofs: Array
 };
 const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** A caller's suite list must be an array of strings. A string would pass `includes` by substring
+ *  ('ML-DSA-65+Ed25519-SHA256-JCS'.includes('Ed25519-SHA256-JCS') is true), so it is a usage error. */
+function suiteList(v: unknown, name: string): readonly string[] {
+  if (!Array.isArray(v) || !v.every((s) => typeof s === 'string')) {
+    throw new TypeError(`verifySepBundle: opts.${name} must be an array of suite identifier strings`);
+  }
+  return v;
+}
+
 /** Rule section 4, step 4: exactly the five proof members, siblings and directions arrays of equal
  *  length (present and empty in a one-receipt bundle), each sibling 64 lowercase hex, each direction
  *  the string "left" or "right". */
@@ -191,8 +200,8 @@ const isStructural = (envelope: Record<string, unknown>, algorithm: string): boo
 };
 
 export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: VerifyOptions): SepVerificationResult {
-  const supported = opts?.supportedProfiles ?? ALL_PROFILES;
-  const allow = opts?.allow ?? ALLOW_LISTS['legacy-ok'];
+  const supported = suiteList(opts?.supportedProfiles ?? ALL_PROFILES, 'supportedProfiles');
+  const allow = suiteList(opts?.allow ?? ALLOW_LISTS['legacy-ok'], 'allow');
   const pinned = expectedPublicKey !== undefined;
   const envelope: Record<string, unknown> =
     bundle !== null && typeof bundle === 'object' && !Array.isArray(bundle) ? bundle : {};

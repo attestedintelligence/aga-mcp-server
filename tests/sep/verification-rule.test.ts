@@ -72,6 +72,13 @@ describe('the allow-list (rule section 4, step 3)', () => {
     expect(verifySepBundle(build(HY), undefined, { supportedProfiles: [ALG_ED25519], allow: [ALG_ED25519] }).verdict)
       .toBe('UNSUPPORTED_PROFILE');
   });
+  it('a suite list that is not an array of strings is a usage error, never a substring match', () => {
+    expect(verifySepBundle(build(ED), ED.publicKeyHex, { allow: [ALG_ED25519] }).verdict).toBe('VERIFIED');
+    // The S2 identifier contains the S1 identifier, so a string would admit S1 through `includes`.
+    expect(() => verifySepBundle(build(ED), ED.publicKeyHex, { allow: ALG_HYBRID as any })).toThrow(TypeError);
+    expect(() => verifySepBundle(build(ED), ED.publicKeyHex, { supportedProfiles: ALG_HYBRID as any })).toThrow(TypeError);
+    expect(() => verifySepBundle(build(ED), ED.publicKeyHex, { allow: [42] as any })).toThrow(TypeError);
+  });
   it('parses the shorthands and explicit lists, and refuses malformed ones', () => {
     expect(parseAllowList('legacy-ok')).toEqual([ALG_ED25519, ALG_HYBRID]);
     expect(parseAllowList('post-quantum')).toEqual([ALG_HYBRID]);

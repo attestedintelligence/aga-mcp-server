@@ -295,8 +295,17 @@ function structuralOk(env: Record<string, any>, suite: Suite): boolean {
  * §6 for step 4). A repeated member name cannot be seen in a parsed value: verifyEvidenceBundle, which
  * takes the text, rejects it.
  */
+/** A caller's allow-list must be an array of strings. A string would pass `includes` by substring
+ *  ('ML-DSA-65+Ed25519-SHA256-JCS'.includes('Ed25519-SHA256-JCS') is true), so it is a usage error. */
+function suiteList(v: unknown, name: string): readonly string[] {
+  if (!Array.isArray(v) || !v.every((s) => typeof s === 'string')) {
+    throw new TypeError(`verifySepBundle: opts.${name} must be an array of suite identifier strings`);
+  }
+  return v;
+}
+
 export function verifySepBundle(bundle: unknown, expectedPublicKey?: string, opts: VerifyOptions = {}): VerificationResult {
-  const allow = opts.allow ?? ALLOW_LISTS['legacy-ok'];
+  const allow = suiteList(opts.allow ?? ALLOW_LISTS['legacy-ok'], 'allow');
   const pinned = expectedPublicKey !== undefined;
   const env: Record<string, any> = isObject(bundle) ? bundle : {};
   const alg: unknown = env.algorithm;

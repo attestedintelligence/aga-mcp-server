@@ -89,6 +89,13 @@ describe('the rule on parsed values', () => {
     expect(exitCodeFor(r)).toBe(4);
   });
 
+  it('an allow-list that is not an array of strings is a usage error, never a substring match', () => {
+    expect(verifySepBundle(s1(), PIN, { allow: ['Ed25519-SHA256-JCS'] }).verdict).toBe('VERIFIED');
+    // The S2 identifier contains the S1 identifier, so a string would admit S1 through `includes`.
+    expect(() => verifySepBundle(s1(), PIN, { allow: 'ML-DSA-65+Ed25519-SHA256-JCS' as any })).toThrow(TypeError);
+    expect(() => verifySepBundle(s1(), PIN, { allow: [42] as any })).toThrow(TypeError);
+  });
+
   it('a format version not registered is UNSUPPORTED_PROFILE even when the allow-list would refuse the suite', () => {
     const b = s1(); b.schema_version = '3.0';
     const r = verifySepBundle(b, PIN, { allow: ['ML-DSA-65+Ed25519-SHA256-JCS'] });

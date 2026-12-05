@@ -236,8 +236,17 @@ const structuralOk = (env, suite) => {
  * timeEvidence, continuity, steps:{name,ok}[] }. A repeated member name cannot be seen in a parsed
  * value: use verifySepBundleText when the bytes are available.
  */
+// A caller's allow-list must be an array of strings. A string would pass `includes` by substring
+// ('ML-DSA-65+Ed25519-SHA256-JCS'.includes('Ed25519-SHA256-JCS') is true), so it is a usage error.
+function suiteList(v, name) {
+  if (!Array.isArray(v) || !v.every((s) => typeof s === 'string')) {
+    throw new TypeError(`verifySepBundle: opts.${name} must be an array of suite identifier strings`);
+  }
+  return v;
+}
+
 export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
-  const allow = opts.allow ?? ALLOW_LISTS['legacy-ok'];
+  const allow = suiteList(opts.allow ?? ALLOW_LISTS['legacy-ok'], 'allow');
   // Only an omitted pin (undefined) means "no pin". Any other value, null included, is a pin and is
   // judged at step 1, as in src/sep/verify.ts and aga-verify, so a caller's failed key lookup can
   // never turn into an integrity-only check.
