@@ -6,17 +6,19 @@ Verifiable decision records for AI agents: each recorded tool-call decision is a
 [![PyPI](https://img.shields.io/pypi/v/aga-governance)](https://pypi.org/project/aga-governance/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/attestedintelligence/aga-mcp-server/blob/main/LICENSE)
 
-> **Status: published reference implementation, before independent pilot validation.** Version 3.6.6 reuses one Merkle tree during export and retains the 3.6.5 transport, policy and trust-input hardening; deployment limits remain explicit below. The gateway emits classical Ed25519-SHA256-JCS bundles. The published `@attested-intelligence/aga-verify@2.2.3` CLI checks that classical profile; on a v2/hybrid bundle it reports FAILED because it does not implement that profile. The package also exposes an ML-DSA-65 + Ed25519 composite as a library profile, and `aga-proxy verify` can check it. Reference verifiers have their own unsupported-profile behavior. These are different components, not one interchangeable verifier. Build provenance concerns the published build; it is not runtime correctness or an external security audit.
+> **Status: published reference implementation, before independent pilot validation.** Version 3.6.7 keeps the 3.6.6 export path and the 3.6.5 transport, policy and trust-input hardening, and bounds and stages CLI exports; deployment limits remain explicit below. The gateway emits classical Ed25519-SHA256-JCS bundles. The published `@attested-intelligence/aga-verify@2.2.3` CLI checks that classical profile; on a v2/hybrid bundle it reports FAILED because it does not implement that profile. The package also exposes an ML-DSA-65 + Ed25519 composite as a library profile, and `aga-proxy verify` can check it. Reference verifiers have their own unsupported-profile behavior. These are different components, not one interchangeable verifier. Build provenance concerns the published build; it is not runtime correctness or an external security audit.
 
 > **Runtime status.** Since 3.5.0, a measurement requested after the active artifact's TTL expires moves it to TERMINATE; `delegate_to_subagent` also refuses after expiry. Nothing checks the TTL on a schedule, and the exported bundle does not record that transition. Do not downgrade to deprecated 3.3.3 as the evaluation path. Since 3.6.0, `aga-proxy` honors `AGA_GATEWAY_KEY` / `AGA_GATEWAY_KEY_FILE`; through 3.6.4 the stdio upstream could inherit those variables. Version 3.6.5 uses an explicit environment without implicit gateway-key inheritance. Read the known issues and `THREAT_BOUNDARY.md` before any runtime evaluation.
 
 A Python companion SDK (`aga-governance`) is documented in the Python SDK section below.
 
-## Reference runtime 3.6.6
+## Reference runtime 3.6.7
 
 Version 3.6.5 hardens the reference proxy: loopback by default, an explicit `--host` option, immutable validated policy snapshots, per-proxy rate limits, request ownership and stdio ID remapping, fatal UTF-8 framing, bounded transport work and disconnect cancellation. Protocol JSON refuses repeated decoded member names. The stdio child receives a small explicit environment without implicit gateway-key variables. The read-only control channel rejects a foreign Host or any browser Origin. The embedded verifier now fails a supplied malformed expected key; only omission selects integrity-only verification.
 
 Version 3.6.6 constructs all export proofs from shared tree levels instead of rebuilding the tree for each receipt. The signed format and checkpoint are unchanged. Proof output still grows with the number of receipts and tree depth. Historical issue 9 below records the earlier quadratic implementation and its measured delays.
+
+Version 3.6.7, published December 4, 2026, bounds a CLI control-channel download to 15 seconds and 32 MiB, prepares each CLI export in a staging directory and flushes it before publishing the destination, returns detached copies of signed receipts from the ledger API, and refuses the legacy OpenClaw adapter's automatic configuration changes. It raises the `@modelcontextprotocol/sdk` and `zod` dependency ranges; [CHANGELOG.md](CHANGELOG.md) lists the advisories its build moved past. The signed format, the checkpoint and the verification checks are unchanged; the runtime verifier's summary lines are reworded.
 
 These controls do not provide authenticated clients, a filesystem sandbox, privileged key custody or complete MCP session/notification/server-request support. Export remains synchronous and the ledger remains volatile. A PERMITTED receipt records a policy decision, not confirmed execution. Use synthetic inputs in disposable isolation. [DEPLOYMENT.md](DEPLOYMENT.md) and [THREAT_BOUNDARY.md](THREAT_BOUNDARY.md) give the current behavior; the thirteen cases below retain their historical observations through 3.6.4. Other verifier implementations retain their separately documented behavior.
 
@@ -46,11 +48,11 @@ Covered tool calls routed through `aga-proxy` are evaluated against its configur
 
 ## Optional runtime evaluation
 
-Runtime examples identify reference runtime 3.6.6. They are not a production recommendation. Review all known issues and use approved isolation with synthetic inputs before starting a gateway. For a first check, use the static sample and verifier above. Do not start these examples on a workstation containing production credentials or customer data.
+Runtime examples identify reference runtime 3.6.7. They are not a production recommendation. Review all known issues and use approved isolation with synthetic inputs before starting a gateway. For a first check, use the static sample and verifier above. Do not start these examples on a workstation containing production credentials or customer data.
 
 ```bash
 # Runtime example only, after the isolation and known-issue review.
-npx -y @attested-intelligence/aga-mcp-server@3.6.6
+npx -y @attested-intelligence/aga-mcp-server@3.6.7
 ```
 
 ### Use with Claude Desktop in the approved evaluation environment
@@ -62,7 +64,7 @@ Add to that environment's Claude Desktop MCP config (`claude_desktop_config.json
   "mcpServers": {
     "aga": {
       "command": "npx",
-      "args": ["-y", "@attested-intelligence/aga-mcp-server@3.6.6"]
+      "args": ["-y", "@attested-intelligence/aga-mcp-server@3.6.7"]
     }
   }
 }
@@ -88,7 +90,7 @@ Provide it via `AGA_GATEWAY_KEY`, or `AGA_GATEWAY_KEY_FILE` (a path to the seed)
   "mcpServers": {
     "aga": {
       "command": "npx",
-      "args": ["-y", "@attested-intelligence/aga-mcp-server@3.6.6"],
+      "args": ["-y", "@attested-intelligence/aga-mcp-server@3.6.7"],
       "env": { "AGA_GATEWAY_KEY": "<your-64-hex-seed>" }
     }
   }
@@ -170,7 +172,7 @@ Run AGA as a proxy in front of an MCP server that it starts as a stdio child pro
 ```bash
 # Start the proxy (the `aga-proxy` bin) in front of an upstream MCP server.
 # stdio upstream = the default stdio transport (the upstream is a child process, not network-reachable).
-npx -p @attested-intelligence/aga-mcp-server@3.6.6 aga-proxy start \
+npx -p @attested-intelligence/aga-mcp-server@3.6.7 aga-proxy start \
   --upstream "npx -y @modelcontextprotocol/server-filesystem /tmp/test" --profile permissive
 ```
 
@@ -186,13 +188,13 @@ A **separate** `aga-proxy export` invocation reads that file and fetches the sam
 
 ```bash
 # Terminal A: start the proxy in front of an upstream MCP server
-npx -p @attested-intelligence/aga-mcp-server@3.6.6 aga-proxy start \
+npx -p @attested-intelligence/aga-mcp-server@3.6.7 aga-proxy start \
   --upstream "npx -y @modelcontextprotocol/server-filesystem /tmp/test" --profile permissive
 
 # (First, drive at least one tools/call through the proxy from your MCP client; an empty
 #  ledger has no receipts to checkpoint, and the export reports there is nothing to export.)
 # Terminal B: export the live ledger from a different shell, then verify it offline
-npx -p @attested-intelligence/aga-mcp-server@3.6.6 aga-proxy export -o evidence.json
+npx -p @attested-intelligence/aga-mcp-server@3.6.7 aga-proxy export -o evidence.json
 npx -y @attested-intelligence/aga-verify@2.2.3 evidence.json --pubkey <gateway-public-key>
 ```
 

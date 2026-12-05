@@ -1,6 +1,6 @@
 # Reproducibility: regenerating `dist/` and the published tarball
 
-Current runtime release: [3.6.6 qualification, archive and provenance record](docs/qualification/runtime-3.6.6.md), published October 3, 2026. Earlier observations below retain their original versions and dates.
+Current runtime release: 3.6.7, published December 4, 2026 by `.github/workflows/release.yml` from `main` at commit `7076807058f6a04a2063902a1eb59f03e9f14ab7` (run 47433762220), with an SLSA v1 provenance attestation and an npm publish attestation; registry `dist.integrity` `sha512-oAoE2gn89NJVlgf10fbEcDJx5lxBeERJkjObAnKvN6lOUkkJ5O6bcvrheWh6EZP8t3GGpZwNpUIRv4kkP6PngQ==`. Check it with the provenance commands below, using 3.6.7. The last per-release record in `docs/qualification/` is the [3.6.6 qualification, archive and provenance record](docs/qualification/runtime-3.6.6.md), published October 3, 2026. Earlier observations below retain their original versions and dates.
 
 Internal process doc (not shipped because the pack allowlist excludes it). It documents how to
 regenerate the published artifact from tagged source and how to verify it.
