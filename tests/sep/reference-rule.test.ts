@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  verifySepBundle, verifySepBundleText, exitCodeFor, nodeHasMlDsa65, parseAllowList,
+  verifySepBundle, verifySepBundleText, exitCodeFor, nodeHasMlDsa65, parseAllowList, parseCliArgs,
 } from '../../aga-receipt-spec/verify/verify-sep.mjs';
 
 const S2 = 'ML-DSA-65+Ed25519-SHA256-JCS';
@@ -101,6 +101,23 @@ describe('JS reference: library contract kept for its callers', () => {
     expect(parseAllowList('a,,b')).toBeNull();
   });
 
+  // VERIFICATION_RULE.md section 6: exit 0 after a bundle means VERIFIED and nothing else.
+  it('command line: --help, -h or --version alone exits 0; with a bundle, or any argument that begins with "-", it is exit 2', () => {
+    const status = (...args: string[]) => spawnSync(process.execPath, [VERIFY_SEP, ...args], { encoding: 'utf8', timeout: 60000 }).status;
+    const B = join(VECTORS, 's1-valid-pinned.json');
+    for (const flag of ['--help', '-h', '--version']) expect(status(flag)).toBe(0);
+    for (const flag of ['--help', '-h', '--version', '-V', '-x']) expect(status(B, '--pubkey', PIN, flag)).toBe(2);
+    expect(status('--help', '--help')).toBe(2);
+    expect(status('-x')).toBe(2);
+    expect(status(B, '--pubkey', '-h')).toBe(2);
+    expect(status('--pubkey', PIN, '--', B)).toBe(0); // control: -- ends the options
+  });
+  it('an argument after -- is a bundle path even when it reads as an option', () => {
+    expect(parseCliArgs(['--', '--version'])).toMatchObject({ file: '--version', help: false, version: false });
+    expect(parseCliArgs(['--', '-x'])).toMatchObject({ file: '-x' });
+    expect(() => parseCliArgs(['--version', '--', 'b.json'])).toThrow();
+    expect(() => parseCliArgs(['', 'b.json'])).toThrow();
+  });
   it('an allow-list that is not an array of strings is a usage error, never a substring match', () => {
     expect(verifySepBundle(s1(), PIN, { allow: ['Ed25519-SHA256-JCS'] }).verdict).toBe('VERIFIED');
     // The S2 identifier contains the S1 identifier, so a string would admit S1 through `includes`.

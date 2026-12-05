@@ -522,7 +522,11 @@ export const exitCodeFor = (r: VerificationResult): number =>
   r.verdict === 'VERIFIED' ? 0 : r.verdict === 'UNSUPPORTED_PROFILE' ? 3 : r.reason === 'policy' ? 4 : 1;
 
 /** Consume options so a missing pin value can never become an unpinned check. The pin itself is
- *  judged against the bundle's suite after the bundle is read (a malformed pin is FAILED, exit 1). */
+ *  judged against the bundle's suite after the bundle is read (a malformed pin is FAILED, exit 1).
+ *  VERIFICATION_RULE.md section 6: --help, -h or --version given alone prints and exits 0; with a
+ *  bundle or any other argument it is a usage error, so exit 0 after a bundle means VERIFIED and
+ *  nothing else. Any other argument that begins with "-" is an option, and no option value begins
+ *  with "-". "--" ends the options: an argument after it is a bundle path, even "--version". */
 export function parseVerifyArgs(args: string[]) {
   let file: string | undefined;
   let sample = false;
@@ -530,12 +534,20 @@ export function parseVerifyArgs(args: string[]) {
   let allow: string | undefined;
   let help = false;
   let version = false;
+  let options = true;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === '--pubkey') {
+    if (!options || !arg.startsWith('-')) {
+      if (file !== undefined) throw new Error('Expected one bundle file.');
+      file = arg;
+    } else if (arg === '--') options = false;
+    else if (arg === '--help' || arg === '-h' || arg === '--version') {
+      if (args.length !== 1) throw new Error(`${arg} stands alone: with a bundle or another option it is a usage error.`);
+      if (arg === '--version') version = true; else help = true;
+    } else if (arg === '--pubkey') {
       if (pubkey !== undefined) throw new Error('Duplicate --pubkey.');
       const value = args[++i];
-      if (value === undefined || value.startsWith('--')) throw new Error('--pubkey needs a value: the full public key in lowercase hex.');
+      if (value === undefined || value.startsWith('-')) throw new Error('--pubkey needs a value: the full public key in lowercase hex.');
       pubkey = value;
     } else if (arg === '--allow') {
       if (allow !== undefined) throw new Error('Duplicate --allow.');
@@ -545,13 +557,7 @@ export function parseVerifyArgs(args: string[]) {
     } else if (arg === '--sample') {
       if (sample) throw new Error('Duplicate --sample.');
       sample = true;
-    } else if (arg === '--help' || arg === '-h') help = true;
-    else if (arg === '--version') version = true;
-    else if (arg.startsWith('-')) throw new Error(`Unknown option: ${arg}`);
-    else {
-      if (file !== undefined) throw new Error('Expected one bundle file.');
-      file = arg;
-    }
+    } else throw new Error(`Unknown option: ${arg}`);
   }
   if (sample && file !== undefined) throw new Error('Choose --sample or a file.');
   return { file, sample, pubkey, allow: allow ?? 'legacy-ok', help, version };
@@ -587,9 +593,12 @@ if (isCliEntry()) {
   const pkgVersion = pkgPath ? (JSON.parse(readFileSync(pkgPath, 'utf-8')).version as string) : 'unknown';
   const USAGE = [
     'Usage: aga-verify <bundle.json> [--pubkey <key>] [--allow <list>]',
+    '       aga-verify [--pubkey <key>] [--allow <list>] -- <bundle.json>',
     '       aga-verify --sample [--pubkey <key>]    verify the packaged sample bundle',
     '       aga-verify --version | --help',
     '',
+    '--        ends the options: the next argument is the bundle path even if it begins with "-".',
+    '          Use it for a path you do not control.',
     '--pubkey  the signing key, obtained independently: the full public key in lowercase hex',
     '          (64 characters for Ed25519-SHA256-JCS, 3984 for ML-DSA-65+Ed25519-SHA256-JCS).',
     '--allow   accepted suites: legacy-ok (both; the default), post-quantum, or a comma-separated',
@@ -601,8 +610,9 @@ if (isCliEntry()) {
     'in any object fails. ML-DSA-65+Ed25519-SHA256-JCS needs Node.js 24.6.0 or later.',
     '',
     'Exit codes: 0 VERIFIED; 1 FAILED (including an unreadable file and a malformed --pubkey);',
-    '2 usage error; 3 UNSUPPORTED_PROFILE (a suite or format version this verifier or this Node.js',
-    'cannot check; says nothing about the bundle); 4 FAILED because the suite is not in --allow.',
+    '2 usage error (--help, -h or --version with any other argument is one); 3 UNSUPPORTED_PROFILE',
+    '(a suite or format version this verifier or this Node.js cannot check; says nothing about the',
+    'bundle); 4 FAILED because the suite is not in --allow. --help, -h or --version alone exits 0.',
   ].join('\n');
   const args = process.argv.slice(2);
   let options: ReturnType<typeof parseVerifyArgs>;

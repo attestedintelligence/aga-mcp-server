@@ -42,12 +42,18 @@ and takes `--allow` (`legacy-ok`, the default, accepts both suites; `post-quantu
 ML-DSA-65+Ed25519-SHA256-JCS; or comma-separated suite identifiers). Exit codes: `0` VERIFIED;
 `1` FAILED, including an unreadable file, a file that is not strict UTF-8 JSON or repeats a member
 name in any object, and a supplied `--pubkey` that is not a well-formed key of the bundle's suite;
-`2` usage error: no bundle, a second bundle or `--sample` with a file, an unknown option, an option
-given without its value or given twice, or a malformed `--allow`; `3` UNSUPPORTED_PROFILE, a
+`2` usage error: no bundle, a second bundle or `--sample` with a file, an unknown option (any other
+argument that begins with `-`), an option given without its value or given twice, a malformed
+`--allow`, or `--help`, `-h` or `--version` given with any other argument (alone, each prints and
+exits `0`, so exit `0` after a bundle means VERIFIED and nothing else); `3` UNSUPPORTED_PROFILE, a
 well-formed suite or format version it does not implement, including ML-DSA-65+Ed25519-SHA256-JCS
 on a Node.js below 24.6.0, which lacks ML-DSA in `node:crypto`; `4` FAILED because the suite is
 outside `--allow`. On Node.js 24.6.0 or later it verifies ML-DSA-65+Ed25519-SHA256-JCS, both
 components; the post-quantum key to pin is the suite's full 3984-character composite key.
+
+`--` ends the options. When a script passes a path it does not control, write
+`aga-verify --pubkey <key> -- <path>`: without `--`, a path that is itself an option string such as
+`--version` would be read as that option instead of as the bundle.
 
 ## What it verifies
 

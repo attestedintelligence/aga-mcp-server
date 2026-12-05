@@ -87,9 +87,11 @@ A pin is a well-formed public key of the envelope's suite. In this version a pin
 |---|---|
 | 0 | VERIFIED |
 | 1 | FAILED, any reason other than `policy` (malformed input and malformed pins included) |
-| 2 | Usage error: no bundle given, more than one bundle given, an unknown option, an option given without its value or given more than once, or an allow-list that is neither a defined shorthand nor a list of well-formed suite identifiers |
+| 2 | Usage error: no bundle given, more than one bundle given, an unknown option, an option given without its value or given more than once, an allow-list that is neither a defined shorthand nor a list of well-formed suite identifiers, or a request for help or the version given with any other argument |
 | 3 | UNSUPPORTED_PROFILE |
 | 4 | FAILED, reason `policy` |
+
+On a command line, exit 0 after a bundle means VERIFIED and nothing else. A request for help or the version (`--help`, `-h` or `--version`) given alone prints and exits 0; given with a bundle or any other argument it is a usage error. Any other argument that begins with `-` is an option, and no option value begins with `-`. The argument `--` ends the options: every argument after it is a bundle path, so a caller passing a path it does not control writes `-- <path>`.
 
 Besides the verdict, a verifier reports each of these separately:
 
@@ -100,7 +102,7 @@ Besides the verdict, a verifier reports each of these separately:
 
 ## 7. Test corpus
 
-[`fixtures/negative/`](fixtures/negative/) holds vectors for the cases above, each with the options its runner passes and the verdict and exit code the rule expects from each verifier. They cover each condition of reading the text, including 1024 and 1025 levels; steps 1 to 4, and pairs of conditions that show their order (a malformed pin with an unregistered format version, an unregistered suite with a repeated member name, a malformed pin, an unregistered suite and a repeated member name each under an allow-list that excludes S1); each allow-list form; each usage error that can follow a bundle on the command line; the Ed25519 check above; and a wrong component in either half of an S2 signature, in a receipt and in the checkpoint. Two usage errors have no vector because the runner always passes exactly one bundle: no bundle, and more than one. Continuity has none until a format version links checkpoints.
+[`fixtures/negative/`](fixtures/negative/) holds vectors for the cases above, each with the options its runner passes and the verdict and exit code the rule expects from each verifier. They cover each condition of reading the text, including 1024 and 1025 levels; steps 1 to 4, and pairs of conditions that show their order (a malformed pin with an unregistered format version, an unregistered suite with a repeated member name, a malformed pin, an unregistered suite and a repeated member name each under an allow-list that excludes S1); each allow-list form; each usage error that can follow a bundle on the command line; the Ed25519 check above; and a wrong component in either half of an S2 signature, in a receipt and in the checkpoint. Two usage errors have no vector because the runner always passes exactly one bundle: no bundle, and more than one. For the same reason help or the version given alone, a single-dash option given alone, and `--` have no vector; each verifier's own command-line tests cover them. Continuity has none until a format version links checkpoints.
 
 The predictions of what each verifier would return were filed before the corpus was first run, and the results of that first run are filed with it, before any verifier was changed. Vectors added after that run, marked `added` in `corpus.json`, carry no prediction.
 

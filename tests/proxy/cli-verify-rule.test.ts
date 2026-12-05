@@ -5,7 +5,8 @@
 // malformed --allow; a later value never silently replaces an earlier one.
 import { describe, it, expect, beforeAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -89,5 +90,43 @@ describe('aga-proxy verify: usage errors, exit 2', () => {
 
   it('no bundle given', () => {
     expect(verify().status).toBe(2);
+  }, 20_000);
+});
+
+// VERIFICATION_RULE.md section 6: exit 0 after a bundle means VERIFIED and nothing else.
+describe('aga-proxy verify: --help, --version and --', () => {
+  it('--help, -h, --version or -V alone prints and exits 0', () => {
+    for (const flag of ['--help', '-h', '--version', '-V']) expect(verify(flag).status).toBe(0);
+  }, 40_000);
+
+  it.each([['--help'], ['-h'], ['--version'], ['-V'], ['-x']])('after a bundle, %s is a usage error, never exit 0', (flag) => {
+    const r = verify(vector('s1-valid-pinned'), '--pin', PIN, flag);
+    expect(r.status).toBe(2);
+    expect(r.stdout).not.toContain('VERIFIED');
+  }, 20_000);
+
+  it('--help twice, -x alone and a value that begins with "-" are usage errors', () => {
+    expect(verify('--help', '--help').status).toBe(2);
+    expect(verify('-x').status).toBe(2);
+    expect(verify(vector('s1-valid-pinned'), '--pin', '-h').status).toBe(2);
+    expect(verify(vector('s1-valid-pinned'), '--pin=-h').status).toBe(2);
+  }, 40_000);
+
+  it('-- ends the options: the bundle path after it is verified (control)', () => {
+    const r = verify('--pin', PIN, '--', vector('s1-valid-pinned'));
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('key trust: pinned');
+  }, 20_000);
+
+  it('after --, an argument named --version is a bundle path, not the version', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aga-proxy-dashdash-'));
+    try {
+      copyFileSync(vector('s1-valid-pinned'), join(dir, '--version'));
+      const r = spawnSync(process.execPath, [BUILT_PROXY, 'verify', '--pin', OTHER, '--', '--version'], { cwd: dir, encoding: 'utf8', timeout: 20_000 });
+      expect(r.status).toBe(1); // the bundle was read and checked against the wrong pin
+      expect(r.stdout).toContain('FAIL  gateway_key_match');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, 20_000);
 });

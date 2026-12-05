@@ -265,9 +265,10 @@ program
 /** Commander option parser for verify's --pin and --allow. Commander would take the next argument as
  *  the value even when it is another option, and would let a later value replace an earlier one; both
  *  are usage errors (exit 2) under VERIFICATION_RULE.md section 6, as in the other verifiers' CLIs.
- *  No pin and no allow-list can begin with "--", so refusing that prefix loses nothing. */
+ *  An argument that begins with "-" is an option, and no pin and no allow-list begins with "-", so
+ *  refusing that prefix loses nothing. */
 function onlyOnce(value: string, previous: string | undefined): string {
-  if (value.startsWith('--')) throw new InvalidArgumentError('needs a value');
+  if (value.startsWith('-')) throw new InvalidArgumentError('needs a value');
   if (previous !== undefined) throw new InvalidArgumentError('given more than once');
   return value;
 }
@@ -359,9 +360,25 @@ export { evaluate, resetRateLimits } from './evaluator.js';
 export { PROFILES, PERMISSIVE, STANDARD, RESTRICTIVE } from './profiles.js';
 export type { ToolPolicy, ToolConstraint, ToolCallDecision, ProxyConfig } from './types.js';
 
+/** VERIFICATION_RULE.md section 6 for `aga-proxy verify`: --help, -h, --version or -V given alone
+ *  prints and exits 0 (through commander); given with a bundle or any other argument it is a usage
+ *  error (exit 2), so exit 0 after a bundle means VERIFIED and nothing else. Commander would print
+ *  help or the version and exit 0 wherever it found one. After "--" every argument is a bundle path. */
+function refuseHelpWithOtherArguments(argv: readonly string[]): void {
+  if (argv[0] !== 'verify') return;
+  const rest = argv.slice(1);
+  const end = rest.indexOf('--');
+  const lone = (end === -1 ? rest : rest.slice(0, end)).find((a) => a === '--help' || a === '-h' || a === '--version' || a === '-V');
+  if (lone !== undefined && rest.length !== 1) {
+    console.error(`error: ${lone} stands alone: with a bundle or another option it is a usage error`);
+    process.exit(2);
+  }
+}
+
 // Only parse CLI if run directly
 const isDirectRun = process.argv[1]?.includes('proxy') || process.argv[1]?.includes('aga-proxy');
 if (isDirectRun) {
+  refuseHelpWithOtherArguments(process.argv.slice(2));
   program.parseAsync().catch((err) => {
     console.error(err);
     process.exit(1);

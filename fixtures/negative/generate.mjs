@@ -533,6 +533,19 @@ add('merkle-reversed-orientation', withTree('merkle-reversed-orientation', 2, ([
 // A three-receipt bundle built by the emitter, whose third leaf is promoted: the canonical tree.
 add('merkle-three-receipts-valid', verifiesInLibrary('merkle-three-receipts-valid', build(ED, { n: 3 })), ED.publicKeyHex);
 
+// Command lines. A tampered S1 bundle (receipt 0's signature with its last hex digit changed), and
+// the same bundle under each argument the rule makes a usage error after a bundle: --help, -h,
+// --version and -V. Two command lines printed help or a version and exited 0 on it.
+const sigFlipped = clone(s1);
+{
+  const s = sigFlipped.receipts[0].signature;
+  sigFlipped.receipts[0].signature = s.slice(0, -1) + (s.endsWith('0') ? '1' : '0');
+}
+add('s1-receipt-signature-flipped', failsInLibrary('s1-receipt-signature-flipped', sigFlipped), ED.publicKeyHex);
+for (const id of ['usage-help-after-bundle', 'usage-h-after-bundle', 'usage-version-after-bundle', 'usage-capital-v-after-bundle']) {
+  add(id, sigFlipped, ED.publicKeyHex);
+}
+
 // Every corpus id is generated, and nothing else.
 const ids = corpus.vectors.map((v) => v.id);
 const missing = ids.filter((id) => !vectors.has(id));

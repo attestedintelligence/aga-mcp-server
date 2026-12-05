@@ -115,3 +115,52 @@ func TestCanonicalTreePromotesTheOddNode(t *testing.T) {
 		t.Error("no leaves gave a root")
 	}
 }
+
+// parseArgs follows VERIFICATION_RULE.md section 6: --help, -h or --version alone is help or the
+// version (exit 0); with anything else, and every other refused input below, is a usage error.
+func TestParseArgsExitContract(t *testing.T) {
+	type want struct {
+		ok            bool
+		help, version bool
+		file          string
+	}
+	usageError := want{}
+	cases := []struct {
+		args []string
+		want want
+	}{
+		{[]string{"b.json"}, want{ok: true, file: "b.json"}},
+		{[]string{"b.json", "--pubkey", "ab", "--allow", "legacy-ok"}, want{ok: true, file: "b.json"}},
+		{[]string{"--help"}, want{ok: true, help: true}},
+		{[]string{"-h"}, want{ok: true, help: true}},
+		{[]string{"--version"}, want{ok: true, version: true}},
+		{[]string{"--", "b.json"}, want{ok: true, file: "b.json"}},
+		{[]string{"--", "--version"}, want{ok: true, file: "--version"}},
+		{[]string{"--pubkey", "ab", "--", "-x"}, want{ok: true, file: "-x"}},
+		{[]string{"b.json", "--help"}, usageError},
+		{[]string{"b.json", "-h"}, usageError},
+		{[]string{"b.json", "--version"}, usageError},
+		{[]string{"b.json", "-V"}, usageError},
+		{[]string{"--help", "--help"}, usageError},
+		{[]string{"--version", "--", "b.json"}, usageError},
+		{[]string{"-x"}, usageError},
+		{[]string{"b.json", "--sample"}, usageError},
+		{[]string{"b.json", "--pubkey", "-h"}, usageError},
+		{[]string{"b.json", "--pubkey"}, usageError},
+		{[]string{"b.json", "--pubkey", "ab", "--pubkey", "ab"}, usageError},
+		{[]string{"a.json", "b.json"}, usageError},
+		{[]string{"", "b.json"}, usageError},
+		{[]string{"--"}, usageError},
+		{[]string{}, usageError},
+	}
+	for _, c := range cases {
+		got, err := parseArgs(c.args)
+		if (err == nil) != c.want.ok {
+			t.Errorf("parseArgs(%q): error %v, want ok=%v", c.args, err, c.want.ok)
+			continue
+		}
+		if err == nil && (got.help != c.want.help || got.version != c.want.version || got.file != c.want.file) {
+			t.Errorf("parseArgs(%q) = help %v, version %v, file %q; want %+v", c.args, got.help, got.version, got.file, c.want)
+		}
+	}
+}

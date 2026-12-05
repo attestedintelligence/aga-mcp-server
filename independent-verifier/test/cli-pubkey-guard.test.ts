@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseVerifyArgs } from '../verify';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VERIFY_TS = join(ROOT, 'verify.ts');
@@ -115,5 +116,39 @@ describe('CLI --allow and exit codes 3 and 4', () => {
     const r = runNode(['--import', 'tsx', VERIFY_TS, vector, '--pubkey', SAMPLE_KEY]);
     expect(r.status).toBe(3);
     expect(r.stdout).toContain('OVERALL: UNSUPPORTED_PROFILE');
+  });
+});
+
+// VERIFICATION_RULE.md section 6: exit 0 after a bundle means VERIFIED and nothing else.
+describe('CLI --help, --version and --', () => {
+  const run = (...args: string[]) => runNode(['--import', 'tsx', VERIFY_TS, ...args]);
+
+  it('--help, -h or --version alone prints and exits 0', () => {
+    for (const flag of ['--help', '-h', '--version']) expect(run(flag).status).toBe(0);
+  });
+
+  it.each([['--help'], ['-h'], ['--version'], ['-V'], ['-x']])('after a bundle, %s is a usage error, never exit 0', (flag) => {
+    const r = run('example-bundle.json', flag);
+    expect(r.status).toBe(2);
+    expect(r.stdout).not.toContain('VERIFIED');
+  });
+
+  it('--help twice, --version with --sample, -x alone and a value that begins with "-" are usage errors', () => {
+    expect(run('--help', '--help').status).toBe(2);
+    expect(run('--sample', '--version').status).toBe(2);
+    expect(run('-x').status).toBe(2);
+    expect(run('example-bundle.json', '--pubkey', '-h').status).toBe(2);
+  });
+
+  it('-- ends the options: the bundle path after it is verified (control)', () => {
+    const r = run('--pubkey', SAMPLE_KEY, '--', 'example-bundle.json');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('OVERALL: VERIFIED');
+  });
+
+  it('an argument after -- is a bundle path even when it reads as an option', () => {
+    expect(parseVerifyArgs(['--', '--version'])).toMatchObject({ file: '--version', help: false, version: false });
+    expect(parseVerifyArgs(['--', '-x'])).toMatchObject({ file: '-x' });
+    expect(() => parseVerifyArgs(['--version', '--', 'example-bundle.json'])).toThrow();
   });
 });

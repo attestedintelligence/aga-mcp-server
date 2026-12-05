@@ -462,23 +462,48 @@ export const exitCodeFor = (r) => (r.verdict === 'VERIFIED' ? 0 : r.verdict === 
 // without its value, a malformed --allow) is exit 2. Everything on the read/parse/verify path ends
 // in a verdict: an unreadable or malformed bundle, and a malformed pin, are FAILED (exit 1), never a
 // silent downgrade to an integrity-only check. [D8]
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('verify-sep.mjs')) {
-  const USAGE = 'usage: node verify/verify-sep.mjs <bundle.json> [--pubkey <key>] [--allow legacy-ok|post-quantum|<suite>[,<suite>]]';
-  const usage = (msg) => { console.error(`error: ${msg}\n${USAGE}`); process.exit(2); };
-  const args = process.argv.slice(2);
-  let file, pk, allowSpec;
+// The command line's arguments. Throws an Error for a usage error (exit 2): --help, -h or --version
+// given with any other argument (alone, each prints and exits 0, so exit 0 after a bundle means
+// VERIFIED and nothing else); an unknown option, which is any other argument that begins with "-"
+// before "--"; an option without its value (no value begins with "-") or given twice; no bundle, or
+// a second one. "--" ends the options: an argument after it is a bundle path, even "--version".
+export function parseCliArgs(args) {
+  let file, pk, allowSpec, help = false, version = false, options = true;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === '--pubkey' || a === '--allow') {
+    if (!options || !a.startsWith('-')) {
+      if (file !== undefined) throw new Error('expected one bundle file');
+      file = a;
+    } else if (a === '--') options = false;
+    else if (a === '--help' || a === '-h' || a === '--version') {
+      if (args.length !== 1) throw new Error(`${a} stands alone: with a bundle or another option it is a usage error`);
+      if (a === '--version') version = true; else help = true;
+    } else if (a === '--pubkey' || a === '--allow') {
       const v = args[++i];
-      if (v === undefined || v.startsWith('--')) usage(`${a} needs a value`);
-      if (a === '--pubkey') { if (pk !== undefined) usage('--pubkey given twice'); pk = v; }
-      else { if (allowSpec !== undefined) usage('--allow given twice'); allowSpec = v; }
-    } else if (a.startsWith('--')) usage(`unknown option ${a}`);
-    else if (file !== undefined) usage('expected one bundle file');
-    else file = a;
+      if (v === undefined || v.startsWith('-')) throw new Error(`${a} needs a value`);
+      if (a === '--pubkey') { if (pk !== undefined) throw new Error('--pubkey given twice'); pk = v; }
+      else { if (allowSpec !== undefined) throw new Error('--allow given twice'); allowSpec = v; }
+    } else throw new Error(`unknown option ${a}`);
   }
-  if (!file) usage('no bundle given');
+  if (!help && !version && !file) throw new Error('no bundle given');
+  return { file, pk, allowSpec, help, version };
+}
+
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('verify-sep.mjs')) {
+  const USAGE = 'usage: node verify/verify-sep.mjs <bundle.json> [--pubkey <key>] [--allow legacy-ok|post-quantum|<suite>[,<suite>]]\n'
+    + '       node verify/verify-sep.mjs [--pubkey <key>] [--allow <list>] -- <bundle.json>\n'
+    + '       node verify/verify-sep.mjs --help | --version';
+  const HELP = `${USAGE}\n\n`
+    + '--  ends the options: the next argument is the bundle path even if it begins with "-".\n\n'
+    + 'Exit codes (VERIFICATION_RULE.md section 6): 0 VERIFIED; 1 FAILED; 2 usage error (--help, -h or\n'
+    + '--version with any other argument is one); 3 UNSUPPORTED_PROFILE; 4 FAILED because the suite is\n'
+    + 'not in --allow. --help, -h or --version alone exits 0.';
+  const usage = (msg) => { console.error(`error: ${msg}\n${USAGE}`); process.exit(2); };
+  let cli;
+  try { cli = parseCliArgs(process.argv.slice(2)); } catch (e) { usage(e.message); }
+  if (cli.help) { console.log(HELP); process.exit(0); }
+  if (cli.version) { console.log('verify-sep.mjs, the JavaScript reference verifier of aga-receipt-spec; it has no release version of its own'); process.exit(0); }
+  const { file, pk, allowSpec } = cli;
   const allow = parseAllowList(allowSpec ?? 'legacy-ok');
   if (allow === null) usage('--allow must be legacy-ok, post-quantum, or comma-separated suite identifiers');
   let r;

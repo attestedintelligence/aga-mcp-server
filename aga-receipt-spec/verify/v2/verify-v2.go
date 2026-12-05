@@ -1214,53 +1214,99 @@ func parseBundleText(raw []byte) (interface{}, error) {
 // CLI (VERIFICATION_RULE.md section 6)
 // ---------------------------------------------------------------------------
 
-const usageLine = "usage: verify-v2 <bundle.json> [--pubkey <key>] [--allow legacy-ok|post-quantum|<suite>[,<suite>]]"
+const usageLine = "usage: verify-v2 <bundle.json> [--pubkey <key>] [--allow legacy-ok|post-quantum|<suite>[,<suite>]]\n" +
+	"       verify-v2 [--pubkey <key>] [--allow <list>] -- <bundle.json>\n" +
+	"       verify-v2 --help | --version"
+
+const helpText = usageLine + "\n\n" +
+	"--  ends the options: the next argument is the bundle path even if it begins with \"-\".\n\n" +
+	"Exit codes (VERIFICATION_RULE.md section 6): 0 VERIFIED; 1 FAILED; 2 usage error (--help, -h or\n" +
+	"--version with any other argument is one); 3 UNSUPPORTED_PROFILE; 4 FAILED because the suite is\n" +
+	"not in --allow. --help, -h or --version alone exits 0."
 
 func usage(msg string) {
 	fmt.Fprintf(os.Stderr, "error: %s\n%s\n", msg, usageLine)
 	os.Exit(2)
 }
 
-// A usage error (exit 2) is no bundle, an unknown option, an option without its value or
-// given twice, a malformed --allow, or a second bundle. Everything on the read/parse/verify
-// path ends in a verdict: an unreadable or malformed bundle and a malformed pin are FAILED
-// (exit 1), never a silent downgrade to an integrity-only check.
-func main() {
-	args := os.Args[1:]
-	var file string
-	var pubkey, allowSpec *string
+// cliArgs is what the command line asks for.
+type cliArgs struct {
+	file      string
+	pubkey    *string
+	allowSpec *string
+	help      bool
+	version   bool
+}
+
+// parseArgs reads the command line. Its error is a usage error (exit 2): --help, -h or --version
+// given with any other argument (alone, each prints and exits 0, so exit 0 after a bundle means
+// VERIFIED and nothing else); an unknown option, which is any other argument that begins with "-"
+// before "--"; an option without its value (no value begins with "-") or given twice; no bundle,
+// or a second one. "--" ends the options: an argument after it is a bundle path, even "--version".
+func parseArgs(args []string) (cliArgs, error) {
+	var c cliArgs
+	haveFile := false
+	options := true
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
+		case !options || !strings.HasPrefix(a, "-"):
+			if haveFile {
+				return c, errors.New("expected one bundle file")
+			}
+			c.file, haveFile = a, true
+		case a == "--":
+			options = false
+		case a == "--help" || a == "-h" || a == "--version":
+			if len(args) != 1 {
+				return c, errors.New(a + " stands alone: with a bundle or another option it is a usage error")
+			}
+			c.version = a == "--version"
+			c.help = !c.version
 		case a == "--pubkey" || a == "--allow":
-			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
-				usage(a + " needs a value")
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return c, errors.New(a + " needs a value")
 			}
 			v := args[i+1]
 			i++
 			if a == "--pubkey" {
-				if pubkey != nil {
-					usage("--pubkey given twice")
+				if c.pubkey != nil {
+					return c, errors.New("--pubkey given twice")
 				}
-				pubkey = &v
+				c.pubkey = &v
 			} else {
-				if allowSpec != nil {
-					usage("--allow given twice")
+				if c.allowSpec != nil {
+					return c, errors.New("--allow given twice")
 				}
-				allowSpec = &v
+				c.allowSpec = &v
 			}
-		case strings.HasPrefix(a, "--"):
-			usage("unknown option " + a)
 		default:
-			if file != "" {
-				usage("expected one bundle file")
-			}
-			file = a
+			return c, errors.New("unknown option " + a)
 		}
 	}
-	if file == "" {
-		usage("no bundle given")
+	if !c.help && !c.version && c.file == "" {
+		return c, errors.New("no bundle given")
 	}
+	return c, nil
+}
+
+// A usage error (exit 2) is what parseArgs refuses, or a malformed --allow. Everything on the
+// read/parse/verify path ends in a verdict: an unreadable or malformed bundle and a malformed
+// pin are FAILED (exit 1), never a silent downgrade to an integrity-only check.
+func main() {
+	c, err := parseArgs(os.Args[1:])
+	if err != nil {
+		usage(err.Error())
+	}
+	if c.help {
+		fmt.Println(helpText)
+		os.Exit(0)
+	}
+	if c.version {
+		fmt.Println("verify-v2.go, the second Go verifier of aga-receipt-spec (CIRCL ML-DSA-65); it has no release version of its own")
+		os.Exit(0)
+	}
+	file, pubkey, allowSpec := c.file, c.pubkey, c.allowSpec
 	spec := "legacy-ok"
 	if allowSpec != nil {
 		spec = *allowSpec

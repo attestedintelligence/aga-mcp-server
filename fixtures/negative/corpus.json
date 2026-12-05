@@ -1687,6 +1687,89 @@
         "go-reference": "VERIFIED/0",
         "go-v2": "VERIFIED/0"
       }
+    },
+    {
+      "id": "s1-receipt-signature-flipped",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 6.2; section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-09 (the bundle the usage vectors below are run on)",
+      "construction": "A valid two-receipt S1 bundle with the last hex digit of receipt 0's signature changed.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "usage-help-after-bundle",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 6 (--help, -h or --version with any other argument is a usage error)",
+      "source": "Cryptographic read of 2026-12-04, finding F-09",
+      "construction": "s1-receipt-signature-flipped, run with --help after the bundle and the pin.",
+      "args": [
+        "--help"
+      ],
+      "expected": {
+        "runtime": "USAGE/2",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "USAGE/2",
+        "go-v2": "USAGE/2"
+      }
+    },
+    {
+      "id": "usage-h-after-bundle",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 6 (--help, -h or --version with any other argument is a usage error)",
+      "source": "Cryptographic read of 2026-12-04, finding F-09",
+      "construction": "s1-receipt-signature-flipped, run with -h after the bundle and the pin.",
+      "args": [
+        "-h"
+      ],
+      "expected": {
+        "runtime": "USAGE/2",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "USAGE/2",
+        "go-v2": "USAGE/2"
+      }
+    },
+    {
+      "id": "usage-version-after-bundle",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 6 (--help, -h or --version with any other argument is a usage error)",
+      "source": "Cryptographic read of 2026-12-04, finding F-09",
+      "construction": "s1-receipt-signature-flipped, run with --version after the bundle and the pin.",
+      "args": [
+        "--version"
+      ],
+      "expected": {
+        "runtime": "USAGE/2",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "USAGE/2",
+        "go-v2": "USAGE/2"
+      }
+    },
+    {
+      "id": "usage-capital-v-after-bundle",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 6 (an unknown option, and the runtime's -V with any other argument, is a usage error)",
+      "source": "Cryptographic read of 2026-12-04, finding F-09",
+      "construction": "s1-receipt-signature-flipped, run with -V after the bundle and the pin.",
+      "args": [
+        "-V"
+      ],
+      "expected": {
+        "runtime": "USAGE/2",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "USAGE/2",
+        "go-v2": "USAGE/2"
+      }
     }
   ]
 }
