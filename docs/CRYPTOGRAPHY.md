@@ -22,7 +22,7 @@ The signature is computed over those UTF-8 bytes themselves. The suite names end
 | `aga-mcp-server` (the `bin` entry `dist/index.js`) | `Ed25519-SHA256-JCS` | `src/server.ts` builds its `SepGateway` from the same resolver |
 | The library, when a caller asks for it | `ML-DSA-65+Ed25519-SHA256-JCS` | `signHybrid`, `signHybridBytes`, `hybridSignerFromSeeds` and `generateHybridSigner` are exported from `src/sep/index.ts`; neither shipped command calls them |
 
-The signing key comes from `AGA_GATEWAY_KEY` (a 64-hex Ed25519 seed) or the file named by `AGA_GATEWAY_KEY_FILE`; without either, each start generates a new key and says so on stderr (`src/sep/gateway-key.ts`). The key's holder is whoever controls that environment or file. Nothing in a receipt binds the key to a person or an organization.
+The signing key comes from `AGA_GATEWAY_KEY` (a 64-hex Ed25519 seed) or the file named by `AGA_GATEWAY_KEY_FILE`; without either, each start signs with a new key and warns on stderr that it is ephemeral (`resolveGatewaySigner` in `src/sep/gateway-key.ts`). `aga-proxy` generates that key; `aga-mcp-server` uses the Ed25519 portal key it generates at the same start (`src/server.ts`, `fallbackSeed`). The key's holder is whoever controls that environment or file. Nothing in a receipt binds the key to a person or an organization.
 
 So the two shipped commands sign with classical Ed25519 only. The composite profile is verify-only in the shipped commands: `aga-proxy verify` accepts it, and only the library signs with it.
 
@@ -55,7 +55,7 @@ A verifier checks each receipt's signature, the hash chain and ordering, the Mer
 
 ## Keys and trust roots a check needs
 
-- **The expected public key, obtained independently of the bundle.** A key read from the bundle under test proves only that the bundle is consistent with itself. The key must come by a channel the reviewer trusts. See `DEPLOYMENT.md`, section on obtaining the expected key.
+- **The expected public key, obtained independently of the bundle.** A key read from the bundle under test proves only that the bundle is consistent with itself. The key must come by a channel the reviewer trusts. See `DEPLOYMENT.md`, section 3, "Key custody and verification".
 - **Nothing else for the signatures.** No certificate authority, network access or company service is involved; the verifiers run offline (`README.md`, "Verify a retained record").
 - **For time evidence on the company's own releases**, the roots of the time-stamp authorities and, for OpenTimestamps, Bitcoin's chain (`anchors/README.md`).
 
@@ -75,7 +75,7 @@ Verification also does not survive the break of the algorithm that signed: an Ed
 
 ## How an independent party reproduces it
 
-1. Obtain the verifier and the expected key separately, while online: `npm view @attested-intelligence/aga-verify@2.2.3 dist.integrity`, then the provenance steps in `REVIEWER_GUIDE.md`.
+1. Obtain the verifier and the expected key separately, while online: `npm view @attested-intelligence/aga-verify@2.2.3 dist.integrity`, then `REVIEWER_GUIDE.md`, section 1, "Check provenance for the exact package version".
 2. Run two verifiers written in different languages on the same bundle with the same pin, and compare: the JavaScript reference and the Go reference above.
 3. Recompute by hand if needed: canonicalize each receipt without `signature`, check its Ed25519 signature with any RFC 8032 implementation, hash each full receipt with SHA-256 for the leaves, and rebuild the tree as `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md` defines.
 4. For the company's releases, check the anchors: `openssl ts -verify` as in `anchors/README.md`.
