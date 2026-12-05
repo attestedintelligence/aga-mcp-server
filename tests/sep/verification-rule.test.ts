@@ -34,7 +34,7 @@ describe('controls', () => {
     expect(v1).toMatchObject({ verdict: 'VERIFIED', suiteClass: 'classical', keyTrust: 'pinned', timeEvidence: 'signer-clock', continuity: 'not-applicable' });
     expect(v1.reason).toBeUndefined();
     const v2 = verifySepBundle(build(HY), HY.publicKeyHex);
-    expect(v2).toMatchObject({ verdict: 'VERIFIED', suiteClass: 'post-quantum', keyTrust: 'pinned' });
+    expect(v2).toMatchObject({ verdict: 'VERIFIED', suiteClass: 'hybrid', keyTrust: 'pinned' });
     expect(verifySepBundle(build(ED)).keyTrust).toBe('none');
   });
   it('issuerVerified is true only on a VERIFIED verdict, even when the envelope key equals the pin', () => {
@@ -71,9 +71,9 @@ describe('format versions (rule section 3)', () => {
 
 describe('the allow-list (rule section 4, step 3)', () => {
   it('an implemented suite outside it is FAILED with reason policy', () => {
-    const r = verifySepBundle(build(ED), undefined, { allow: ALLOW_LISTS['post-quantum'] });
+    const r = verifySepBundle(build(ED), undefined, { allow: ALLOW_LISTS['hybrid-only'] });
     expect(r).toMatchObject({ verdict: 'FAILED', reason: 'policy' });
-    expect(verifySepBundle(build(HY), undefined, { allow: ALLOW_LISTS['post-quantum'] }).verdict).toBe('VERIFIED');
+    expect(verifySepBundle(build(HY), undefined, { allow: ALLOW_LISTS['hybrid-only'] }).verdict).toBe('VERIFIED');
   });
   it('does not turn an unimplemented suite into a policy failure, nor admit it', () => {
     const b = build(ED); b.algorithm = 'X-Unregistered-SHA256-JCS';
@@ -90,7 +90,10 @@ describe('the allow-list (rule section 4, step 3)', () => {
   });
   it('parses the shorthands and explicit lists, and refuses malformed ones', () => {
     expect(parseAllowList('legacy-ok')).toEqual([ALG_ED25519, ALG_HYBRID]);
-    expect(parseAllowList('post-quantum')).toEqual([ALG_HYBRID]);
+    expect(parseAllowList('hybrid-only')).toEqual([ALG_HYBRID]);
+    // The shorthand before version 2 of the rule is refused, though it has the form of a suite identifier.
+    expect(parseAllowList('post-quantum')).toBeNull();
+    expect(parseAllowList('post-quantum-x')).toEqual(['post-quantum-x']);
     expect(parseAllowList(`${ALG_ED25519},${ALG_HYBRID}`)).toEqual([ALG_ED25519, ALG_HYBRID]);
     for (const bad of ['', 'legacy ok', `${ALG_ED25519},`, ',x']) expect(parseAllowList(bad)).toBeNull();
   });

@@ -336,3 +336,21 @@ func TestDegenerateMLDSAKeyRefusedInSignatureCheck(t *testing.T) {
 		t.Fatal("control: a real key and its signature were refused")
 	}
 }
+
+// The allow-list shorthands of rule section 4: hybrid-only names S2 alone, and post-quantum, the
+// shorthand before version 2 of the rule, is refused although it has the form of a suite identifier.
+// Controls: legacy-ok and an unregistered identifier of the same form are accepted.
+func TestAllowListShorthands(t *testing.T) {
+	if l, ok := parseAllowList("hybrid-only"); !ok || len(l) != 1 || suiteClass[l[0]] != "hybrid" {
+		t.Errorf("parseAllowList(hybrid-only) = %v, %v; want the one hybrid suite", l, ok)
+	}
+	if l, ok := parseAllowList("legacy-ok"); !ok || len(l) != 2 {
+		t.Errorf("control: parseAllowList(legacy-ok) = %v, %v", l, ok)
+	}
+	if _, ok := parseAllowList("post-quantum"); ok {
+		t.Error("parseAllowList accepted the retired shorthand post-quantum")
+	}
+	if l, ok := parseAllowList("post-quantum-x"); !ok || len(l) != 1 {
+		t.Errorf("control: an unregistered identifier of the same form was refused: %v, %v", l, ok)
+	}
+}

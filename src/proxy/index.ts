@@ -277,7 +277,7 @@ program
   .command('verify <bundle>')
   .description('Verify an SEP evidence bundle offline under VERIFICATION_RULE.md (suites Ed25519-SHA256-JCS and ML-DSA-65+Ed25519-SHA256-JCS). Pass --pin <key> to also prove provenance against a key obtained independently.')
   .option('--pin <hex>', "expected signing key, obtained independently: the suite's full public key in lowercase hex (64 characters for Ed25519-SHA256-JCS, 3984 for ML-DSA-65+Ed25519-SHA256-JCS)", onlyOnce)
-  .option('--allow <list>', 'accepted suites: legacy-ok (both, the default), post-quantum, or comma-separated suite identifiers', onlyOnce)
+  .option('--allow <list>', 'accepted suites: legacy-ok (both, the default), hybrid-only, or comma-separated suite identifiers', onlyOnce)
   // VERIFICATION_RULE.md section 6: a usage error (no bundle, an unknown option, an option without
   // its value or given twice, a malformed --allow) is exit 2.
   .exitOverride((err) => { process.exit(err.exitCode === 0 ? 0 : 2); })
@@ -290,7 +290,7 @@ program
     const { verifySepBundleText, parseAllowList } = await import('../sep/index.js');
     const allow = parseAllowList(opts.allow ?? 'legacy-ok');
     if (allow === null) {
-      console.error('Usage error: --allow must be legacy-ok, post-quantum, or comma-separated suite identifiers');
+      console.error('Usage error: --allow must be legacy-ok, hybrid-only, or comma-separated suite identifiers');
       process.exit(2);
     }
     // Every FAILED verdict carries the metadata line (VERIFICATION_RULE.md section 6), an unreadable

@@ -92,7 +92,7 @@ the plain-language, vendor-independent algorithm. The negative vectors in
 truncation/splice, re-sign, canon ambiguity, envelope lies, malformed proofs), each labeled with its intended control. Check the profile, parser and expected verdict of the exact implementation; the library engine does not consume raw file bytes. Mint your own
 bundle with a key you choose (`signerFromSeed`) and attack it: the construction is designed to be attacked.
 `fixtures/negative/` holds the vectors of `VERIFICATION_RULE.md` (repeated member names, pins,
-proof shape, suite consistency, malformed and unknown suites and format versions, and post-quantum
+proof shape, suite consistency, malformed and unknown suites and format versions, and hybrid
 component stripping, swapping and relabelling), with the verdict and exit code the rule expects
 from each verifier.
 
@@ -109,4 +109,4 @@ from each verifier.
 ## 7. Pin the key for provenance
 
 Without `--pubkey`, a PASS is **integrity-only** (`issuerVerified=false`): a self-consistent bundle
-signed by *any* key passes. Obtain and retain the expected public key through a separately trusted channel. A key returned by the same mutable service is not an independent identity witness. Standalone verifier 2.2.3 refuses malformed supplied keys and missing CLI values. The verifiers that apply `VERIFICATION_RULE.md` (the JavaScript and Go references in this repository, and the runtime and aga-verify from their first releases after 3.6.7 and 2.2.3) judge a supplied key against the bundle's suite once the bundle is read and report a malformed one as FAILED (exit 1); for the post-quantum suite the key is the full 3984-character composite key. Other implementations retain different semantics; check the exact version and issuer-match result. A key match does not establish truthful inputs, policy correctness, execution, complete capture, freshness or a secure deployment.
+signed by *any* key passes. Obtain and retain the expected public key through a separately trusted channel. A key returned by the same mutable service is not an independent identity witness. Standalone verifier 2.2.3 refuses malformed supplied keys and missing CLI values. The verifiers that apply `VERIFICATION_RULE.md` (the JavaScript and Go references in this repository, and the runtime and aga-verify from their first releases after 3.6.7 and 2.2.3) judge a supplied key against the bundle's suite once the bundle is read and report a malformed one as FAILED (exit 1); for the hybrid suite the key is the full 3984-character composite key. Other implementations retain different semantics; check the exact version and issuer-match result. A key match does not establish truthful inputs, policy correctness, execution, complete capture, freshness or a secure deployment.

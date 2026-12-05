@@ -57,12 +57,12 @@ const (
 )
 
 // suiteClass reports each implemented suite's class (rule section 6).
-var suiteClass = map[string]string{algoV1: "classical", algoV2: "post-quantum"}
+var suiteClass = map[string]string{algoV1: "classical", algoV2: "hybrid"}
 
 // allowLists are the named allow-lists of rule section 4; legacy-ok is the default.
 var allowLists = map[string][]string{
-	"legacy-ok":    {algoV1, algoV2},
-	"post-quantum": {algoV2},
+	"legacy-ok":   {algoV1, algoV2},
+	"hybrid-only": {algoV2},
 }
 
 // formatVersions are the registered format versions (rule section 3).
@@ -81,9 +81,14 @@ func isWellFormedFormatVersion(v interface{}) bool {
 	return ok && len(s) <= 16 && formatVersionRe.MatchString(s)
 }
 
-// parseAllowList reads legacy-ok, post-quantum, or comma-separated well-formed suite
+// parseAllowList reads legacy-ok, hybrid-only, or comma-separated well-formed suite
 // identifiers; ok is false when the list is malformed.
 func parseAllowList(spec string) ([]string, bool) {
+	// post-quantum was the S2 shorthand before version 2 of the rule; it is now a usage error
+	// (section 4), not a suite identifier, so no option calls the hybrid post-quantum.
+	if spec == "post-quantum" {
+		return nil, false
+	}
 	if l, named := allowLists[spec]; named {
 		return l, true
 	}
@@ -579,7 +584,7 @@ type Result struct {
 	Note           string // why a step 1 to 3 verdict was reached
 	IssuerVerified bool
 	Pinned         bool
-	SuiteClass     string // "classical", "post-quantum", or "" for a suite this verifier does not know
+	SuiteClass     string // "classical", "hybrid", or "" for a suite this verifier does not know
 	KeyTrust       string // "pinned" only for a VERIFIED bundle whose key equals the pin; else "none"
 	Steps          []Step
 }
@@ -1349,7 +1354,7 @@ func parseBundleText(raw []byte) (interface{}, error) {
 // CLI (VERIFICATION_RULE.md section 6)
 // ---------------------------------------------------------------------------
 
-const usageLine = "usage: verify-v2 <bundle.json> [--pubkey <key>] [--allow legacy-ok|post-quantum|<suite>[,<suite>]]\n" +
+const usageLine = "usage: verify-v2 <bundle.json> [--pubkey <key>] [--allow legacy-ok|hybrid-only|<suite>[,<suite>]]\n" +
 	"       verify-v2 [--pubkey <key>] [--allow <list>] -- <bundle.json>\n" +
 	"       verify-v2 --help | --version"
 
@@ -1449,7 +1454,7 @@ func main() {
 	}
 	allow, ok := parseAllowList(spec)
 	if !ok {
-		usage("--allow must be legacy-ok, post-quantum, or comma-separated suite identifiers")
+		usage("--allow must be legacy-ok, hybrid-only, or comma-separated suite identifiers")
 	}
 	raw, err := os.ReadFile(file)
 	if err != nil {

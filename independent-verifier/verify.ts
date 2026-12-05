@@ -8,7 +8,7 @@
  *
  * Normative construction: aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md, under the
  * rule of VERIFICATION_RULE.md (suites, format versions, the order of verdicts, pins,
- * exit codes). Suites: Ed25519-SHA256-JCS (Node 18+) and the post-quantum
+ * exit codes). Suites: Ed25519-SHA256-JCS (Node 18+) and the hybrid
  * ML-DSA-65+Ed25519-SHA256-JCS, which needs ML-DSA in node:crypto (Node 24.6.0 or
  * later); where that is missing, a bundle of that suite is UNSUPPORTED_PROFILE.
  * What a PASS proves: every PRESENT receipt is authentic, correctly chained,
@@ -35,21 +35,24 @@ const MLDSA65_PUBLIC_KEY_BYTES = 1952;
 const MLDSA65_SIGNATURE_BYTES = 3309;
 const MAX_CANON_DEPTH = 100; // anti-DoS: deeper nesting fails closed, never stack-overflows
 
-export type SuiteClass = 'classical' | 'post-quantum';
+export type SuiteClass = 'classical' | 'hybrid';
 /** VERIFICATION_RULE.md sections 2 to 4. */
-export const SUITE_CLASS: Readonly<Record<string, SuiteClass>> = { [S1]: 'classical', [S2]: 'post-quantum' };
-export const ALLOW_LISTS: Readonly<Record<'legacy-ok' | 'post-quantum', readonly string[]>> = {
+export const SUITE_CLASS: Readonly<Record<string, SuiteClass>> = { [S1]: 'classical', [S2]: 'hybrid' };
+export const ALLOW_LISTS: Readonly<Record<'legacy-ok' | 'hybrid-only', readonly string[]>> = {
   'legacy-ok': [S1, S2],
-  'post-quantum': [S2],
+  'hybrid-only': [S2],
 };
 export const FORMAT_VERSIONS: readonly string[] = ['1.0', '2.0'];
 const SUITE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9+._-]{0,127}$/;
 const FORMAT_VERSION_RE = /^[0-9]+\.[0-9]+$/;
 const isWellFormedSuiteId = (v: unknown): v is string => typeof v === 'string' && SUITE_ID_RE.test(v);
 const isWellFormedFormatVersion = (v: unknown): v is string => typeof v === 'string' && v.length <= 16 && FORMAT_VERSION_RE.test(v);
-/** `legacy-ok`, `post-quantum`, or comma-separated well-formed suite identifiers; null if malformed. */
+/** `legacy-ok`, `hybrid-only`, or comma-separated well-formed suite identifiers; null if malformed. */
 export function parseAllowList(spec: string): string[] | null {
-  if (spec === 'legacy-ok' || spec === 'post-quantum') return [...ALLOW_LISTS[spec]];
+  if (spec === 'legacy-ok' || spec === 'hybrid-only') return [...ALLOW_LISTS[spec]];
+  // `post-quantum` was the S2 shorthand before version 2 of the rule; it is now a usage error
+  // (section 4), not a suite identifier, so no option calls the hybrid post-quantum.
+  if (spec === 'post-quantum') return null;
   const ids = spec.split(',');
   return ids.every(isWellFormedSuiteId) ? ids : null;
 }
@@ -607,7 +610,7 @@ export function parseVerifyArgs(args: string[]) {
     } else if (arg === '--allow') {
       if (allow !== undefined) throw new Error('Duplicate --allow.');
       const value = args[++i];
-      if (value === undefined || parseAllowList(value) === null) throw new Error('--allow must be legacy-ok, post-quantum, or comma-separated suite identifiers.');
+      if (value === undefined || parseAllowList(value) === null) throw new Error('--allow must be legacy-ok, hybrid-only, or comma-separated suite identifiers.');
       allow = value;
     } else if (arg === '--sample') {
       if (sample) throw new Error('Duplicate --sample.');
@@ -656,7 +659,7 @@ if (isCliEntry()) {
     '          Use it for a path you do not control.',
     '--pubkey  the signing key, obtained independently: the full public key in lowercase hex',
     '          (64 characters for Ed25519-SHA256-JCS, 3984 for ML-DSA-65+Ed25519-SHA256-JCS).',
-    '--allow   accepted suites: legacy-ok (both; the default), post-quantum, or a comma-separated',
+    '--allow   accepted suites: legacy-ok (both; the default), hybrid-only, or a comma-separated',
     '          list of suite identifiers.',
     '',
     'Checks (VERIFICATION_RULE.md): suite and format version, allow-list, structural, proof shapes,',

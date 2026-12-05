@@ -49,7 +49,7 @@ describe('capability probe', () => {
 
 describe('aga-verify meets the rule on the negative corpus', () => {
   it('runs every vector the corpus lists, with aga-verify marked as needing ML-DSA in node:crypto', () => {
-    expect(corpus.vectors.length).toBe(110);
+    expect(corpus.vectors.length).toBe(111);
     expect(corpus.verifiers.find((x) => x.id === 'aga-verify')?.needs).toBe('node-mldsa');
   });
   for (const v of corpus.vectors) {
@@ -82,7 +82,7 @@ describe('the rule on parsed values', () => {
     expect(r.continuity).toBe('not-applicable');
   });
 
-  it('the allow-list: post-quantum only refuses a classical bundle with reason policy (exit 4)', () => {
+  it('the allow-list: hybrid only refuses a classical bundle with reason policy (exit 4)', () => {
     const r = verifySepBundle(s1(), PIN, { allow: ['ML-DSA-65+Ed25519-SHA256-JCS'] });
     expect(r.verdict).toBe('FAILED');
     expect(r.reason).toBe('policy');

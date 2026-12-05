@@ -95,7 +95,8 @@ describe('CLI --pubkey malformation guard', () => {
     ['--sample', 'example-bundle.json'],
     ['--sample', '--allow'],
     ['--sample', '--allow', 'has space'],
-    ['--sample', '--allow', 'legacy-ok', '--allow', 'post-quantum'],
+    ['--sample', '--allow', 'legacy-ok', '--allow', 'hybrid-only'],
+    ['--sample', '--allow', 'post-quantum'],
   ])('invalid option input %j fails as usage before verification', (...args) => {
     const r = runNode(['--import', 'tsx', VERIFY_TS, ...args]);
     expect(r.status).toBe(2);
@@ -111,8 +112,8 @@ describe('CLI --pubkey malformation guard', () => {
 });
 
 describe('CLI --allow and exit codes 3 and 4', () => {
-  it('--allow post-quantum refuses the classical sample: FAILED (policy), exit 4', () => {
-    const r = runNode(['--import', 'tsx', VERIFY_TS, '--sample', '--allow', 'post-quantum']);
+  it('--allow hybrid-only refuses the classical sample: FAILED (policy), exit 4', () => {
+    const r = runNode(['--import', 'tsx', VERIFY_TS, '--sample', '--allow', 'hybrid-only']);
     expect(r.status).toBe(4);
     expect(r.stdout).toContain('OVERALL: FAILED (policy)');
     expect(r.stdout).not.toContain('VERIFIED');

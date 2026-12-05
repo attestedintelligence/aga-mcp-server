@@ -385,12 +385,13 @@ add('pin-malformed-schema-unknown', { ...clone(s1), schema_version: '9.0' }, ED.
 
 // Allow-lists and usage errors: corpus.json gives the options ("args") the runner passes after
 // the bundle and the pin.
-add('allow-post-quantum-s1', s1, ED.publicKeyHex);
-add('allow-post-quantum-s2', s2, HY.publicKeyHex);
-add('allow-post-quantum-suite-unknown', unknownSuite, ED.publicKeyHex);
-add('allow-post-quantum-pin-malformed', s1, ED.publicKeyHex.slice(0, 63));
-add('allow-post-quantum-pin-not-on-curve', s1, NOT_ON_CURVE);
-add('allow-post-quantum-dup-member', repeatDecision(asText(s1)), ED.publicKeyHex);
+add('allow-hybrid-only-s1', s1, ED.publicKeyHex);
+add('allow-hybrid-only-s2', s2, HY.publicKeyHex);
+add('allow-hybrid-only-suite-unknown', unknownSuite, ED.publicKeyHex);
+add('allow-hybrid-only-pin-malformed', s1, ED.publicKeyHex.slice(0, 63));
+add('allow-hybrid-only-pin-not-on-curve', s1, NOT_ON_CURVE);
+add('allow-hybrid-only-dup-member', repeatDecision(asText(s1)), ED.publicKeyHex);
+add('usage-allow-post-quantum', s1, ED.publicKeyHex);
 add('allow-list-s1', s1, ED.publicKeyHex);
 add('allow-list-s2-on-s1', s1, ED.publicKeyHex);
 add('allow-legacy-ok-s2', s2, HY.publicKeyHex);

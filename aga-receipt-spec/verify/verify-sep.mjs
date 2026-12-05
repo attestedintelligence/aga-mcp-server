@@ -2,7 +2,7 @@
  * Reference verifier for the canonical AGA SEP Evidence Bundle.
  * Normative implementation of CANONICAL_CONSTRUCTION_v2.md §6 over §1-5, under the rule of
  * VERIFICATION_RULE.md (suites, format versions, the order of verdicts, pins, exit codes).
- * Zero external deps: Node's crypto only. Ed25519-SHA256-JCS needs Node 18+; the post-quantum
+ * Zero external deps: Node's crypto only. Ed25519-SHA256-JCS needs Node 18+; the hybrid
  * suite ML-DSA-65+Ed25519-SHA256-JCS needs ML-DSA in node:crypto (Node 24.6.0 or later), and
  * where it is missing a bundle of that suite is UNSUPPORTED_PROFILE, never FAILED or VERIFIED.
  *
@@ -25,16 +25,19 @@ const MLDSA65_PUBLIC_KEY_BYTES = 1952;
 const MLDSA65_SIGNATURE_BYTES = 3309;
 
 // The rule's registry, allow-lists and format versions (VERIFICATION_RULE.md sections 2 to 4).
-export const SUITE_CLASS = Object.freeze({ [S1]: 'classical', [S2]: 'post-quantum' });
-export const ALLOW_LISTS = Object.freeze({ 'legacy-ok': Object.freeze([S1, S2]), 'post-quantum': Object.freeze([S2]) });
+export const SUITE_CLASS = Object.freeze({ [S1]: 'classical', [S2]: 'hybrid' });
+export const ALLOW_LISTS = Object.freeze({ 'legacy-ok': Object.freeze([S1, S2]), 'hybrid-only': Object.freeze([S2]) });
 export const FORMAT_VERSIONS = Object.freeze(['1.0', '2.0']);
 const SUITE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9+._-]{0,127}$/;
 const FORMAT_VERSION_RE = /^[0-9]+\.[0-9]+$/;
 export const isWellFormedSuiteId = (v) => typeof v === 'string' && SUITE_ID_RE.test(v);
 export const isWellFormedFormatVersion = (v) => typeof v === 'string' && v.length <= 16 && FORMAT_VERSION_RE.test(v);
-/** `legacy-ok`, `post-quantum`, or comma-separated well-formed suite identifiers; null if malformed. */
+/** `legacy-ok`, `hybrid-only`, or comma-separated well-formed suite identifiers; null if malformed. */
 export function parseAllowList(spec) {
-  if (spec === 'legacy-ok' || spec === 'post-quantum') return [...ALLOW_LISTS[spec]];
+  if (spec === 'legacy-ok' || spec === 'hybrid-only') return [...ALLOW_LISTS[spec]];
+  // `post-quantum` was the S2 shorthand before version 2 of the rule; it is now a usage error
+  // (section 4), not a suite identifier, so no option calls the hybrid post-quantum.
+  if (spec === 'post-quantum') return null;
   const ids = String(spec).split(',');
   return ids.every(isWellFormedSuiteId) ? ids : null;
 }
@@ -562,7 +565,7 @@ const isCliEntry = () => {
 };
 
 if (isCliEntry()) {
-  const USAGE = 'usage: node verify/verify-sep.mjs <bundle.json> [--pubkey <key>] [--allow legacy-ok|post-quantum|<suite>[,<suite>]]\n'
+  const USAGE = 'usage: node verify/verify-sep.mjs <bundle.json> [--pubkey <key>] [--allow legacy-ok|hybrid-only|<suite>[,<suite>]]\n'
     + '       node verify/verify-sep.mjs [--pubkey <key>] [--allow <list>] -- <bundle.json>\n'
     + '       node verify/verify-sep.mjs --help | --version';
   const HELP = `${USAGE}\n\n`
@@ -578,7 +581,7 @@ if (isCliEntry()) {
   if (cli.version) { console.log('verify-sep.mjs, the JavaScript reference verifier of aga-receipt-spec; it has no release version of its own'); process.exit(0); }
   const { file, pk, allowSpec } = cli;
   const allow = parseAllowList(allowSpec ?? 'legacy-ok');
-  if (allow === null) usage('--allow must be legacy-ok, post-quantum, or comma-separated suite identifiers');
+  if (allow === null) usage('--allow must be legacy-ok, hybrid-only, or comma-separated suite identifiers');
   // Every FAILED verdict carries the metadata line (VERIFICATION_RULE.md section 6), an unreadable
   // file's too. Bytes that are not UTF-8 fail the reading clause (section 4), whose step is unambiguous_json.
   const noTrust = 'suite class: unknown; key trust: none; time evidence: signer clock; continuity: not applicable';

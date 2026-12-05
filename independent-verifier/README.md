@@ -32,13 +32,13 @@ npx @attested-intelligence/aga-verify@2.2.3 --sample \
 ```
 
 Exit codes in 2.2.3: `0` on `VERIFIED`; `1` on `FAILED` (including an unreadable file, and
-v2/post-quantum bundles, which 2.2.3 does not implement and reports as FAILED);
+v2 hybrid bundles, which 2.2.3 does not implement and reports as FAILED);
 `2` on usage error, including a missing, malformed or repeated `--pubkey`, unknown flags or ambiguous input. `--version` prints the CLI version; `--help` prints the checks
 and exit codes. Usable directly in CI.
 
 From the first release after 2.2.3 (not yet published), the CLI applies
 [`VERIFICATION_RULE.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/VERIFICATION_RULE.md)
-and takes `--allow` (`legacy-ok`, the default, accepts both suites; `post-quantum` accepts only
+and takes `--allow` (`legacy-ok`, the default, accepts both suites; `hybrid-only` accepts only
 ML-DSA-65+Ed25519-SHA256-JCS; or comma-separated suite identifiers). Exit codes: `0` VERIFIED;
 `1` FAILED, including an unreadable file, a file that is not strict UTF-8 JSON or repeats a member
 name in any object, and a supplied `--pubkey` that is not a well-formed key of the bundle's suite;
@@ -49,7 +49,7 @@ exits `0`, so exit `0` after a bundle means VERIFIED and nothing else); `3` UNSU
 well-formed suite or format version it does not implement, including ML-DSA-65+Ed25519-SHA256-JCS
 on a Node.js below 24.6.0, which lacks ML-DSA in `node:crypto`; `4` FAILED because the suite is
 outside `--allow`, or because `--pubkey` is a well-formed key of the other suite. On Node.js 24.6.0 or later it verifies ML-DSA-65+Ed25519-SHA256-JCS, both
-components; the post-quantum key to pin is the suite's full 3984-character composite key.
+components; the hybrid key to pin is the suite's full 3984-character composite key.
 
 `--` ends the options. When a script passes a path it does not control, write
 `aga-verify --pubkey <key> -- <path>`: without `--`, a path that is itself an option string such as

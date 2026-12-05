@@ -44,7 +44,7 @@
   ],
   "suite_classes": {
     "Ed25519-SHA256-JCS": "classical",
-    "ML-DSA-65+Ed25519-SHA256-JCS": "post-quantum"
+    "ML-DSA-65+Ed25519-SHA256-JCS": "hybrid"
   },
   "output_gaps": [],
   "vectors": [
@@ -1010,14 +1010,15 @@
       }
     },
     {
-      "id": "allow-post-quantum-s1",
+      "id": "allow-hybrid-only-s1",
+      "renamed_from": "allow-post-quantum-s1 (its name before version 2 of the rule retired the shorthand post-quantum)",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, step 3",
       "source": "Section 8 read of 2026-12-04, finding F8",
-      "construction": "A valid pinned S1 bundle under --allow post-quantum: S1 is implemented and outside the list.",
+      "construction": "A valid pinned S1 bundle under --allow hybrid-only: S1 is implemented and outside the list.",
       "args": [
         "--allow",
-        "post-quantum"
+        "hybrid-only"
       ],
       "expected": {
         "runtime": "FAILED/4",
@@ -1028,14 +1029,15 @@
       }
     },
     {
-      "id": "allow-post-quantum-s2",
+      "id": "allow-hybrid-only-s2",
+      "renamed_from": "allow-post-quantum-s2 (its name before version 2 of the rule retired the shorthand post-quantum)",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, steps 3 and 4",
       "source": "Section 8 read of 2026-12-04, finding F8",
-      "construction": "A valid pinned S2 bundle under --allow post-quantum.",
+      "construction": "A valid pinned S2 bundle under --allow hybrid-only.",
       "args": [
         "--allow",
-        "post-quantum"
+        "hybrid-only"
       ],
       "expected": {
         "runtime": "VERIFIED/0",
@@ -1047,14 +1049,15 @@
       "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
     },
     {
-      "id": "allow-post-quantum-suite-unknown",
+      "id": "allow-hybrid-only-suite-unknown",
+      "renamed_from": "allow-post-quantum-suite-unknown (its name before version 2 of the rule retired the shorthand post-quantum)",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, step 2 before step 3",
       "source": "Section 8 read of 2026-12-04, finding F8",
-      "construction": "A bundle under the unregistered suite under --allow post-quantum: step 2 refuses it whatever the list.",
+      "construction": "A bundle under the unregistered suite under --allow hybrid-only: step 2 refuses it whatever the list.",
       "args": [
         "--allow",
-        "post-quantum"
+        "hybrid-only"
       ],
       "expected": {
         "runtime": "UNSUPPORTED_PROFILE/3",
@@ -1065,15 +1068,16 @@
       }
     },
     {
-      "id": "allow-post-quantum-pin-malformed",
+      "id": "allow-hybrid-only-pin-malformed",
+      "renamed_from": "allow-post-quantum-pin-malformed (its name before version 2 of the rule retired the shorthand post-quantum)",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, step 1 before step 3",
       "fails_at": "step 1",
       "source": "Section 8 read of 2026-12-04, finding F8",
-      "construction": "A valid S1 bundle with a 63-character pin under --allow post-quantum.",
+      "construction": "A valid S1 bundle with a 63-character pin under --allow hybrid-only.",
       "args": [
         "--allow",
-        "post-quantum"
+        "hybrid-only"
       ],
       "expected": {
         "runtime": "FAILED/1",
@@ -1084,15 +1088,16 @@
       }
     },
     {
-      "id": "allow-post-quantum-dup-member",
+      "id": "allow-hybrid-only-dup-member",
+      "renamed_from": "allow-post-quantum-dup-member (its name before version 2 of the rule retired the shorthand post-quantum)",
       "added": "2026-12-04, section 8 read",
       "rule": "section 4, reading the text before step 3",
       "fails_at": "reading",
       "source": "Section 8 read of 2026-12-04, finding F6",
-      "construction": "A valid S1 bundle with the first receipt's decision written twice, under --allow post-quantum.",
+      "construction": "A valid S1 bundle with the first receipt's decision written twice, under --allow hybrid-only.",
       "args": [
         "--allow",
-        "post-quantum"
+        "hybrid-only"
       ],
       "expected": {
         "runtime": "FAILED/1",
@@ -1100,6 +1105,24 @@
         "js-reference": "FAILED/1",
         "go-reference": "FAILED/1",
         "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "usage-allow-post-quantum",
+      "added": "2026-12-05, version 2 of the rule",
+      "rule": "section 4 (allow-list) and section 6, exit 2",
+      "source": "Version 2 of the rule: the suite class of S2 is hybrid, and no option calls it post-quantum",
+      "construction": "A valid pinned S1 bundle under --allow post-quantum, the shorthand for S2 before version 2 of the rule: a usage error, although the value has the form of a suite identifier.",
+      "args": [
+        "--allow",
+        "post-quantum"
+      ],
+      "expected": {
+        "runtime": "USAGE/2",
+        "aga-verify": "USAGE/2",
+        "js-reference": "USAGE/2",
+        "go-reference": "USAGE/2",
+        "go-v2": "USAGE/2"
       }
     },
     {
@@ -1266,14 +1289,15 @@
       }
     },
     {
-      "id": "allow-post-quantum-pin-not-on-curve",
+      "id": "allow-hybrid-only-pin-not-on-curve",
+      "renamed_from": "allow-post-quantum-pin-not-on-curve (its name before version 2 of the rule retired the shorthand post-quantum)",
       "added": "2026-12-04, section 8 read",
       "rule": "section 5 (a pin that is not a point); section 4, step 3",
       "source": "Section 8 read of 2026-12-04, finding F7",
-      "construction": "A valid S1 bundle pinned with the y = 2 encoding of pin-not-on-curve, under --allow post-quantum: the pin is well-formed (section 5 does not decode the point), so step 3 refuses the suite. A verifier that decoded the point at step 1 would return FAILED, exit 1.",
+      "construction": "A valid S1 bundle pinned with the y = 2 encoding of pin-not-on-curve, under --allow hybrid-only: the pin is well-formed (section 5 does not decode the point), so step 3 refuses the suite. A verifier that decoded the point at step 1 would return FAILED, exit 1.",
       "args": [
         "--allow",
-        "post-quantum"
+        "hybrid-only"
       ],
       "expected": {
         "runtime": "FAILED/4",

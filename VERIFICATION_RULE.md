@@ -1,6 +1,6 @@
 # Verification rule: suites and format versions
 
-Version 1, 2026-12-04. Normative for every verifier of AGA evidence bundles.
+Version 2, 2026-12-05. Normative for every verifier of AGA evidence bundles. Version 1 (2026-12-04) was not released; version 2 names the suite class of S2 `hybrid` and its allow-list shorthand `hybrid-only` (sections 4 and 6), and the other changes from version 1 are listed in CHANGELOG.md.
 
 [`CANONICAL_CONSTRUCTION_v2.md`](aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md) defines how a bundle under one suite, `Ed25519-SHA256-JCS`, is built and checked. This document does not change it. It adds what that document leaves open: which suites exist, how a verifier decides which rules apply to a bundle, and what it reports when it cannot apply them. Where the two documents differ on a point this one covers, this one holds.
 
@@ -81,7 +81,7 @@ A verifier applies these steps in this order and stops at the first one that dec
    - **Proof shapes.** Each element of `merkle_proofs` is an object with exactly the members `leaf_hash`, `leaf_index`, `siblings`, `directions` and `merkle_root`. `siblings` and `directions` are arrays of equal length, each sibling 64 lowercase hexadecimal characters and each direction the string `left` or `right`. In a one-receipt bundle both arrays are present and empty. Anything else is FAILED.
    - **No change of suite.** A bundle names one suite. Until this rule defines a key transition statement, any sequence of checkpoints that changes suite is FAILED.
 
-**Allow-list.** The allow-list is an explicit list of suite identifiers. Two shorthands are defined: `legacy-ok` (S1 and S2) and `post-quantum` (S2). On a command line it is the one value of `--allow`: a shorthand, or one or more suite identifiers joined by commas with nothing else between them, so an empty value, an empty element or a space is a usage error (section 6). A product's verifier defaults to `legacy-ok` until the release that changes that product's emission default, and to `post-quantum` from that release.
+**Allow-list.** The allow-list is an explicit list of suite identifiers. Two shorthands are defined: `legacy-ok` (S1 and S2) and `hybrid-only` (S2). On a command line it is the one value of `--allow`: a shorthand, or one or more suite identifiers joined by commas with nothing else between them, so an empty value, an empty element or a space is a usage error (section 6). The value `post-quantum`, a shorthand for S2 before this version of the rule, is a usage error although it has the form of a suite identifier: S2 is a composite of a classical and a post-quantum signature (section 2), not a post-quantum suite, and no option calls it one. A product's verifier defaults to `legacy-ok` until the release that changes that product's emission default, and to `hybrid-only` from that release.
 
 ## 5. Keys and pins
 
@@ -100,7 +100,7 @@ A pin is a well-formed public key of the envelope's suite. In this version a pin
 |---|---|
 | 0 | VERIFIED |
 | 1 | FAILED, any reason other than `policy` (malformed input and malformed pins included) |
-| 2 | Usage error: no bundle given, more than one bundle given, an unknown option, an option given without its value or given more than once, an allow-list that is neither a defined shorthand nor a list of well-formed suite identifiers, or a request for help or the version given with any other argument |
+| 2 | Usage error: no bundle given, more than one bundle given, an unknown option, an option given without its value or given more than once, an allow-list that is neither a defined shorthand nor a list of well-formed suite identifiers, the allow-list `post-quantum` (section 4), or a request for help or the version given with any other argument |
 | 3 | UNSUPPORTED_PROFILE |
 | 4 | FAILED, reason `policy`: a suite outside the allow-list, or a pin of another suite |
 
@@ -108,7 +108,7 @@ On a command line, exit 0 after a bundle means VERIFIED and nothing else. A requ
 
 Besides the verdict, a verifier reports each of these separately:
 
-- **suite class**: classical for S1, post-quantum for S2;
+- **suite class**: classical for S1, hybrid for S2;
 - **time evidence**: third-party, service-asserted or signer clock;
 - **key trust**: pinned or none;
 - **continuity**: checked or not checked, once a format version that links checkpoints is registered.

@@ -27,7 +27,7 @@ import {
   isRegisteredProfile, validPublicKeyForProfile, verifyForProfile, ALL_PROFILES, REGISTERED_PROFILES, ALG_ED25519, ALG_HYBRID,
 } from './profiles.js';
 
-export type SuiteClass = 'classical' | 'post-quantum';
+export type SuiteClass = 'classical' | 'hybrid';
 export interface VerifyStep { name: string; ok: boolean; }
 export interface SepVerificationResult {
   verdict: 'VERIFIED' | 'FAILED' | 'UNSUPPORTED_PROFILE';
@@ -54,11 +54,11 @@ export interface VerifyOptions {
 }
 
 /** Suite class per registered suite. */
-export const SUITE_CLASS: Readonly<Record<string, SuiteClass>> = { [ALG_ED25519]: 'classical', [ALG_HYBRID]: 'post-quantum' };
+export const SUITE_CLASS: Readonly<Record<string, SuiteClass>> = { [ALG_ED25519]: 'classical', [ALG_HYBRID]: 'hybrid' };
 /** The allow-list shorthands of rule section 4. */
-export const ALLOW_LISTS: Readonly<Record<'legacy-ok' | 'post-quantum', readonly string[]>> = {
+export const ALLOW_LISTS: Readonly<Record<'legacy-ok' | 'hybrid-only', readonly string[]>> = {
   'legacy-ok': [ALG_ED25519, ALG_HYBRID],
-  'post-quantum': [ALG_HYBRID],
+  'hybrid-only': [ALG_HYBRID],
 };
 /** Format versions this verifier implements: both values name the present format (rule section 3). */
 export const FORMAT_VERSIONS: readonly string[] = ['1.0', '2.0'];
@@ -73,10 +73,13 @@ export const isWellFormedSuiteId = (v: unknown): v is string => typeof v === 'st
 export const isWellFormedFormatVersion = (v: unknown): v is string =>
   typeof v === 'string' && v.length <= 16 && FORMAT_VERSION_RE.test(v);
 
-/** Parse an allow-list argument: `legacy-ok`, `post-quantum`, or comma-separated well-formed suite
+/** Parse an allow-list argument: `legacy-ok`, `hybrid-only`, or comma-separated well-formed suite
  *  identifiers. Returns null when the argument is malformed. */
 export function parseAllowList(spec: string): string[] | null {
-  if (spec === 'legacy-ok' || spec === 'post-quantum') return [...ALLOW_LISTS[spec]];
+  if (spec === 'legacy-ok' || spec === 'hybrid-only') return [...ALLOW_LISTS[spec]];
+  // `post-quantum` was the S2 shorthand before version 2 of the rule; it is now a usage error
+  // (section 4), not a suite identifier, so no option calls the hybrid post-quantum.
+  if (spec === 'post-quantum') return null;
   const ids = spec.split(',');
   return ids.every(isWellFormedSuiteId) ? ids : null;
 }

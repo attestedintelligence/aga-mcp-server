@@ -81,8 +81,8 @@ describe('aga-proxy verify: verdicts and exit codes', () => {
     expect(verify(vector('suite-unknown-well-formed'), '--pin', PIN).status).toBe(3);
   }, 20_000);
 
-  it('--allow post-quantum refuses a classical bundle: FAILED for policy, exit 4', () => {
-    expect(verify(vector('s1-valid-pinned'), '--pin', PIN, '--allow', 'post-quantum').status).toBe(4);
+  it('--allow hybrid-only refuses a classical bundle: FAILED for policy, exit 4', () => {
+    expect(verify(vector('s1-valid-pinned'), '--pin', PIN, '--allow', 'hybrid-only').status).toBe(4);
   }, 20_000);
 });
 
@@ -90,7 +90,8 @@ describe('aga-proxy verify: usage errors, exit 2', () => {
   it.each([
     ['--pin given twice', ['--pin', PIN, '--pin', OTHER]],
     ['--pin given twice, once in the equals form', [`--pin=${PIN}`, '--pin', OTHER]],
-    ['--allow given twice', ['--allow', 'post-quantum', '--allow', 'legacy-ok']],
+    ['--allow given twice', ['--allow', 'hybrid-only', '--allow', 'legacy-ok']],
+    ['the retired --allow post-quantum', ['--allow', 'post-quantum']],
     ['--pin whose value is another option', ['--pin', '--allow', 'legacy-ok']],
     ['--pin with no value at all', ['--pin']],
     ['a malformed --allow', ['--allow', 'has space']],

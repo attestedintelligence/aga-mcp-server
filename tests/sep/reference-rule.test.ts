@@ -50,7 +50,7 @@ describe('JS reference: capability probe', () => {
 
 describe('JS reference meets the rule on the negative corpus', () => {
   it('runs every vector the corpus lists, with the JS reference marked as needing ML-DSA in node:crypto', () => {
-    expect(corpus.vectors.length).toBe(110);
+    expect(corpus.vectors.length).toBe(111);
     expect(corpus.verifiers.find((x) => x.id === 'js-reference')?.needs).toBe('node-mldsa');
   });
   for (const v of corpus.vectors) {
@@ -95,7 +95,8 @@ describe('JS reference: library contract kept for its callers', () => {
 
   it('parseAllowList takes the two named lists and well-formed identifiers, and refuses anything else', () => {
     expect(parseAllowList('legacy-ok')).toEqual(['Ed25519-SHA256-JCS', S2]);
-    expect(parseAllowList('post-quantum')).toEqual([S2]);
+    expect(parseAllowList('hybrid-only')).toEqual([S2]);
+    expect(parseAllowList('post-quantum')).toBeNull();
     expect(parseAllowList('Ed25519-SHA256-JCS')).toEqual(['Ed25519-SHA256-JCS']);
     expect(parseAllowList('has space')).toBeNull();
     expect(parseAllowList('a,,b')).toBeNull();
@@ -132,7 +133,7 @@ describe('JS reference: library contract kept for its callers', () => {
     expect(() => verifySepBundle(s1(), PIN, { allow: [42] })).toThrow(TypeError);
   });
   it('the allow-list refuses a classical bundle with reason policy, exit code 4', () => {
-    const r = verifySepBundle(s1(), PIN, { allow: parseAllowList('post-quantum') });
+    const r = verifySepBundle(s1(), PIN, { allow: parseAllowList('hybrid-only') });
     expect(r.verdict).toBe('FAILED');
     expect(r.reason).toBe('policy');
     expect(exitCodeFor(r)).toBe(4);

@@ -4,7 +4,7 @@ All notable changes to `@attested-intelligence/aga-verify` are recorded here, ne
 
 ## Unreleased
 
-Applies `VERIFICATION_RULE.md` and verifies the post-quantum suite. Verdict changes, all toward FAILED or
+Applies `VERIFICATION_RULE.md` and verifies the hybrid suite. Verdict changes, all toward FAILED or
 UNSUPPORTED_PROFILE except the first:
 
 - `ML-DSA-65+Ed25519-SHA256-JCS` bundles are verified through `node:crypto` on Node.js 24.6.0 or later, still
@@ -20,7 +20,7 @@ UNSUPPORTED_PROFILE except the first:
 - A malformed `--pubkey` is judged against the bundle's suite after the bundle is read and is FAILED, exit 1
   (it was a usage error, exit 2, before reading, which left an S2 key impossible to pin). It never downgrades
   to an integrity-only check.
-- `--allow legacy-ok|post-quantum|<suites>` sets the accepted suites (default `legacy-ok`, both); a suite
+- `--allow legacy-ok|hybrid-only|<suites>` sets the accepted suites (default `legacy-ok`, both); a suite
   outside it is FAILED with reason policy, exit 4.
 - Results also report suite class, key trust, time evidence and continuity.
 - Each Merkle proof must be the canonical tree's proof for its index (odd nodes promoted, never duplicated), and
@@ -44,6 +44,8 @@ UNSUPPORTED_PROFILE except the first:
   printed and exited 0 whatever the bundle. Any other argument that begins with `-` (`-V`, `-hh`, a lone `-`) is
   an option, an unknown one is a usage error, no option value begins with `-`, and `--` ends the options, so a
   caller passing a path it does not control writes `-- <path>`.
+- Breaking: the suite class of ML-DSA-65+Ed25519-SHA256-JCS prints as `hybrid` (it was `post-quantum`), and
+  its allow-list shorthand is `hybrid-only`; `--allow post-quantum` is a usage error, exit 2.
 - Output only: an unreadable bundle file prints the metadata line after its verdict, and bytes that are not
   UTF-8 print `FAIL  unambiguous_json` as well. `verifyEvidenceBundle` returns the step `unambiguous_json`
   (not an empty step list) for any text the rule's reading clause refuses, so the command line names it.
