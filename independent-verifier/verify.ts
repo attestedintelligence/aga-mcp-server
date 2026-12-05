@@ -310,17 +310,26 @@ const CHECKPOINT_TYPES: Record<string, (v: unknown) => boolean> = {
 };
 const typedMembers = (o: unknown, types: Record<string, (v: unknown) => boolean>): boolean =>
   Object.entries(types).every(([k, ok]) => ok((o as Record<string, unknown>)[k]));
-/** The envelope's members: exactly these, checked at step 4 only, so a bundle of a format version
- *  this verifier does not implement still gets UNSUPPORTED_PROFILE. */
-const SEP_ENVELOPE_FIELDS = [
+/** The envelope's members, checked at step 4 only, so a bundle of a format version this verifier
+ *  does not implement still gets UNSUPPORTED_PROFILE: these twelve, and of the optional ones only the
+ *  three the published Python emitter writes, each of the type it writes. None is signed or read. */
+const SEP_ENVELOPE_FIELDS: readonly string[] = [
   'schema_version', 'bundle_id', 'algorithm', 'generated_at', 'gateway_id', 'public_key', 'policy_reference',
   'receipts', 'merkle_root', 'merkle_proofs', 'checkpoint', 'offline_capable',
-] as const;
+];
+const objectOrNull = (v: unknown): boolean => v === null || (typeof v === 'object' && !Array.isArray(v));
+const SEP_ENVELOPE_OPTIONAL: Readonly<Record<string, (v: unknown) => boolean>> = {
+  roughtime_attestations: Array.isArray, batch_metadata: objectOrNull, identity_metadata: objectOrNull,
+};
+const envelopeMembersOk = (env: Record<string, unknown>): boolean =>
+  SEP_ENVELOPE_FIELDS.every((k) => Object.prototype.hasOwnProperty.call(env, k))
+  && Object.keys(env).every((k) => SEP_ENVELOPE_FIELDS.includes(k)
+    || (Object.prototype.hasOwnProperty.call(SEP_ENVELOPE_OPTIONAL, k) && SEP_ENVELOPE_OPTIONAL[k](env[k])));
 
 function structuralOk(env: Record<string, any>, suite: Suite): boolean {
   const receipts = Array.isArray(env.receipts) ? env.receipts : [];
   const proofs = Array.isArray(env.merkle_proofs) ? env.merkle_proofs : [];
-  return suite.keyOk(env.public_key) && hasExactKeys(env, SEP_ENVELOPE_FIELDS)
+  return suite.keyOk(env.public_key) && envelopeMembersOk(env)
     && receipts.length > 0 && proofs.length === receipts.length
     && receipts.every((r: unknown) => hasExactKeys(r, SEP_RECEIPT_FIELDS) && flatMembers(r) && typedMembers(r, RECEIPT_TYPES));
 }

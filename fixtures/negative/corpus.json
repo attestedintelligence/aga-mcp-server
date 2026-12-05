@@ -2023,6 +2023,49 @@
         "go-v2": "FAILED/1"
       },
       "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
+    },
+    {
+      "id": "envelope-python-optional-members-valid",
+      "added": "2026-12-05, verifier hardening (compatibility review)",
+      "rule": "control; VERIFICATION_RULE.md section 3 (the envelope's optional members)",
+      "source": "Compatibility review of 2026-12-05: the published Python emitter aga-governance 0.3.2 writes three optional envelope members",
+      "construction": "A valid pinned S1 bundle with schema_version 1.0 and the three optional envelope members at the Python emitter's defaults: roughtime_attestations [], batch_metadata null, identity_metadata null.",
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      }
+    },
+    {
+      "id": "envelope-python-optional-members-filled-valid",
+      "added": "2026-12-05, verifier hardening (compatibility review)",
+      "rule": "control; VERIFICATION_RULE.md section 3 (the envelope's optional members)",
+      "source": "Compatibility review of 2026-12-05",
+      "construction": "As envelope-python-optional-members-valid, with an array of one object, and an object for each of the two metadata members.",
+      "expected": {
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      }
+    },
+    {
+      "id": "envelope-optional-member-wrong-type",
+      "added": "2026-12-05, verifier hardening (compatibility review)",
+      "rule": "VERIFICATION_RULE.md section 3 (the envelope's optional members); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Compatibility review of 2026-12-05",
+      "construction": "As envelope-python-optional-members-valid, with roughtime_attestations the string \"none\".",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
     }
   ]
 }

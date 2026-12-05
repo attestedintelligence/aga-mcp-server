@@ -630,6 +630,20 @@ function inLibrary(id, bundle, pin, verdict, reason) {
   const future = clone(extra);
   future.schema_version = '9.0';
   add('envelope-extra-member-schema-unknown', inLibrary('envelope-extra-member-schema-unknown', future, ED.publicKeyHex, 'UNSUPPORTED_PROFILE', undefined), ED.publicKeyHex);
+  // The published Python emitter (aga-governance 0.3.2, bundle/compose.py) writes three more
+  // members after the twelve: roughtime_attestations (default []), batch_metadata and
+  // identity_metadata (default null). Its bundles must keep verifying, with those defaults and with
+  // values of the same types; a value of another type fails.
+  const python = clone(s1);
+  python.schema_version = '1.0';
+  Object.assign(python, { roughtime_attestations: [], batch_metadata: null, identity_metadata: null });
+  add('envelope-python-optional-members-valid', verifiesInLibrary('envelope-python-optional-members-valid', python), ED.publicKeyHex);
+  const filled = clone(python);
+  Object.assign(filled, { roughtime_attestations: [{ server: 'example' }], batch_metadata: { batch: 1 }, identity_metadata: { identity_method: 'self-signed' } });
+  add('envelope-python-optional-members-filled-valid', verifiesInLibrary('envelope-python-optional-members-filled-valid', filled), ED.publicKeyHex);
+  const wrongType = clone(python);
+  wrongType.roughtime_attestations = 'none';
+  add('envelope-optional-member-wrong-type', failsInLibrary('envelope-optional-member-wrong-type', wrongType), ED.publicKeyHex);
 }
 
 // A well-formed pin of the other suite: the relying party trusts a key of a suite the bundle is not

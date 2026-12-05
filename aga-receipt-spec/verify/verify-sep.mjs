@@ -248,17 +248,24 @@ const CHECKPOINT_TYPES = {
   leaf_count: (v) => Number.isSafeInteger(v), merkle_root: (v) => isHex(v, 64), signature: isString,
 };
 const typedMembers = (o, types) => Object.entries(types).every(([k, ok]) => ok(o[k]));
-// The envelope's members: exactly these, checked at step 4 only, so a bundle of a format version
-// this verifier does not implement still gets UNSUPPORTED_PROFILE.
+// The envelope's members, checked at step 4 only, so a bundle of a format version this verifier
+// does not implement still gets UNSUPPORTED_PROFILE: these twelve, and of the optional ones only the
+// three the published Python emitter writes, each of the type it writes. None is signed or read.
 const ENVELOPE_FIELDS = [
   'schema_version', 'bundle_id', 'algorithm', 'generated_at', 'gateway_id', 'public_key', 'policy_reference',
   'receipts', 'merkle_root', 'merkle_proofs', 'checkpoint', 'offline_capable',
 ];
+const objectOrNull = (v) => v === null || (typeof v === 'object' && !Array.isArray(v));
+const ENVELOPE_OPTIONAL = { roughtime_attestations: Array.isArray, batch_metadata: objectOrNull, identity_metadata: objectOrNull };
+const envelopeMembersOk = (env) =>
+  ENVELOPE_FIELDS.every((k) => Object.prototype.hasOwnProperty.call(env, k))
+  && Object.keys(env).every((k) => ENVELOPE_FIELDS.includes(k)
+    || (Object.prototype.hasOwnProperty.call(ENVELOPE_OPTIONAL, k) && ENVELOPE_OPTIONAL[k](env[k])));
 
 const structuralOk = (env, suite) => {
   const receipts = Array.isArray(env.receipts) ? env.receipts : [];
   const proofs = Array.isArray(env.merkle_proofs) ? env.merkle_proofs : [];
-  return suite.keyOk(env.public_key) && hasExactKeys(env, ENVELOPE_FIELDS)
+  return suite.keyOk(env.public_key) && envelopeMembersOk(env)
     && receipts.length > 0 && proofs.length === receipts.length
     && receipts.every((r) => hasExactKeys(r, RECEIPT_FIELDS) && flatMembers(r) && typedMembers(r, RECEIPT_TYPES));
 };

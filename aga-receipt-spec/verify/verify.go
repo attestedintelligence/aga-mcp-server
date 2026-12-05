@@ -860,7 +860,7 @@ func structuralOK(bundle map[string]interface{}, s suite) bool {
 	pub, _ := asString(bundle["public_key"])
 	receipts, _ := asSlice(bundle["receipts"])
 	proofs, _ := asSlice(bundle["merkle_proofs"])
-	if !s.keyOK(pub) || !hasExactKeys(bundle, sepEnvelopeFields) || len(receipts) == 0 || len(proofs) != len(receipts) {
+	if !s.keyOK(pub) || !envelopeMembersOK(bundle) || len(receipts) == 0 || len(proofs) != len(receipts) {
 		return false
 	}
 	for _, r := range receipts {
@@ -872,12 +872,44 @@ func structuralOK(bundle map[string]interface{}, s suite) bool {
 	return true
 }
 
-// sepEnvelopeFields is the envelope's exact member set (VERIFICATION_RULE.md section 3). It is
-// checked at step 4 only, so a bundle of a format version this verifier does not implement still
-// gets UNSUPPORTED_PROFILE.
+// sepEnvelopeFields is the envelope's required member set (VERIFICATION_RULE.md section 3). The
+// members are checked at step 4 only, so a bundle of a format version this verifier does not
+// implement still gets UNSUPPORTED_PROFILE.
 var sepEnvelopeFields = []string{
 	"schema_version", "bundle_id", "algorithm", "generated_at", "gateway_id", "public_key", "policy_reference",
 	"receipts", "merkle_root", "merkle_proofs", "checkpoint", "offline_capable",
+}
+
+// envelopeMembersOK reports whether the envelope has every required member and, besides them, only
+// the three optional members the published Python emitter writes, each of the type it writes:
+// roughtime_attestations an array, batch_metadata and identity_metadata an object or null. None of
+// them is signed or read.
+func envelopeMembersOK(m map[string]interface{}) bool {
+	required := make(map[string]bool, len(sepEnvelopeFields))
+	for _, k := range sepEnvelopeFields {
+		if _, ok := m[k]; !ok {
+			return false
+		}
+		required[k] = true
+	}
+	for k, v := range m {
+		if required[k] {
+			continue
+		}
+		switch k {
+		case "roughtime_attestations":
+			if _, ok := v.([]interface{}); !ok {
+				return false
+			}
+		case "batch_metadata", "identity_metadata":
+			if _, ok := v.(map[string]interface{}); !ok && v != nil {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // isSafeIntegerValue reports whether v is a number whose value is an integer of magnitude at most

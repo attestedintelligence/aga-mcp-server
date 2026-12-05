@@ -697,7 +697,7 @@ func structuralOK(bundle map[string]interface{}, algo string) bool {
 	pub, _ := asString(bundle["public_key"])
 	receipts, _ := asSlice(bundle["receipts"])
 	proofs, _ := asSlice(bundle["merkle_proofs"])
-	if !validPubForProfile(algo, pub) || !hasExactKeys(bundle, sepEnvelopeFields) || len(receipts) == 0 || len(proofs) != len(receipts) {
+	if !validPubForProfile(algo, pub) || !envelopeMembersOK(bundle) || len(receipts) == 0 || len(proofs) != len(receipts) {
 		return false
 	}
 	for _, r := range receipts {
@@ -709,10 +709,40 @@ func structuralOK(bundle map[string]interface{}, algo string) bool {
 	return true
 }
 
-// sepEnvelopeFields is the envelope's exact member set, checked at step 4 only, as in ../verify.go.
+// sepEnvelopeFields is the envelope's required member set, checked at step 4 only, as in ../verify.go.
 var sepEnvelopeFields = []string{
 	"schema_version", "bundle_id", "algorithm", "generated_at", "gateway_id", "public_key", "policy_reference",
 	"receipts", "merkle_root", "merkle_proofs", "checkpoint", "offline_capable",
+}
+
+// envelopeMembersOK: every required member, and besides them only the three optional members the
+// published Python emitter writes, each of the type it writes, as in ../verify.go.
+func envelopeMembersOK(m map[string]interface{}) bool {
+	required := make(map[string]bool, len(sepEnvelopeFields))
+	for _, k := range sepEnvelopeFields {
+		if _, ok := m[k]; !ok {
+			return false
+		}
+		required[k] = true
+	}
+	for k, v := range m {
+		if required[k] {
+			continue
+		}
+		switch k {
+		case "roughtime_attestations":
+			if _, ok := v.([]interface{}); !ok {
+				return false
+			}
+		case "batch_metadata", "identity_metadata":
+			if _, ok := v.(map[string]interface{}); !ok && v != nil {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // isSafeIntegerValue reports whether v is a number whose value is an integer of magnitude at most

@@ -59,7 +59,7 @@ Each signed member has exactly one type, the one the emitter writes:
 
 A value of another type is FAILED at step 4. The checkpoint's `generated_at` is checked for its form only, not for its order against the receipts' timestamps.
 
-The envelope has exactly the twelve members `schema_version`, `bundle_id`, `algorithm`, `generated_at`, `gateway_id`, `public_key`, `policy_reference`, `receipts`, `merkle_root`, `merkle_proofs`, `checkpoint` and `offline_capable`. An envelope with any other member is FAILED, and this is checked at step 4 only, so that a bundle of a format version the verifier does not implement still gets UNSUPPORTED_PROFILE at step 2. The envelope's members are not signed: what they say is trusted only where step 4 compares it with signed members.
+The envelope has exactly the twelve members `schema_version`, `bundle_id`, `algorithm`, `generated_at`, `gateway_id`, `public_key`, `policy_reference`, `receipts`, `merkle_root`, `merkle_proofs`, `checkpoint` and `offline_capable`. It may also have three optional members, which the published Python emitter writes: `roughtime_attestations`, an array, and `batch_metadata` and `identity_metadata`, each an object or null. A verifier reads none of the three; they say nothing a verification shows. An envelope that lacks a required member, has an optional member of another type, or has any other member is FAILED, and this is checked at step 4 only, so that a bundle of a format version the verifier does not implement still gets UNSUPPORTED_PROFILE at step 2. The envelope's members are not signed: what they say is trusted only where step 4 compares it with signed members.
 
 ## 4. The rule
 

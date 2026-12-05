@@ -215,18 +215,28 @@ const CHECKPOINT_TYPES: Record<string, (v: unknown) => boolean> = {
 };
 const typedMembers = (o: unknown, types: Record<string, (v: unknown) => boolean>): boolean =>
   Object.entries(types).every(([k, ok]) => ok((o as Record<string, unknown>)[k]));
-/** The envelope's members: exactly these (VERIFICATION_RULE.md section 3), checked at step 4 only,
- *  so a bundle of a format version this verifier does not implement still gets UNSUPPORTED_PROFILE. */
+/** The envelope's members (VERIFICATION_RULE.md section 3), checked at step 4 only, so a bundle of a
+ *  format version this verifier does not implement still gets UNSUPPORTED_PROFILE: these twelve, and
+ *  of the optional ones only the three the published Python emitter (aga-governance 0.3.2) writes,
+ *  each of the type it writes. None of them is signed or read. */
 const SEP_ENVELOPE_FIELDS: readonly string[] = [
   'schema_version', 'bundle_id', 'algorithm', 'generated_at', 'gateway_id', 'public_key', 'policy_reference',
   'receipts', 'merkle_root', 'merkle_proofs', 'checkpoint', 'offline_capable',
 ];
+const objectOrNull = (v: unknown): boolean => v === null || (typeof v === 'object' && !Array.isArray(v));
+const SEP_ENVELOPE_OPTIONAL: Readonly<Record<string, (v: unknown) => boolean>> = {
+  roughtime_attestations: Array.isArray, batch_metadata: objectOrNull, identity_metadata: objectOrNull,
+};
+const envelopeMembersOk = (envelope: Record<string, unknown>): boolean =>
+  SEP_ENVELOPE_FIELDS.every((k) => Object.prototype.hasOwnProperty.call(envelope, k))
+  && Object.keys(envelope).every((k) => SEP_ENVELOPE_FIELDS.includes(k)
+    || (Object.prototype.hasOwnProperty.call(SEP_ENVELOPE_OPTIONAL, k) && SEP_ENVELOPE_OPTIONAL[k](envelope[k])));
 
 const isStructural = (envelope: Record<string, unknown>, algorithm: string): boolean => {
   const receipts = Array.isArray(envelope.receipts) ? envelope.receipts : [];
   const proofs = Array.isArray(envelope.merkle_proofs) ? envelope.merkle_proofs : [];
   return validPublicKeyForProfile(algorithm, envelope.public_key)
-    && hasExactKeys(envelope, SEP_ENVELOPE_FIELDS)
+    && envelopeMembersOk(envelope)
     && receipts.length > 0 && proofs.length === receipts.length
     && receipts.every((r) => hasExactKeys(r, SEP_RECEIPT_FIELDS) && flatMembers(r) && typedMembers(r, RECEIPT_TYPES));
 };
