@@ -313,7 +313,7 @@ export async function createAGAServer(): Promise<McpServer> {
   server.tool('verify_chain', 'Verify continuity chain integrity.', {}, async () => {
     const events = await storage.getAllEvents();
     if (!events.length) return j({ success: false, error: 'No events in chain' });
-    const result = verifyChainIntegrity(events);
+    const result = verifyChainIntegrity(events, chainKP.publicKey);
     return j({ success: true, chain_valid: result.valid, events_verified: events.length, broken_at: result.brokenAt, error: result.error });
   });
 
