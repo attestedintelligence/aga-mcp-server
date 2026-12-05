@@ -14,6 +14,16 @@ openssl ts -verify -data statement.txt -in digicert.tsr -CAfile digicert/trusted
 
 Each prints `Verification: OK`. The root certificates in this folder are copies for convenience: a check is only as strong as the root it trusts, so obtain each root yourself (FreeTSA publishes its root at `https://freetsa.org/files/cacert.pem`; DigiCert Trusted Root G4 ships in common operating system trust stores) and compare fingerprints with `AUTHORITIES.md`. `openssl ts -reply -in freetsa.tsr -text` prints the time, serial, policy and imprint.
 
+## Check one manifest line against the root
+
+From anchor 0002, a folder's `inclusion.json` gives each manifest line that names a public artifact with its RFC 9162 inclusion proof. Hash the artifact yourself, write its line (`<sha512 hex> <size in bytes> <path>`), and fold it:
+
+```
+node anchors/fold.mjs anchors/0002 "<sha512 hex> <size> published/npm/aga-mcp-server-3.6.7.tgz"
+```
+
+`fold.mjs` (under forty lines, Node.js only) prints `OK` and exits 0 when the line folds to the root named in that folder's `statement.txt`. `anchors/0002/AUTHORITIES.md` gives the full command for the npm archive of 3.6.7, and CI runs it against the registry's own copy on every push.
+
 ## Check an OpenTimestamps proof
 
 Files named `*.ots` are OpenTimestamps proofs for the file of the same name without that suffix. They are made by the `anchor-stamp` workflow with the reference client pinned by version and hash (`ots-requirements.txt`). A proof first carries pending calendar attestations and is later upgraded to a Bitcoin block attestation.
