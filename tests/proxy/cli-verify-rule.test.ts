@@ -95,15 +95,37 @@ describe('aga-proxy verify: usage errors, exit 2', () => {
 
 // VERIFICATION_RULE.md section 6: exit 0 after a bundle means VERIFIED and nothing else.
 describe('aga-proxy verify: --help, --version and --', () => {
-  it('--help, -h, --version or -V alone prints and exits 0', () => {
-    for (const flag of ['--help', '-h', '--version', '-V']) expect(verify(flag).status).toBe(0);
+  it('--help, -h or --version alone prints and exits 0', () => {
+    for (const flag of ['--help', '-h', '--version']) expect(verify(flag).status).toBe(0);
   }, 40_000);
 
-  it.each([['--help'], ['-h'], ['--version'], ['-V'], ['-x']])('after a bundle, %s is a usage error, never exit 0', (flag) => {
+  // The rule names only these three; -V is an unknown option there, as in the other four verifiers.
+  it('-V alone after verify is an unknown option, exit 2', () => {
+    expect(verify('-V').status).toBe(2);
+  }, 20_000);
+
+  it.each([['--help'], ['-h'], ['--version'], ['-V'], ['-x'], ['-hh'], ['-hV'], ['-VV'], ['-']])('after a bundle, %s is a usage error, never exit 0', (flag) => {
     const r = verify(vector('s1-valid-pinned'), '--pin', PIN, flag);
     expect(r.status).toBe(2);
     expect(r.stdout).not.toContain('VERIFIED');
   }, 20_000);
+
+  // Commander would read these as program options and print the version or help, exit 0, without
+  // reading the bundle.
+  it.each([['--version'], ['-V'], ['--help'], ['-h']])('%s before verify, with a bundle, is a usage error', (flag) => {
+    const r = spawnSync(process.execPath, [BUILT_PROXY, flag, 'verify', vector('s1-valid-pinned'), '--pin', PIN], { encoding: 'utf8', timeout: 20_000 });
+    expect(r.status).toBe(2);
+    expect(r.stdout).not.toContain('VERIFIED');
+  }, 20_000);
+
+  it('a lone "-" is an unknown option, not a path', () => {
+    expect(verify('-').status).toBe(2);
+  }, 20_000);
+
+  it('the equals forms keep working, and their value may not begin with "-"', () => {
+    expect(verify(vector('s1-valid-pinned'), `--allow=legacy-ok`, `--pin=${PIN}`).status).toBe(0);
+    expect(verify(vector('s1-valid-pinned'), '--allow=-x').status).toBe(2);
+  }, 40_000);
 
   it('--help twice, -x alone and a value that begins with "-" are usage errors', () => {
     expect(verify('--help', '--help').status).toBe(2);

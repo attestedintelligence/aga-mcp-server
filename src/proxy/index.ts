@@ -360,25 +360,58 @@ export { evaluate, resetRateLimits } from './evaluator.js';
 export { PROFILES, PERMISSIVE, STANDARD, RESTRICTIVE } from './profiles.js';
 export type { ToolPolicy, ToolConstraint, ToolCallDecision, ProxyConfig } from './types.js';
 
-/** VERIFICATION_RULE.md section 6 for `aga-proxy verify`: --help, -h, --version or -V given alone
- *  prints and exits 0 (through commander); given with a bundle or any other argument it is a usage
- *  error (exit 2), so exit 0 after a bundle means VERIFIED and nothing else. Commander would print
- *  help or the version and exit 0 wherever it found one. After "--" every argument is a bundle path. */
-function refuseHelpWithOtherArguments(argv: readonly string[]): void {
-  if (argv[0] !== 'verify') return;
+/** VERIFICATION_RULE.md section 6 for `aga-proxy verify`, applied to the raw arguments before
+ *  commander reads them, with the same contract as aga-verify, the JavaScript reference and both Go
+ *  verifiers. Commander alone would differ: it treats --version and -V as program options anywhere,
+ *  splits a cluster such as -hh into two flags, takes --allow=x, and reads a lone "-" as a path; help
+ *  or the version would then print and exit 0 with a bundle given. Here:
+ *  - no option comes before `verify`;
+ *  - before "--", the only options are --pin <key>, --allow <list>, and --help, -h or --version, the
+ *    last three only when they are the one argument; anything else that begins with "-" (-V, a
+ *    cluster such as -hh, a lone "-") is an unknown option;
+ *  - no option value begins with "-";
+ *  - after "--" every argument is a bundle path.
+ *  The equals forms --pin=<key> and --allow=<list> stay accepted, as in earlier releases of this
+ *  command (the other four verifiers do not take them; that is a usage error there, never exit 0).
+ *  Every refusal is a usage error, exit 2. Returns the refusal's message, or null; exported for tests. */
+export function verifyArgumentsRefusal(argv: readonly string[]): string | null {
+  const at = argv.findIndex((a) => !a.startsWith('-'));
+  if (at === -1 || argv[at] !== 'verify') return null;
+  if (at > 0) return `${argv[0]} before verify: options go after the command`;
   const rest = argv.slice(1);
   const end = rest.indexOf('--');
-  const lone = (end === -1 ? rest : rest.slice(0, end)).find((a) => a === '--help' || a === '-h' || a === '--version' || a === '-V');
-  if (lone !== undefined && rest.length !== 1) {
-    console.error(`error: ${lone} stands alone: with a bundle or another option it is a usage error`);
-    process.exit(2);
+  const options = end === -1 ? rest : rest.slice(0, end);
+  for (let i = 0; i < options.length; i++) {
+    const a = options[i];
+    if (!a.startsWith('-')) continue;
+    if (a === '--pin' || a === '--allow') {
+      const value = options[++i];
+      if (value === undefined) return `${a} needs a value`;
+      if (value.startsWith('-')) return `${a} needs a value, and no option value begins with "-"`;
+      continue;
+    }
+    const eq = /^(--pin|--allow)=(.*)$/s.exec(a);
+    if (eq) {
+      if (eq[2].startsWith('-')) return `${eq[1]} needs a value, and no option value begins with "-"`;
+      continue;
+    }
+    if (a === '--help' || a === '-h' || a === '--version') {
+      if (rest.length !== 1) return `${a} stands alone: with a bundle or another option it is a usage error`;
+      continue;
+    }
+    return `unknown option: ${a}`;
   }
+  return null;
 }
 
 // Only parse CLI if run directly
 const isDirectRun = process.argv[1]?.includes('proxy') || process.argv[1]?.includes('aga-proxy');
 if (isDirectRun) {
-  refuseHelpWithOtherArguments(process.argv.slice(2));
+  const refusal = verifyArgumentsRefusal(process.argv.slice(2));
+  if (refusal !== null) {
+    console.error(`error: ${refusal}`);
+    process.exit(2);
+  }
   program.parseAsync().catch((err) => {
     console.error(err);
     process.exit(1);
