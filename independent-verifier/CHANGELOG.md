@@ -44,6 +44,9 @@ UNSUPPORTED_PROFILE except the first:
   printed and exited 0 whatever the bundle. Any other argument that begins with `-` (`-V`, `-hh`, a lone `-`) is
   an option, an unknown one is a usage error, no option value begins with `-`, and `--` ends the options, so a
   caller passing a path it does not control writes `-- <path>`.
+- Output only: an unreadable bundle file prints the metadata line after its verdict, and bytes that are not
+  UTF-8 print `FAIL  unambiguous_json` as well. `verifyEvidenceBundle` returns the step `unambiguous_json`
+  (not an empty step list) for any text the rule's reading clause refuses, so the command line names it.
 - The library returns `issuerVerified` true only with VERIFIED; throws a TypeError unless the allow-list is an
   array of strings (a string matched as a substring); and reads a suite's class only from its own table, so a
   suite named `constructor` is UNSUPPORTED_PROFILE with class unknown.

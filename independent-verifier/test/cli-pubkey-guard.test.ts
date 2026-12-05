@@ -51,6 +51,19 @@ describe('CLI --pubkey malformation guard', () => {
     expect(r.stdout).not.toContain('VERIFIED');
   });
 
+  it('a file that cannot be read, and bytes that are not UTF-8, print the verdict and metadata lines', () => {
+    const missing = runNode(['--import', 'tsx', VERIFY_TS, join(ROOT, 'no-such-bundle.json')]);
+    expect(missing.status).toBe(1);
+    expect(missing.stdout).toContain('OVERALL: FAILED (could not read the bundle file)');
+    expect(missing.stdout).toContain('suite class: unknown; key trust: none;');
+    expect(missing.stdout).not.toMatch(/^\s*(PASS|FAIL) /m);
+    const notUtf8 = runNode(['--import', 'tsx', VERIFY_TS, join(ROOT, '..', 'fixtures', 'negative', 'vectors', 'invalid-utf8.json')]);
+    expect(notUtf8.status).toBe(1);
+    expect(notUtf8.stdout).toContain('FAIL  unambiguous_json');
+    expect(notUtf8.stdout).toContain('OVERALL: FAILED (the bundle file is not UTF-8)');
+    expect(notUtf8.stdout).toContain('suite class: unknown; key trust: none;');
+  });
+
   it('a well-formed but wrong --pubkey runs the check and FAILS provenance', () => {
     const r = runNode(['--import', 'tsx', VERIFY_TS, '--sample', '--pubkey', OTHER_KEY]);
     expect(r.status).toBe(1);

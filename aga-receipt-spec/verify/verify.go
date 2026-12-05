@@ -1636,6 +1636,7 @@ func main() {
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		fmt.Printf("OVERALL: FAILED (could not read bundle: %v)\n", err)
+		fmt.Println("suite class: unknown; key trust: none; time evidence: signer clock; continuity: not applicable")
 		os.Exit(1)
 	}
 	bundle, err := parseBundleText(raw)

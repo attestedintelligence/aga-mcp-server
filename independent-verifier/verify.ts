@@ -563,7 +563,7 @@ export function verifyEvidenceBundle(bundleJson: string, expectedPublicKey?: str
   try { parsed = parseUnambiguousJson(bundleJson); }
   catch {
     return { verdict: 'FAILED', reason: 'malformed', issuerVerified: false, pinned: expectedPublicKey !== undefined, suiteClass: null,
-      keyTrust: 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable', steps: [],
+      keyTrust: 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable', steps: [{ name: 'unambiguous_json', ok: false }],
       errors: ['failed to parse bundle JSON unambiguously: not JSON, a member name repeated in some object, or nesting deeper than 1024'] };
   }
   return verifySepBundle(parsed, expectedPublicKey, opts);
@@ -687,14 +687,28 @@ if (isCliEntry()) {
   if (!file) { console.error(USAGE); process.exit(2); }
   // D8: any failure on the read/parse/verify path => a verdict line and its exit code (never an
   // uncaught stack trace, never exit 2). Usage/--version/--help above are the only exit-2 paths.
-  let raw: string;
-  try { raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(file)); }
+  // Every FAILED verdict carries the metadata line (VERIFICATION_RULE.md section 6), an unreadable
+  // file's too. Bytes that are not UTF-8 fail the reading clause (section 4), whose step is unambiguous_json.
+  const noTrust = 'suite class: unknown; key trust: none; time evidence: signer clock; continuity: not applicable';
+  let bytes: Buffer;
+  try { bytes = readFileSync(file); }
   catch (e) {
     console.log(`\nAGA Offline Verifier v${pkgVersion}\n`);
-    console.log('OVERALL: FAILED (could not read the bundle file as UTF-8)');
+    console.log('OVERALL: FAILED (could not read the bundle file)');
+    console.log(noTrust);
     console.log(`\nErrors:\n  - ${String(e)}`);
     console.log('\nHint: pass a path to a bundle you exported, or run with --sample to verify');
     console.log('the packaged example (a real signed bundle shipped inside this package).');
+    process.exit(1);
+  }
+  let raw: string;
+  try { raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
+  catch (e) {
+    console.log(`\nAGA Offline Verifier v${pkgVersion}\n`);
+    console.log('  FAIL  unambiguous_json');
+    console.log('\nOVERALL: FAILED (the bundle file is not UTF-8)');
+    console.log(noTrust);
+    console.log(`\nErrors:\n  - ${String(e)}`);
     process.exit(1);
   }
   const result = verifyEvidenceBundle(raw, pk, { allow: parseAllowList(options.allow)! });

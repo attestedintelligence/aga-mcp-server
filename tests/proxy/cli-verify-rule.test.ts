@@ -36,6 +36,19 @@ describe('aga-proxy verify: verdicts and exit codes', () => {
     expect(r.stdout).toContain('key trust: pinned');
   }, 20_000);
 
+  it('a file that cannot be read, and bytes that are not UTF-8, print the verdict and metadata lines', () => {
+    const missing = verify(join(VECTORS, 'no-such-bundle.json'), '--pin', PIN);
+    expect(missing.status).toBe(1);
+    expect(missing.stdout).toMatch(/^FAILED: could not read the bundle/m);
+    expect(missing.stdout).toContain('suite class: unknown; key trust: none;');
+    expect(missing.stdout).not.toMatch(/^(PASS|FAIL) /m);
+    const notUtf8 = verify(vector('invalid-utf8'), '--pin', PIN);
+    expect(notUtf8.status).toBe(1);
+    expect(notUtf8.stdout).toMatch(/^FAIL {2}unambiguous_json$/m);
+    expect(notUtf8.stdout).toMatch(/^FAILED: the bundle is not UTF-8$/m);
+    expect(notUtf8.stdout).toContain('suite class: unknown; key trust: none;');
+  }, 20_000);
+
   it('no pin: integrity only, and says so', () => {
     const r = verify(vector('s1-valid-pinned'));
     expect(r.status).toBe(0);

@@ -293,11 +293,24 @@ program
       console.error('Usage error: --allow must be legacy-ok, post-quantum, or comma-separated suite identifiers');
       process.exit(2);
     }
+    // Every FAILED verdict carries the metadata line (VERIFICATION_RULE.md section 6), an unreadable
+    // file's too. Bytes that are not UTF-8 fail the reading clause (section 4), whose step is unambiguous_json.
+    const noTrust = 'suite class: unknown; key trust: none; time evidence: signer clock; continuity: not applicable (the present format does not link checkpoints)';
+    let bytes: Buffer;
+    try {
+      bytes = fs.readFileSync(bundlePath);
+    } catch (e) {
+      console.log(`FAILED: could not read the bundle (${e instanceof Error ? e.message : String(e)})`);
+      console.log(noTrust);
+      process.exit(1);
+    }
     let raw: string;
     try {
-      raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(bundlePath));
-    } catch (e) {
-      console.error(`Could not read the bundle as UTF-8: ${e}`);
+      raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      console.log('FAIL  unambiguous_json');
+      console.log('\nFAILED: the bundle is not UTF-8');
+      console.log(noTrust);
       process.exit(1);
     }
     const result = verifySepBundleText(raw, opts.pin, { allow });

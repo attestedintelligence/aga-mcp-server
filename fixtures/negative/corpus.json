@@ -46,59 +46,7 @@
     "Ed25519-SHA256-JCS": "classical",
     "ML-DSA-65+Ed25519-SHA256-JCS": "post-quantum"
   },
-  "output_gaps": [
-    {
-      "verifier": "runtime",
-      "vectors": [
-        "invalid-utf8"
-      ],
-      "missing": [
-        "verdict",
-        "step",
-        "metadata"
-      ],
-      "why": "aga-proxy verify reports a bundle that is not UTF-8 on stderr only, with exit 1 and no verdict, step or metadata line. Tracked until the command prints them."
-    },
-    {
-      "verifier": "aga-verify",
-      "vectors": [
-        "invalid-utf8"
-      ],
-      "missing": [
-        "step",
-        "metadata"
-      ],
-      "why": "aga-verify prints the verdict line for a bundle that is not UTF-8 but no step line and no metadata line. Tracked until it prints them."
-    },
-    {
-      "verifier": "js-reference",
-      "vectors": [
-        "invalid-utf8"
-      ],
-      "missing": [
-        "step",
-        "metadata"
-      ],
-      "why": "The JS reference prints the verdict line for a bundle that is not UTF-8 but no step line and no metadata line. Tracked until it prints them."
-    },
-    {
-      "verifier": "aga-verify",
-      "vectors": [
-        "dup-receipt-member",
-        "dup-envelope-algorithm",
-        "lone-surrogate-signed-value",
-        "lone-surrogate-member-names",
-        "depth-1025",
-        "suite-unknown-depth-1025",
-        "suite-unknown-dup-member",
-        "allow-post-quantum-dup-member"
-      ],
-      "missing": [
-        "step"
-      ],
-      "why": "aga-verify fails a text that the reading clause refuses with no step line (it reports no unambiguous_json step). Tracked until it names the step."
-    }
-  ],
+  "output_gaps": [],
   "vectors": [
     {
       "id": "s1-valid-pinned",

@@ -557,15 +557,24 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   const { file, pk, allowSpec } = cli;
   const allow = parseAllowList(allowSpec ?? 'legacy-ok');
   if (allow === null) usage('--allow must be legacy-ok, post-quantum, or comma-separated suite identifiers');
-  let r;
-  try {
-    const { readFileSync } = await import('node:fs');
-    const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(file));
-    r = verifySepBundleText(raw, pk, { allow });
-  } catch {
-    console.log('OVERALL: FAILED (could not read the bundle as UTF-8)');
+  // Every FAILED verdict carries the metadata line (VERIFICATION_RULE.md section 6), an unreadable
+  // file's too. Bytes that are not UTF-8 fail the reading clause (section 4), whose step is unambiguous_json.
+  const noTrust = 'suite class: unknown; key trust: none; time evidence: signer clock; continuity: not applicable';
+  const { readFileSync } = await import('node:fs');
+  let bytes;
+  try { bytes = readFileSync(file); } catch (e) {
+    console.log(`OVERALL: FAILED (could not read the bundle: ${e.message})`);
+    console.log(noTrust);
     process.exit(1);
   }
+  let raw;
+  try { raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch {
+    console.log('  FAIL  unambiguous_json');
+    console.log('OVERALL: FAILED (the bundle is not UTF-8)');
+    console.log(noTrust);
+    process.exit(1);
+  }
+  const r = verifySepBundleText(raw, pk, { allow });
   for (const s of r.steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'}  ${s.name}`);
   // Suffix reflects the VERDICT: only a VERIFIED bundle gets a provenance/integrity tag; a FAILED
   // bundle prints its reason, never "FAILED (provenance verified)".
