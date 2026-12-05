@@ -31,7 +31,7 @@ So the two shipped commands sign with classical Ed25519 only. The composite prof
 `ML-DSA-65+Ed25519-SHA256-JCS` is made by this company. It is not a published standard and does not follow or interoperate with RFC 10073, which standardizes a labelled, pre-hashed combiner for composite ML-DSA in X.509 certificates. Its definition is in `src/sep/hybrid.ts` and `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md`:
 
 - The public key and the signature are each `len32(a) || a || len32(b) || b`, with the ML-DSA-65 part first and 4-byte big-endian lengths. Decoding rejects a short buffer, an overrunning length and trailing bytes (`encodeComposite`, `decodeComposite`).
-- Both halves sign the same message bytes. ML-DSA-65 (FIPS 204) uses its external interface with an empty context and deterministic signing, with no added randomness (`{ extraEntropy: false }`). Ed25519 (RFC 8032) signs the same bytes. Verification is strict and rejects small-order keys.
+- Both halves sign the same message bytes. ML-DSA-65 (FIPS 204) uses its external interface with an empty context and deterministic signing, not hedged: no added randomness (`{ extraEntropy: false }`). Ed25519 (RFC 8032) signs the same bytes. Ed25519 verification is strict (`zip215: false`) and rejects small-order keys.
 - A signature is accepted only when both halves verify (`verifyHybridBytes`).
 
 What this adds: a forger must forge both halves, so a composite signature stays unforgeable while at least one of ML-DSA-65 and Ed25519 holds and neither key is used anywhere else.
@@ -50,8 +50,9 @@ A verifier checks each receipt's signature, the hash chain and ordering, the Mer
 |---|---|---|
 | `aga-proxy verify` (in aga-mcp-server 3.6.7) | both | `npx -p @attested-intelligence/aga-mcp-server@3.6.7 aga-proxy verify bundle.json --pin <expected key hex>` |
 | `@attested-intelligence/aga-verify` 2.2.3 | `Ed25519-SHA256-JCS`; reports a composite bundle as FAILED | `npx -y @attested-intelligence/aga-verify@2.2.3 bundle.json --pubkey <expected key hex>` |
-| JavaScript reference | `Ed25519-SHA256-JCS`; reports a composite bundle as UNSUPPORTED_PROFILE | `node aga-receipt-spec/verify/verify-sep.mjs bundle.json` |
-| Go references | `Ed25519-SHA256-JCS` in `verify.go`; the composite in `v2/verify-v2.go` | in `aga-receipt-spec/verify/` |
+| JavaScript reference | `Ed25519-SHA256-JCS`; reports a composite bundle as UNSUPPORTED_PROFILE | `node aga-receipt-spec/verify/verify-sep.mjs bundle.json --pubkey <expected key hex>` |
+| Go reference | `Ed25519-SHA256-JCS` | `go run verify.go bundle.json --pubkey <expected key hex>`, in `aga-receipt-spec/verify/` |
+| Go reference, v2 | the composite | `go run . bundle.json --pubkey <expected key hex>`, in `aga-receipt-spec/verify/v2/` (its own module) |
 
 ## Keys and trust roots a check needs
 
@@ -61,14 +62,16 @@ A verifier checks each receipt's signature, the hash chain and ordering, the Mer
 
 ## What verification proves, and what it does not
 
+Each row follows from the checks in `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md`, section 6, which also states what a pass proves.
+
 | Property | What a VERIFIED result with a pinned key establishes | What it does not establish |
 |---|---|---|
 | Authenticity | Each receipt and the checkpoint were signed by a holder of the pinned key. | Who that holder is, or that the key was not copied. |
-| Integrity | The receipts present are unaltered, in order, and are exactly the set the checkpoint commits to. | That an earlier or different signed export does not also exist; that every action was recorded (non-omission). |
+| Integrity | The receipts present are unaltered since they were signed, appear in the order their hash chain records, and are exactly the set the checkpoint commits to. | That an earlier or different signed export does not also exist; that every action was recorded (non-omission). |
 | Authorization | The receipt states a decision (PERMITTED or DENIED) and the reason the gateway gave. | That the decision was correct, or that a PERMITTED call executed, or executed only once. |
-| Policy compliance | `policy_reference` names the policy value the gateway signed: for `aga-proxy`, the SHA-256 of its canonical policy JSON (`THREAT_BOUNDARY.md`, section 1). | That the policy was the right one, or that the policy itself is safe. The `aga-mcp-server` path signs an empty value. |
+| Policy compliance | `policy_reference` is the policy value the gateway recorded and signed: for `aga-proxy`, the SHA-256 of its canonical policy JSON (`THREAT_BOUNDARY.md`, section 1). | That the decision followed that policy: the verifiers do not compare the value with any policy or re-evaluate a decision. That the policy was the right one, or that it is safe. The `aga-mcp-server` path signs an empty value. |
 | Identity assurance | None beyond the key. | That a person or organization controls the key; that is for the reviewer to establish out of band. |
-| Provenance | With a pin: the receipts came from the gateway holding that key. Without a pin: nothing about origin; the result is integrity only (`aga-proxy verify` says "integrity only; no independently expected signing key supplied"). | Build or runtime provenance of the gateway software (for the published package, see `REPRODUCIBILITY.md`). |
+| Provenance | With a pin: the receipts were signed by a holder of that key. Without a pin: nothing about origin. An unpinned verification proves only that the bundle is consistent with itself, because anyone can re-sign altered receipts under a new key and the result still reads VERIFIED (`aga-proxy verify` says "integrity only; no independently expected signing key supplied"). | Build or runtime provenance of the gateway software (for the published package, see `REPRODUCIBILITY.md`). |
 | Time assurance | None from the signatures: `timestamp` and `generated_at` are the signing machine's clock (`src/sep/bundle.ts`). | When a receipt was really made. Third-party time evidence exists today only for the company's own releases and records, through `anchors/`, not for receipts a gateway signs. |
 
 Verification also does not survive the break of the algorithm that signed: an Ed25519 signature offers no protection against a quantum computer able to break Ed25519, and the shipped commands sign with nothing else today.
