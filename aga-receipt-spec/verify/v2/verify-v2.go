@@ -10,9 +10,9 @@
 //	v1  Ed25519-SHA256-JCS            -> crypto/ed25519 (stdlib), small-order + non-canonical-y rejected
 //	v2  ML-DSA-65+Ed25519-SHA256-JCS  -> CIRCL mldsa65 + crypto/ed25519 composite, AND-verify
 //
-// The composite primitive mirrors the JS engine's composite decoding and its edVerifyHardened
-// guards (component-length checks, all-zero + small-order Ed25519 component rejection,
-// trailing-byte reject), so this oracle and the JS engine reach an identical verdict.
+// The composite primitive mirrors the JS engine's composite decoding (component-length checks,
+// trailing-byte reject) and checks the Ed25519 component exactly as a v1 signature is checked,
+// so this oracle and the JS engine reach an identical verdict.
 //
 // It applies VERIFICATION_RULE.md, as ../verify.go does: (1) a malformed suite identifier,
 // an absent or malformed schema_version, or a pin that is not a well-formed key of the
@@ -369,7 +369,8 @@ func sigOkV1(pubHex, msg, sigHex string) bool {
 }
 
 // ---------------------------------------------------------------------------
-// v2 composite (ML-DSA-65 + Ed25519): mirror of the JS engine's decodeComposite + edVerifyHardened
+// v2 composite (ML-DSA-65 + Ed25519): mirror of the JS engine's decodeComposite and of its
+// edVerifyHardened, which checks the Ed25519 component through the v1 verifyEd25519
 // ---------------------------------------------------------------------------
 
 const (
@@ -444,31 +445,10 @@ func verifyComposite(pubHex, msg, sigHex string) bool {
 	if !mldsa65.Verify(&pk, []byte(msg), nil, mldsaSig) {
 		return false
 	}
-	// Ed25519 component, HARDENED to match JS edVerifyHardened: reject all-zero and small-order keys.
-	return edVerifyHardened(edPub, []byte(msg), edSig)
-}
-
-// edVerifyHardened mirrors src/sep/hybrid.ts edVerifyHardened: reject all-zero + small-order Ed25519
-// public keys, then RFC-8032 verify. Small-order rejection reuses the canonical-encoding set (the same
-// guard the JS isSmallOrder() applies); Go's stdlib accepts any 32 bytes, so the set is what enforces it.
-func edVerifyHardened(edPub, msg, edSig []byte) bool {
-	if len(edPub) != edPubBytes || len(edSig) != edSigBytes {
-		return false
-	}
-	allZero := true
-	for _, x := range edPub {
-		if x != 0 {
-			allZero = false
-			break
-		}
-	}
-	if allZero {
-		return false
-	}
-	if _, bad := smallOrderKeys[hex.EncodeToString(edPub)]; bad {
-		return false
-	}
-	return ed25519.Verify(ed25519.PublicKey(edPub), msg, edSig)
+	// The Ed25519 component is checked exactly as a v1 signature is (sigOkV1, as ../verify.go's
+	// compositeSigOk uses sigOk): a well-formed key (canonical y, not small order) and a signature
+	// that is not all zeros. crypto/ed25519 alone accepts a non-canonical encoding of a valid point.
+	return sigOkV1(hex.EncodeToString(edPub), msg, hex.EncodeToString(edSig))
 }
 
 func isLowerHexEven(s string) bool {

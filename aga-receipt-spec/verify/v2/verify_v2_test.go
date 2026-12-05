@@ -3,10 +3,62 @@ package main
 // Unit tests of verify-v2.go's own routines. Run from this directory: go test ./...
 
 import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 )
+
+// compositeHex writes len32(a) || a || len32(b) || b in lowercase hex, the composite layout of
+// the v2 profile's keys and signatures.
+func compositeHex(a, b []byte) string {
+	out := binary.BigEndian.AppendUint32(nil, uint32(len(a)))
+	out = append(out, a...)
+	out = binary.BigEndian.AppendUint32(out, uint32(len(b)))
+	out = append(out, b...)
+	return hex.EncodeToString(out)
+}
+
+// The composite's Ed25519 component is held to the v1 check. Its key here is the identity point
+// written non-canonically (y = p + 1), and its signature is R = the base point, S = 1:
+// [S]B = R + [k]A holds for every k, so crypto/ed25519 alone accepts it.
+func TestCompositeEd25519ComponentIsTheV1Check(t *testing.T) {
+	msg := "composite component test"
+	var seed [mldsa65.SeedSize]byte
+	for i := range seed {
+		seed[i] = 0x0b
+	}
+	mlPub, mlPriv := mldsa65.NewKeyFromSeed(&seed)
+	var mlPubBuf [mldsa65.PublicKeySize]byte
+	mlPub.Pack(&mlPubBuf)
+	mlSig := make([]byte, mldsa65.SignatureSize)
+	if err := mldsa65.SignTo(mlPriv, []byte(msg), nil, false, mlSig); err != nil {
+		t.Fatal(err)
+	}
+
+	// Control: a genuine composite signature verifies.
+	edPriv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x0d}, 32))
+	edPub := edPriv.Public().(ed25519.PublicKey)
+	if !verifyComposite(compositeHex(mlPubBuf[:], edPub), msg, compositeHex(mlSig, ed25519.Sign(edPriv, []byte(msg)))) {
+		t.Fatal("control: a genuine composite signature did not verify")
+	}
+
+	identity, _ := hex.DecodeString("ee" + strings.Repeat("ff", 30) + "7f")
+	edSig, _ := hex.DecodeString("58" + strings.Repeat("66", 31) + "01" + strings.Repeat("00", 31))
+	// Control: the standard library accepts this pair, so the check below shows the v1 rule at work.
+	if !ed25519.Verify(ed25519.PublicKey(identity), []byte(msg), edSig) {
+		t.Fatal("control: crypto/ed25519 refused the non-canonical identity, so this test shows nothing")
+	}
+	if verifyComposite(compositeHex(mlPubBuf[:], identity), msg, compositeHex(mlSig, edSig)) {
+		t.Error("verifyComposite accepted an Ed25519 component whose key is the identity written non-canonically")
+	}
+}
 
 // numToInt refuses what this build's int cannot hold instead of truncating it, and anything that
 // is not a JS-safe integer. CI runs this test on a 64-bit and on a 32-bit (GOARCH=386) build.
