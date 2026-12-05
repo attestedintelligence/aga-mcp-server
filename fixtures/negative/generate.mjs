@@ -552,6 +552,45 @@ add('suite-constructor', { ...clone(s1), algorithm: 'constructor' }, ED.publicKe
 add('suite-object-no-primitive', { ...clone(s1), algorithm: { toString: null, valueOf: null } }, ED.publicKeyHex);
 add('suite-array', { ...clone(s1), algorithm: [ALG_ED25519] }, ED.publicKeyHex);
 
+// Nested values. A two-receipt S1 bundle whose receipt 0 reason is the object {"ﬁ": 1,
+// "\u{1F600}": 2}, signed and hashed over a canonical text whose member order `reorder` gives. UTF-16
+// code-unit order (JavaScript's, and RFC 8785's) puts U+1F600 first; code-point or byte order puts
+// U+FB01 first. Before, the JavaScript verifiers accepted the first and the Go verifiers the second.
+// No member of a signed body may hold an object, so both fail in every verifier.
+function withNestedReason(id, reorder) {
+  let prev = '';
+  const receipts = [];
+  const leaves = [];
+  for (let i = 0; i < 2; i++) {
+    const body = receiptBody(ED, i, prev, ALG_ED25519, i === 0 ? { reason: { 'ﬁ': 1, '\u{1F600}': 2 } } : {});
+    const text = (o) => (i === 0 ? reorder(canonicalize(o)) : canonicalize(o));
+    const receipt = { ...body, signature: ED.sign(text(body)) };
+    receipts.push(receipt);
+    prev = sha256(text(receipt));
+    leaves.push(prev);
+  }
+  const root = merkleRoot(leaves);
+  const cpBody = { algorithm: ALG_ED25519, gateway_id: GW, generated_at: GENERATED_AT, head_leaf_hash: leaves[1], leaf_count: 2, merkle_root: root };
+  return failsInLibrary(id, {
+    schema_version: '2.0', bundle_id: 'negative-corpus', algorithm: ALG_ED25519, generated_at: GENERATED_AT,
+    gateway_id: GW, public_key: ED.publicKeyHex, policy_reference: '', receipts, merkle_root: root,
+    merkle_proofs: leaves.map((_, i) => merkleProof(leaves, i)),
+    checkpoint: { ...cpBody, signature: ED.sign(canonicalize(cpBody)) }, offline_capable: true,
+  });
+}
+{
+  const utf16Order = '{"\u{1F600}":2,"ﬁ":1}';
+  const codePointOrder = '{"ﬁ":1,"\u{1F600}":2}';
+  add('nested-reason-utf16-order', withNestedReason('nested-reason-utf16-order', (t) => {
+    if (t.split(utf16Order).length !== 2) throw new Error('nested-reason-utf16-order: the canonicalizer did not write UTF-16 order');
+    return t;
+  }), ED.publicKeyHex);
+  add('nested-reason-codepoint-order', withNestedReason('nested-reason-codepoint-order', (t) => {
+    if (t.split(utf16Order).length !== 2) throw new Error('nested-reason-codepoint-order: the canonicalizer did not write UTF-16 order');
+    return t.replace(utf16Order, codePointOrder);
+  }), ED.publicKeyHex);
+}
+
 // Every corpus id is generated, and nothing else.
 const ids = corpus.vectors.map((v) => v.id);
 const missing = ids.filter((id) => !vectors.has(id));

@@ -1814,6 +1814,36 @@
         "go-reference": "FAILED/1",
         "go-v2": "FAILED/1"
       }
+    },
+    {
+      "id": "nested-reason-utf16-order",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 3 (no member of a receipt or the checkpoint is an object or an array); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-03",
+      "construction": "A two-receipt S1 bundle whose receipt 0 reason is an object with two members, U+FB01 (value 1) and U+1F600 (value 2), signed and hashed over the canonical text with that object's members in UTF-16 code-unit order (U+1F600 first), as the JavaScript emitter writes it.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "nested-reason-codepoint-order",
+      "added": "2026-12-05, verifier hardening",
+      "rule": "VERIFICATION_RULE.md section 3 (no member of a receipt or the checkpoint is an object or an array); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Cryptographic read of 2026-12-04, finding F-03",
+      "construction": "As nested-reason-utf16-order, signed and hashed with the object's members in code-point order (U+FB01 first), which byte order also gives.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
     }
   ]
 }

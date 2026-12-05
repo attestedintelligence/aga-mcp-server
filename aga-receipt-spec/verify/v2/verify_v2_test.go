@@ -16,6 +16,19 @@ import (
 	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 )
 
+// canon orders member names by UTF-16 code units (RFC 8785 section 3.2.3), as JavaScript does and
+// as ../verify.go does: U+1F600 (D83D DE00) before U+FB01, where byte order would put U+FB01 first.
+func TestCanonOrdersKeysByUTF16(t *testing.T) {
+	m := map[string]interface{}{"ﬁ": json.Number("1"), "\U0001F600": json.Number("2"), "a": json.Number("3")}
+	want := "{\"a\":3,\"\U0001F600\":2,\"ﬁ\":1}"
+	if got := canon(m); got != want {
+		t.Errorf("canon = %q, want %q", got, want)
+	}
+	if !lessUTF16("\U0001F600", "ﬁ") || lessUTF16("ﬁ", "\U0001F600") || lessUTF16("a", "a") || !lessUTF16("a", "ab") {
+		t.Error("lessUTF16 is not the UTF-16 code unit order")
+	}
+}
+
 // IssuerVerified is true only on a VERIFIED verdict, as in ../verify.go. The tampered bundle keeps
 // the pinned key as its envelope key, so a result that compared keys alone would report the
 // issuer verified.

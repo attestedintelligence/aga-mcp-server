@@ -42,7 +42,8 @@ The key words MUST, MUST NOT and MAY are to be read as described in RFC 2119 and
 The format version is read from the envelope member `schema_version`. Two values are registered, `"1.0"` and `"2.0"`. Both name the present format, in which:
 
 - each receipt has exactly the fifteen members `CANONICAL_CONSTRUCTION_v2.md` lists: `receipt_id`, `receipt_version`, `algorithm`, `timestamp`, `request_id`, `method`, `tool_name`, `decision`, `reason`, `policy_reference`, `arguments_hash`, `previous_receipt_hash`, `gateway_id`, `public_key` and `signature`;
-- the checkpoint has exactly the seven members `algorithm`, `gateway_id`, `generated_at`, `head_leaf_hash`, `leaf_count`, `merkle_root` and `signature`, and does not link to any earlier checkpoint.
+- the checkpoint has exactly the seven members `algorithm`, `gateway_id`, `generated_at`, `head_leaf_hash`, `leaf_count`, `merkle_root` and `signature`, and does not link to any earlier checkpoint;
+- no member of a receipt or of the checkpoint is a JSON object or array. A nested value would be canonicalized by member-name order, where implementations have differed, and the format has no member that holds one.
 
 There are two values for one format because emitters wrote different values for it: the reference gateway writes `1.0` and aga-mcp-server writes `2.0`.
 

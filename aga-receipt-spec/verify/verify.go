@@ -86,6 +86,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -227,7 +228,7 @@ func canonRec(v interface{}, depth int) string {
 		for k := range t {
 			keys = append(keys, k)
 		}
-		sort.Strings(keys) // lexicographic, matching Object.keys().sort()
+		sort.Slice(keys, func(i, j int) bool { return lessUTF16(keys[i], keys[j]) }) // as Object.keys().sort()
 		parts := make([]string, len(keys))
 		for i, k := range keys {
 			parts[i] = encodeJSONString(k) + ":" + canonRec(t[k], depth+1)
@@ -239,6 +240,19 @@ func canonRec(v interface{}, depth int) string {
 		b, _ := json.Marshal(t)
 		return string(b)
 	}
+}
+
+// lessUTF16 orders two strings by their UTF-16 code units, as JavaScript's sort does and RFC 8785
+// section 3.2.3 requires. Byte order (sort.Strings) differs for a character above U+FFFF against
+// one from U+E000 to U+FFFF: "\U0001F600" (UTF-16 D83D DE00) sorts before "ﬁ" here.
+func lessUTF16(a, b string) bool {
+	ua, ub := utf16.Encode([]rune(a)), utf16.Encode([]rune(b))
+	for i := 0; i < len(ua) && i < len(ub); i++ {
+		if ua[i] != ub[i] {
+			return ua[i] < ub[i]
+		}
+	}
+	return len(ua) < len(ub)
 }
 
 // maxSafeInteger is Number.MAX_SAFE_INTEGER = 2^53 - 1. A JS-safe integer is an
@@ -842,7 +856,20 @@ func structuralOK(bundle map[string]interface{}, s suite) bool {
 	}
 	for _, r := range receipts {
 		m, _ := asMap(r)
-		if !hasExactKeys(m, sepReceiptFields) {
+		if !hasExactKeys(m, sepReceiptFields) || !flatMembers(m) {
+			return false
+		}
+	}
+	return true
+}
+
+// flatMembers reports whether no member of a signed body (a receipt, the checkpoint) is an object
+// or an array. A nested value would be canonicalized by key order, where implementations have
+// differed, and no member of the format holds one.
+func flatMembers(m map[string]interface{}) bool {
+	for _, v := range m {
+		switch v.(type) {
+		case map[string]interface{}, []interface{}:
 			return false
 		}
 	}
@@ -1257,7 +1284,7 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 	// fields AND algorithm == the envelope's suite, then signature + root/count/head
 	// binding.
 	cpOK := false
-	if cpIsMap && hasExactKeys(cp, sepCheckpointFields) {
+	if cpIsMap && hasExactKeys(cp, sepCheckpointFields) && flatMembers(cp) {
 		cpAlgo, cpAlgoOK := asString(cp["algorithm"])
 		sig, sigOK := asString(cp["signature"])
 		mr, mrOK := asString(cp["merkle_root"])

@@ -223,11 +223,16 @@ const SUITES = {
   [S2]: { keyOk: wellFormedCompositeKey, sigOk: compositeSigOk, available: nodeHasMlDsa65 },
 };
 
+// No member of a signed body (a receipt, the checkpoint) is an object or an array. A nested value
+// would be canonicalized by key order, where implementations have differed (UTF-16 code units in
+// JavaScript, bytes in Go), and no member of the format holds one.
+const flatMembers = (o) => Object.values(o).every((v) => v === null || typeof v !== 'object');
+
 const structuralOk = (env, suite) => {
   const receipts = Array.isArray(env.receipts) ? env.receipts : [];
   const proofs = Array.isArray(env.merkle_proofs) ? env.merkle_proofs : [];
   return suite.keyOk(env.public_key) && receipts.length > 0 && proofs.length === receipts.length
-    && receipts.every((r) => hasExactKeys(r, RECEIPT_FIELDS));
+    && receipts.every((r) => hasExactKeys(r, RECEIPT_FIELDS) && flatMembers(r));
 };
 
 /**
@@ -359,7 +364,7 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
     // §6.5 mandatory signed checkpoint: STRICT schema (exactly the 7 canonical fields) + the
     // bound algorithm value, then signature + root/count/head binding. [D2]
     let cpOk = false;
-    if (hasExactKeys(cp, CHECKPOINT_FIELDS)) {
+    if (hasExactKeys(cp, CHECKPOINT_FIELDS) && flatMembers(cp)) {
       cpOk = cp.algorithm === alg
         && suite.sigOk(pub, canon(strip(cp, 'signature')), cp.signature)
         && root !== null && cp.merkle_root === root

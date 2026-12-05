@@ -191,12 +191,18 @@ const hasProofShape = (p: unknown): boolean => {
 /** §6.1 structural floor: a key well-formed for the suite, receipts present and one proof per receipt,
  *  and the STRICT receipt schema (exactly the canonical fields; rejects extra/unknown keys and
  *  "__proto__" injection). */
+/** No member of a signed body (a receipt, the checkpoint) is an object or an array. A nested value
+ *  would be canonicalized by key order, where implementations have differed (UTF-16 code units in
+ *  JavaScript, bytes in Go), and no member of the format holds one. */
+const flatMembers = (o: unknown): boolean =>
+  Object.values(o as Record<string, unknown>).every((v) => v === null || typeof v !== 'object');
+
 const isStructural = (envelope: Record<string, unknown>, algorithm: string): boolean => {
   const receipts = Array.isArray(envelope.receipts) ? envelope.receipts : [];
   const proofs = Array.isArray(envelope.merkle_proofs) ? envelope.merkle_proofs : [];
   return validPublicKeyForProfile(algorithm, envelope.public_key)
     && receipts.length > 0 && proofs.length === receipts.length
-    && receipts.every((r) => hasExactKeys(r, SEP_RECEIPT_FIELDS));
+    && receipts.every((r) => hasExactKeys(r, SEP_RECEIPT_FIELDS) && flatMembers(r));
 };
 
 export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: VerifyOptions): SepVerificationResult {
@@ -319,7 +325,7 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
     // §6.5 mandatory signed checkpoint — STRICT schema (exactly the canonical fields) + the SAME profile
     // as the bundle, then signature (profile primitive) + root/count/head binding.
     let cpOk = false;
-    if (hasExactKeys(cp, SEP_CHECKPOINT_FIELDS)) {
+    if (hasExactKeys(cp, SEP_CHECKPOINT_FIELDS) && flatMembers(cp)) {
       cpOk = cp.algorithm === algorithm
         && verifyForProfile(algorithm, pub, canonicalize(strip(cp, 'signature')), cp.signature)
         && root !== null && cp.merkle_root === root

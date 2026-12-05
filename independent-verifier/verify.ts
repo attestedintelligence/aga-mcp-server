@@ -283,11 +283,17 @@ const SUITES: Record<string, Suite> = {
   [S1]: { keyOk: wellFormedKey, sigOk, available: () => true },
   [S2]: { keyOk: wellFormedCompositeKey, sigOk: compositeSigOk, available: nodeHasMlDsa65 },
 };
+/** No member of a signed body (a receipt, the checkpoint) is an object or an array. A nested value
+ *  would be canonicalized by key order, where implementations have differed (UTF-16 code units in
+ *  JavaScript, bytes in Go), and no member of the format holds one. */
+const flatMembers = (o: unknown): boolean =>
+  Object.values(o as Record<string, unknown>).every((v) => v === null || typeof v !== 'object');
+
 function structuralOk(env: Record<string, any>, suite: Suite): boolean {
   const receipts = Array.isArray(env.receipts) ? env.receipts : [];
   const proofs = Array.isArray(env.merkle_proofs) ? env.merkle_proofs : [];
   return suite.keyOk(env.public_key) && receipts.length > 0 && proofs.length === receipts.length
-    && receipts.every((r: unknown) => hasExactKeys(r, SEP_RECEIPT_FIELDS));
+    && receipts.every((r: unknown) => hasExactKeys(r, SEP_RECEIPT_FIELDS) && flatMembers(r));
 }
 
 /**
@@ -412,7 +418,7 @@ export function verifySepBundle(bundle: unknown, expectedPublicKey?: string, opt
   // §6.5 mandatory signed checkpoint; STRICT schema (D2): EXACTLY the 7 canonical fields AND
   // checkpoint.algorithm equal to the envelope's suite, then signature + root/count/head binding.
   let cpOk = false;
-  if (hasExactKeys(cp, SEP_CHECKPOINT_FIELDS)) {
+  if (hasExactKeys(cp, SEP_CHECKPOINT_FIELDS) && flatMembers(cp)) {
     cpOk = cp.algorithm === alg
       && suite.sigOk(pub, canon(stripField(cp as Record<string, unknown>, 'signature')), cp.signature)
       && root !== null && cp.merkle_root === root

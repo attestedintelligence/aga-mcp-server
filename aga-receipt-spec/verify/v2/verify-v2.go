@@ -44,6 +44,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
@@ -144,7 +145,7 @@ func canonRec(v interface{}, depth int) string {
 		for k := range t {
 			keys = append(keys, k)
 		}
-		sort.Strings(keys)
+		sort.Slice(keys, func(i, j int) bool { return lessUTF16(keys[i], keys[j]) })
 		parts := make([]string, len(keys))
 		for i, k := range keys {
 			parts[i] = encodeJSONString(k) + ":" + canonRec(t[k], depth+1)
@@ -154,6 +155,18 @@ func canonRec(v interface{}, depth int) string {
 		b, _ := json.Marshal(t)
 		return string(b)
 	}
+}
+
+// lessUTF16 orders two strings by their UTF-16 code units, as JavaScript's sort does and RFC 8785
+// section 3.2.3 requires (as in ../verify.go).
+func lessUTF16(a, b string) bool {
+	ua, ub := utf16.Encode([]rune(a)), utf16.Encode([]rune(b))
+	for i := 0; i < len(ua) && i < len(ub); i++ {
+		if ua[i] != ub[i] {
+			return ua[i] < ub[i]
+		}
+	}
+	return len(ua) < len(ub)
 }
 
 // maxSafeInteger is Number.MAX_SAFE_INTEGER = 2^53 - 1, as in ../verify.go.
@@ -687,7 +700,19 @@ func structuralOK(bundle map[string]interface{}, algo string) bool {
 	}
 	for _, r := range receipts {
 		m, _ := asMap(r)
-		if !hasExactKeys(m, sepReceiptFields) {
+		if !hasExactKeys(m, sepReceiptFields) || !flatMembers(m) {
+			return false
+		}
+	}
+	return true
+}
+
+// flatMembers reports whether no member of a signed body (a receipt, the checkpoint) is an object
+// or an array, as in ../verify.go.
+func flatMembers(m map[string]interface{}) bool {
+	for _, v := range m {
+		switch v.(type) {
+		case map[string]interface{}, []interface{}:
 			return false
 		}
 	}
@@ -975,7 +1000,7 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, expectedPubl
 
 	// §6.5 mandatory signed checkpoint: STRICT schema + SAME profile as the bundle, then sig + binding.
 	cpOK := false
-	if cpIsMap && hasExactKeys(cp, sepCheckpointFields) {
+	if cpIsMap && hasExactKeys(cp, sepCheckpointFields) && flatMembers(cp) {
 		cpAlgo, cpAlgoOK := asString(cp["algorithm"])
 		sig, sigOK := asString(cp["signature"])
 		mr, mrOK := asString(cp["merkle_root"])
