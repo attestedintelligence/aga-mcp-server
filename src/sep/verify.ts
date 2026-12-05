@@ -20,7 +20,7 @@
 import { canonicalize, MAX_CANON_DEPTH } from './canonical.js';
 import { sha256Hex, isHex } from './crypto.js';
 import { nodeHash } from './merkle.js';
-import { SEP_RECEIPT_FIELDS } from './receipt.js';
+import { SEP_RECEIPT_FIELDS, RECEIPT_MEMBER_TYPES } from './receipt.js';
 import { SEP_CHECKPOINT_FIELDS } from './checkpoint.js';
 import { parseUnambiguousJson } from './strict-json.js';
 import {
@@ -198,18 +198,10 @@ const hasProofShape = (p: unknown): boolean => {
 const flatMembers = (o: unknown): boolean =>
   Object.values(o as Record<string, unknown>).every((v) => v === null || typeof v !== 'object');
 
-/** VERIFICATION_RULE.md section 3: the exact type of each signed member, as the emitter writes it
- *  (src/sep/receipt.ts, src/sep/checkpoint.ts). request_id may also be a safe integer. The receipt
- *  timestamp's grammar is checked with the chain. */
+/** VERIFICATION_RULE.md section 3: the exact type of each signed member. The receipt's table is
+ *  RECEIPT_MEMBER_TYPES in src/sep/receipt.ts, which buildReceipt also applies before it signs. */
 const isString = (v: unknown): boolean => typeof v === 'string';
-const isHexOrEmpty = (v: unknown): boolean => v === '' || isHex(v, 64);
-const RECEIPT_TYPES: Record<string, (v: unknown) => boolean> = {
-  receipt_id: isString, receipt_version: (v) => v === '1.0', algorithm: isString, timestamp: isString,
-  request_id: (v) => v === null || typeof v === 'string' || Number.isSafeInteger(v),
-  method: isString, tool_name: isString, decision: (v) => v === 'PERMITTED' || v === 'DENIED',
-  reason: isString, policy_reference: isString, arguments_hash: isHexOrEmpty, previous_receipt_hash: isHexOrEmpty,
-  gateway_id: isString, public_key: isString, signature: isString,
-};
+const RECEIPT_TYPES = RECEIPT_MEMBER_TYPES;
 const CHECKPOINT_TYPES: Record<string, (v: unknown) => boolean> = {
   algorithm: isString, gateway_id: isString, generated_at: isValidTimestamp, head_leaf_hash: (v) => isHex(v, 64),
   leaf_count: (v) => Number.isSafeInteger(v), merkle_root: (v) => isHex(v, 64), signature: isString,

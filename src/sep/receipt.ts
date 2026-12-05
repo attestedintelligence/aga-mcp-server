@@ -4,7 +4,7 @@
  * leaf = sha256(canon(full receipt incl. signature)), no prefix.
  */
 import { canonicalize, assertSignedReceiptFieldsAreStrings } from './canonical.js';
-import { sha256Hex, type SepSigner } from './crypto.js';
+import { sha256Hex, isHex, type SepSigner } from './crypto.js';
 
 export const SEP_ALGORITHM = 'Ed25519-SHA256-JCS';
 export const SEP_RECEIPT_VERSION = '1.0';
@@ -22,6 +22,24 @@ export const SEP_RECEIPT_FIELDS = [
 ] as const;
 
 export type Decision = 'PERMITTED' | 'DENIED';
+
+const isString = (v: unknown): boolean => typeof v === 'string';
+const isHexOrEmpty = (v: unknown): boolean => v === '' || isHex(v, 64);
+
+/**
+ * VERIFICATION_RULE.md section 3: the type of each member of a signed receipt. The library's verifier
+ * judges every receipt by this table (src/sep/verify.ts), and buildReceipt refuses to sign a receipt
+ * that fails it, so this emitter cannot write a receipt that the verifiers fail on a member's type.
+ * request_id may be a safe integer in another emitter's bundle; this one writes a string or null.
+ * The timestamp's grammar is checked with the chain, not here.
+ */
+export const RECEIPT_MEMBER_TYPES: Readonly<Record<string, (v: unknown) => boolean>> = {
+  receipt_id: isString, receipt_version: (v) => v === '1.0', algorithm: isString, timestamp: isString,
+  request_id: (v) => v === null || typeof v === 'string' || Number.isSafeInteger(v),
+  method: isString, tool_name: isString, decision: (v) => v === 'PERMITTED' || v === 'DENIED',
+  reason: isString, policy_reference: isString, arguments_hash: isHexOrEmpty, previous_receipt_hash: isHexOrEmpty,
+  gateway_id: isString, public_key: isString, signature: isString,
+};
 
 export interface SepReceipt {
   receipt_id: string;
@@ -50,7 +68,8 @@ export interface ReceiptInput {
   decision: Decision;
   reason: string;
   policy_reference: string;
-  /** Provide either raw arguments (hashed here) or a precomputed argumentsHash. */
+  /** Provide either raw arguments (hashed here) or a precomputed argumentsHash, which must be
+   *  64 lowercase hex characters or empty (buildReceipt throws otherwise). */
   arguments?: unknown;
   argumentsHash?: string;
   previous_receipt_hash: string;
@@ -102,6 +121,11 @@ export function buildReceipt(input: ReceiptInput, signer: SepSigner): SepReceipt
     public_key: signer.publicKeyHex,
   };
   assertSignedReceiptFieldsAreStrings(unsigned, 'receipt');
+  for (const [member, meetsRule] of Object.entries(RECEIPT_MEMBER_TYPES)) {
+    if (member !== 'signature' && !meetsRule((unsigned as Record<string, unknown>)[member])) {
+      throw new Error(`SEP signed-field guard: receipt.${member} is not of the type VERIFICATION_RULE.md section 3 gives it (arguments_hash and previous_receipt_hash: 64 lowercase hex characters or empty; decision: PERMITTED or DENIED), so every verifier would fail the receipt; it is not signed.`);
+    }
+  }
   const signature = signer.sign(canonicalize(unsigned));
   return { ...unsigned, signature };
 }

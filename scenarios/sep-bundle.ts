@@ -14,7 +14,10 @@ export function projectSepBundle(gatewayId: string, seed: Uint8Array, receipts: 
       tool_name: r.measurement_type ?? 'measure_integrity',
       decision: r.drift_detected ? 'DENIED' : 'PERMITTED',
       reason: r.drift_description ?? 'clean measurement (no drift)',
-      argumentsHash: r.current_hash ?? '',
+      // The measured hash is the call's argument, so arguments_hash is sha256 of its canonical form.
+      // It is not passed as arguments_hash itself: a measurement's current_hash may be two hashes
+      // joined by "||", and arguments_hash is 64 lowercase hex characters or empty.
+      arguments: { current_hash: r.current_hash },
       request_id: String(r.sequence_number),
     });
   }
