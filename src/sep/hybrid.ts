@@ -186,7 +186,10 @@ export function verifyHybrid(pubHex: unknown, message: string, sigHex: unknown):
   }
 }
 
-/** A v2 composite SepSigner from two 32-byte seeds (deterministic; for the producer + cross-verify tests). */
+/** A v2 composite SepSigner from two 32-byte seeds (deterministic; for the producer + cross-verify tests).
+ *  Each seed must be used for nothing else: an S2 signature's components are stand-alone Ed25519 and
+ *  ML-DSA-65 signatures on the same bytes, so a component key shared with S1 or another protocol lets
+ *  separately made signatures combine (VERIFICATION_RULE.md section 8). */
 export function hybridSignerFromSeeds(mldsaSeed: Uint8Array, edSeed: Uint8Array): SepSigner {
   const { secretKey, publicKeyHex } = hybridKeypairFromSeeds(mldsaSeed, edSeed);
   return { algorithm: ALG_HYBRID, publicKeyHex, sign: (m) => signHybrid(m, secretKey) };
