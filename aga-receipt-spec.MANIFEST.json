@@ -3,7 +3,7 @@
   "synced_at": "2026-09-25",
   "authority_repo": "aga-receipt-spec (private)",
   "authority_commit": "5436bba1a1c1e9b5077301a37e87389db653a10a",
-  "note": "verify/verify-sep.mjs, verify/verify.go, verify/v2/verify-v2.go, schema/evidence-bundle.schema.json, schema/validate.py and README.md re-pinned from the vendored bytes on 2026-12-04 (T1.2: the three verifiers apply VERIFICATION_RULE.md and verify ML-DSA-65+Ed25519-SHA256-JCS, through node:crypto, the Go 1.27 standard library crypto/mldsa and CIRCL respectively; the schema allows schema_version 1.0 and 2.0, as rule section 3 registers both, and the validator's unregistered-version case uses 3.0; the README names Go 1.27 for verify.go); the three verifiers re-pinned again the same day for the section 8 cures (an unpaired surrogate escape is FAILED in all three, and verify-sep.mjs treats a null pin as malformed); the authority repo does not have these changes yet, so authority drift is expected and is recorded by --report, not resolved by this pin",
+  "note": "verify/verify-sep.mjs, verify/verify.go, verify/v2/verify-v2.go, schema/evidence-bundle.schema.json, schema/validate.py and README.md re-pinned from the vendored bytes on 2026-12-04 (T1.2: the three verifiers apply VERIFICATION_RULE.md and verify ML-DSA-65+Ed25519-SHA256-JCS, through node:crypto, the Go 1.27 standard library crypto/mldsa and CIRCL respectively; the schema allows schema_version 1.0 and 2.0, as rule section 3 registers both, and the validator's unregistered-version case uses 3.0; the README names Go 1.27 for verify.go); the three verifiers re-pinned again the same day for the section 8 cures (an unpaired surrogate escape is FAILED in all three, and verify-sep.mjs treats a null pin as malformed); the authority repo does not have these changes yet, so authority drift is expected and is recorded by --report, not resolved by this pin; verify/verify-sep.mjs, verify/verify.go and verify/v2/verify-v2.go re-pinned from the vendored bytes on 2026-12-05 for the verifier hardening (canonical Merkle tree, typed signed members, the envelope's members, exit 4 for a pin of another suite, the all-zero t1 refusal, the command-line contract, RFC 8785 strings and UTF-16 key order in Go, the number rule in verify-v2.go, typed reads and the 32-bit range check in Go), and their unit tests verify/verify_test.go and verify/v2/verify_v2_test.go pinned for the first time; the authority repo does not have these changes yet, so authority drift is expected",
   "files": {
     "aga-receipt-spec/.gitignore": "5f9a14fe0b83d4693464d0ac4036fe7abcab8e573890b05df52d21be568bf510",
     "aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md": "cdcbbcba2010c7b1d92fef03fb08dc8194d8691341d771cb5e3d9b065e866858",
@@ -28,9 +28,11 @@
     "aga-receipt-spec/verify/conformance.test.mjs": "b9072643f1458cfcb6d31152339fd3989cdcd12d2b7d20be3f888f1942b90712",
     "aga-receipt-spec/verify/v2/go.mod": "47347d890ee22d8472cdca328afd36b2ce7e829eceb739309e95bce57f417228",
     "aga-receipt-spec/verify/v2/go.sum": "63cb5d0ce0c0a0a358413663972b5256492e8afc046f2df8749d3346059ba3a6",
-    "aga-receipt-spec/verify/v2/verify-v2.go": "18d4bbb2405aa77a2e0d7544cb5800d2f830c432f8b038c2503c3e9df99644ab",
-    "aga-receipt-spec/verify/verify-sep.mjs": "1b5e01288fe248a64c62d83d736b581b778ba089a345c1975eec018ccc4a46e9",
-    "aga-receipt-spec/verify/verify.go": "870488b554d030905e1fe9e05930d5382eea3e3d486f53ef3b973faee990045d",
-    "aga-receipt-spec/verify/verify.py": "d83ac50806d05fc56e92b70188a073973a7d81ebfbf0e40a14f57762ea790b9e"
+    "aga-receipt-spec/verify/v2/verify-v2.go": "85a1589d82f0cd481acb2f94622af74c6bb435753f33fb6bd2292e2ef85dcdc1",
+    "aga-receipt-spec/verify/v2/verify_v2_test.go": "950ee9276b2b9985d546f8b96385c421d52b80dd69252e490de57ab23c45afa1",
+    "aga-receipt-spec/verify/verify-sep.mjs": "cb836502851dd2f1c1824b33c9cadd5931b7396b3cff344cf270876f3c83dc25",
+    "aga-receipt-spec/verify/verify.go": "e7f1777bd97897333ef58e46471a216bd572338a0bcab4ae05aa0678b1910ede",
+    "aga-receipt-spec/verify/verify.py": "d83ac50806d05fc56e92b70188a073973a7d81ebfbf0e40a14f57762ea790b9e",
+    "aga-receipt-spec/verify/verify_test.go": "7ae68459209e4638da1ebf26ef6f83e13ffeceb1562658fe0f719ee13ca5113b"
   }
 }

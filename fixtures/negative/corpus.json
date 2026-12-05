@@ -796,7 +796,6 @@
     {
       "id": "s2-pin-ed-half",
       "rule": "section 4, step 1 and section 5 (a pin that is a well-formed key of another registered suite: reason policy)",
-      "fails_at": "step 1",
       "source": "Audit F11; T1.1 fact: what an S2 pin is today",
       "construction": "The S2 bundle pinned with only the Ed25519 component of its key (64 hex). That is a well-formed S1 key, so since 2026-12-05 the rule reports it as a pin of the other suite, FAILED with reason policy (exit 4); it was FAILED as a malformed pin (exit 1) before. Where a verifier does not implement S2, step 2 decides first.",
       "predicted": {
