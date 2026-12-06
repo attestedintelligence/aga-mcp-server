@@ -12,7 +12,9 @@ import { GovernanceProxy } from '../../src/proxy/server.js';
 import { verifySepBundle } from '../../src/sep/index.js';
 import type { ToolPolicy } from '../../src/proxy/types.js';
 
-const TEST_PORT = 19900 + Math.floor(Math.random() * 100);
+// Port bands are disjoint across the proxy suites, which vitest runs in parallel: cross-verify
+// 19800-19899, this suite 19900-19949, dos-failclosed 19950-19989, proxy-control 20000-20029.
+const TEST_PORT = 19900 + Math.floor(Math.random() * 50);
 
 const policy: ToolPolicy = {
   mode: 'allowlist',

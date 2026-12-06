@@ -69,13 +69,15 @@ jobs:
           node-version: '24'
       - uses: actions/setup-go@3041bf56c941b39c61721a86cd11f3bb1338122a
         with:
-          go-version: '1.26'
+          go-version: '1.27'
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
-      - run: python -m pip install --upgrade cryptography
+      # A block scalar: in a plain one, ':all: ' would start a mapping and the file would not parse.
+      - run: |
+          python -m pip install --no-deps --only-binary :all: --require-hashes -r fixtures/negative/py-requirements.txt
       - run: npm run check
       - run: node --test scripts/runtime-release-evidence.test.mjs
       - name: Build and test the independent verifier
@@ -123,6 +125,17 @@ jobs:
           node --version > "$RUNNER_TEMP/publish/toolchain.txt"
           npm --version >> "$RUNNER_TEMP/publish/toolchain.txt"
           python -m pip freeze >> "$RUNNER_TEMP/publish/toolchain.txt"
+      - name: Version coherence of the staged archives
+        # Reads each staged tarball in memory: every current-version literal in its documents must
+        # equal its own package.json, and references to the other package must equal this checkout's.
+        # With --release, a document that still holds the placeholder "(released YYYY-MM-DD)" fails.
+        env:
+          SERVER: ${{ inputs.publish_server }}
+          VERIFIER: ${{ inputs.publish_verifier }}
+        run: |
+          set -euo pipefail
+          if [ "$SERVER" = true ]; then node scripts/check-version-coherence.mjs "$RUNNER_TEMP/publish/server.tgz" --repo . --release; fi
+          if [ "$VERIFIER" = true ]; then node scripts/check-version-coherence.mjs "$RUNNER_TEMP/publish/verifier.tgz" --repo . --release; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: publication-${{ github.sha }}
@@ -147,7 +160,15 @@ jobs:
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
-      - run: npm install -g npm@11 --ignore-scripts
+      # npm pinned by exact version (at or above 11.5.1, the least trusted publishing accepts) and
+      # by the tarball's SHA-256 (its SHA-512 equals the registry's dist.integrity, read 2026-12-05).
+      - name: Install npm 11.21.3, checked by hash
+        run: |
+          set -euo pipefail
+          curl -sSfL --max-time 60 -o "$RUNNER_TEMP/npm-11.21.3.tgz" https://registry.npmjs.org/npm/-/npm-11.21.3.tgz
+          printf 'ee5fc68e724c4bdba38db9d96d9c661d4e736e4be7001ae44d2fbbaa52159514  %s\n' "$RUNNER_TEMP/npm-11.21.3.tgz" | sha256sum --check --strict
+          npm install -g "$RUNNER_TEMP/npm-11.21.3.tgz" --ignore-scripts
+          test "$(npm --version)" = 11.21.3
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: publication-${{ github.sha }}

@@ -51,4 +51,25 @@ describe('emit guard — assertSignedReceiptFieldsAreStrings (locks the unreacha
     // whose canonicalization could diverge across language stacks.
     expect(() => buildReceipt({ ...base, reason: 5 as unknown as string }, signer)).toThrow();
   });
+
+  it('buildReceipt refuses a member the verification rule fails, so it never signs a receipt every verifier fails', () => {
+    const signer = signerFromSeed(new Uint8Array(32).fill(9));
+    const base = {
+      receipt_id: 'r1', timestamp: '2026-01-01T00:00:00.000Z', tool_name: 't', decision: 'PERMITTED' as const,
+      reason: 'ok', policy_reference: 'p', previous_receipt_hash: '', gateway_id: 'g',
+    };
+    const hex = 'ab'.repeat(32);
+    // Controls: what the rule accepts still builds.
+    expect(() => buildReceipt({ ...base, argumentsHash: hex }, signer)).not.toThrow();
+    expect(() => buildReceipt({ ...base, argumentsHash: '' }, signer)).not.toThrow();
+    expect(() => buildReceipt({ ...base, previous_receipt_hash: hex, decision: 'DENIED' }, signer)).not.toThrow();
+    // Two hashes joined by "||", as the scenarios once passed, an uppercase hash, a short one.
+    expect(() => buildReceipt({ ...base, argumentsHash: `${hex}||${hex}` }, signer)).toThrow(/arguments_hash/);
+    expect(() => buildReceipt({ ...base, argumentsHash: hex.toUpperCase() }, signer)).toThrow(/arguments_hash/);
+    expect(() => buildReceipt({ ...base, argumentsHash: hex.slice(2) }, signer)).toThrow(/arguments_hash/);
+    expect(() => buildReceipt({ ...base, previous_receipt_hash: 'x' }, signer)).toThrow(/previous_receipt_hash/);
+    expect(() => buildReceipt({ ...base, decision: 'MAYBE' as unknown as 'PERMITTED' }, signer)).toThrow(/decision/);
+    // A boolean passes the older string guard; the rule fails it, so the emitter refuses it too.
+    expect(() => buildReceipt({ ...base, reason: true as unknown as string }, signer)).toThrow(/reason/);
+  });
 });

@@ -1,5 +1,5 @@
 /**
- * AGA MCP Server. The Portal (ref 150) as an MCP service.
+ * AGA MCP Server. The Portal as an MCP service.
  *
  * V3 NIST-aligned behaviors:
  * 1. Every measurement generates a receipt (match OR mismatch)
@@ -29,7 +29,7 @@ import { createGovernanceWrapper, type ToolHandler } from './middleware/governan
 import { BehavioralMonitor } from './core/behavioral.js';
 import type { EnforcementParams, DisclosurePolicy, QuarantineState, RevocationRecord } from './core/types.js';
 import { readFileSync } from 'node:fs';
-import { SepGateway, signerFromSeed, seedFromHex, verifySepBundle, resolveGatewaySigner } from './sep/index.js';
+import { SepGateway, signerFromSeed, seedFromHex, verifySepBundle, verifySepBundleText, resolveGatewaySigner } from './sep/index.js';
 
 // Single-source the reported version from package.json — no more hardcoded version drift.
 // Resolves to the package root from both src/ (tsx dev) and dist/ (published bin).
@@ -96,7 +96,7 @@ export async function createAGAServer(): Promise<McpServer> {
 
   const j = (x: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x, null, 2) }] });
 
-  // ── Governance middleware (NCCoE Section 4: Portal as PEP) ────
+  // ── Governance middleware (portal as PEP) ────
   const quarantineRef = { get current() { return quarantine; } };
   const behavioralMonitor = new BehavioralMonitor();
 
@@ -128,7 +128,6 @@ export async function createAGAServer(): Promise<McpServer> {
     server: 'AGA MCP Server', version: SERVER_VERSION,
     protocol: 'Attested Governance Artifacts',
     bundle_format: 'Ed25519-SHA256-JCS (canonical SEP evidence bundle)',
-    nist_references: ['NIST-2025-0035', 'NCCoE AI Agent Identity'],
     issuer_public_key: pkToHex(issuerKP.publicKey),
     portal_public_key: pkToHex(portalKP.publicKey),
     chain_public_key: pkToHex(chainKP.publicKey),
@@ -289,10 +288,10 @@ export async function createAGAServer(): Promise<McpServer> {
   );
 
   // ══════════════════════════════════════════════════════════════
-  // TOOL: revoke_artifact - V3 NEW (NCCoE Phase 3b)
+  // TOOL: revoke_artifact - V3 NEW
   // ══════════════════════════════════════════════════════════════
   governedTool('revoke_artifact',
-    'Revoke an active policy artifact mid-session. Portal terminates on next measurement. (NCCoE Phase 3b)',
+    'Revoke an active policy artifact mid-session. Portal terminates on next measurement.',
     {
       sealed_hash: z.string().describe('Sealed hash of artifact to revoke'),
       reason: z.string().describe('Reason for revocation'),
@@ -333,10 +332,10 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: verify_bundle_offline (Section J)
   // ══════════════════════════════════════════════════════════════
-  server.tool('verify_bundle_offline', 'Verify a canonical SEP evidence bundle offline (full §6 algorithm: structural floor, receipt signatures, chain+ordering, leaf-recompute + Merkle bijection, signed checkpoint). Pass pinned_public_key to also prove provenance.',
+  server.tool('verify_bundle_offline', 'Verify a canonical SEP evidence bundle offline (full §6 algorithm: structural floor, receipt signatures, chain+ordering, leaf-recompute + Merkle bijection, signed checkpoint) under VERIFICATION_RULE.md. Pass the bundle as its JSON text to have the checks of the rule on the text applied (among them repeated member names and nesting deeper than 1024 levels); an object has already been parsed, so a check that needs the text does not apply to it, and a repeated member keeps its last value. Pass pinned_public_key to also prove provenance.',
     { bundle: z.any(), pinned_public_key: z.string().optional() },
     async ({ bundle, pinned_public_key }) => {
-      try { return j(verifySepBundle(bundle, pinned_public_key)); }
+      try { return j(typeof bundle === 'string' ? verifySepBundleText(bundle, pinned_public_key) : verifySepBundle(bundle, pinned_public_key)); }
       catch (e) { return j({ verdict: 'FAILED', summary: 'FAILED: could not parse or verify the bundle', error: String(e) }); }
     }
   );
@@ -366,10 +365,10 @@ export async function createAGAServer(): Promise<McpServer> {
   });
 
   // ══════════════════════════════════════════════════════════════
-  // TOOL: delegate_to_subagent (NCCoE: constrained sub-mandates)
+  // TOOL: delegate_to_subagent (constrained sub-mandates)
   // ══════════════════════════════════════════════════════════════
   governedTool('delegate_to_subagent',
-    'Derive a constrained policy artifact for a sub-agent. Scope can only diminish, never expand. (NCCoE constrained delegation)',
+    'Derive a constrained policy artifact for a sub-agent. Scope can only diminish, never expand.',
     {
       enforcement_triggers: z.array(z.string()).describe('Subset of parent enforcement triggers'),
       measurement_types: z.array(z.string()).describe('Subset of parent measurement types'),
@@ -402,10 +401,10 @@ export async function createAGAServer(): Promise<McpServer> {
   );
 
   // ══════════════════════════════════════════════════════════════
-  // TOOL: measure_behavior (NIST-2025-0035)
+  // TOOL: measure_behavior
   // ══════════════════════════════════════════════════════════════
   server.tool('measure_behavior',
-    'Measure behavioral patterns (unauthorized tools, rate violations, forbidden sequences). DETECTIVE-ONLY by default: it records and PROVES drift but does not block. Pass enforce=true to also trip the portal into phantom quarantine on drift (opt-in; off by default). (NIST-2025-0035)',
+    'Measure behavioral patterns (unauthorized tools, rate violations, forbidden sequences). DETECTIVE-ONLY by default: it records and PROVES drift but does not block. Pass enforce=true to also trip the portal into phantom quarantine on drift (opt-in; off by default).',
     { enforce: z.boolean().default(false) },
     async ({ enforce }) => {
       const measurement = behavioralMonitor.measure();

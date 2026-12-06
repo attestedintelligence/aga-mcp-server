@@ -1,0 +1,29 @@
+{
+  "_comment": "Expected values for monitoring/check.py (program AI-2027, task T0.8). Measured on 2026-12-04 UTC. A legitimate change (a new verifier, a rotated key) is made here by pull request; until then the monitor reports the drift.",
+  "home_pages": [
+    {"url": "https://attestedintelligence.com/", "marker": "<title>Verifiable decision records for AI agents | AGA</title>"},
+    {"url": "https://verifybundle.com/", "marker": "<title>Portable file and note records"}
+  ],
+  "verifier": {
+    "url": "https://verifybundle.com/verifier.html",
+    "sha256": "6452907bb7c5062a0193e3f1528d427c614231a313b879e285d7d901c5d76987",
+    "displayed_on": ["https://verifybundle.com/", "https://verifybundle.com/standard"]
+  },
+  "time_keys": {
+    "urls": ["https://verifybundle.com/api/time-keys", "https://verifybundle.com/.well-known/verifybundle-time-keys.json"],
+    "keys": [{"kid": "vb-time-1", "alg": "Ed25519", "public_key_hex": "907175b7e771bc584eb19ac159424d07baf87f40e9ad17a2c8378d236236f738"}]
+  },
+  "gateway": {
+    "url": "https://aga-mcp-gateway.attested-intelligence.workers.dev/health",
+    "gateway_id": "aga-demo-001",
+    "public_key": "c21d3d2def305160e69dcba4f829c204580d935b7c6ea7ede63168fa63584d0c"
+  },
+  "tls_hosts": ["attestedintelligence.com", "verifybundle.com", "aga-mcp-gateway.attested-intelligence.workers.dev"],
+  "tls_min_days": 21,
+  "domains": ["attestedintelligence.com", "verifybundle.com"],
+  "rdap_base": "https://rdap.verisign.com/com/v1/domain/",
+  "domain_min_days": 45,
+  "security_txt": ["https://attestedintelligence.com/.well-known/security.txt", "https://verifybundle.com/.well-known/security.txt"],
+  "security_txt_min_days": 30,
+  "publish_environment": "publish"
+}

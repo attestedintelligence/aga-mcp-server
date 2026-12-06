@@ -1,0 +1,8 @@
+# The Python reference verifier's library (Ed25519 through cryptography) and its full dependency
+# closure, pinned by version and wheel hash for CPython 3.12 on Linux x86_64 (the CI runner), for
+# the negative corpus's cross-stack job. Read from PyPI's JSON API on 2026-12-05.
+# Installed with: pip install --no-deps --only-binary :all: --require-hashes -r fixtures/negative/py-requirements.txt
+# cryptography lists its three manylinux x86_64 wheels; pip takes the best one for the runner.
+cryptography==51.0.1 --hash=sha256:aed7bd2c5880af4e8dca50e56433c2f796a024fd6320f6eec904e228fccecae9 --hash=sha256:da039a0be9bf0d9f45d9993dc73335791f254049fb0acedf83b8af86d6dd99d4 --hash=sha256:17805e0fa1d90997b0841d4091e7f96b333af9ad5807f6dfee3ea2e630f5ed54
+cffi==2.1.1 --hash=sha256:c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf
+pycparser==3.12 --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e

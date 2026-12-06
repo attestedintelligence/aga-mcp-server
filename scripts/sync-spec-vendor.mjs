@@ -14,6 +14,14 @@
  * IMPORTANT: --sync changes shipping verifier bytes. Do not run it inside a release window; the
  * freeze guard (check-spec-vendor.mjs) exists precisely so this is always a deliberate, reviewed,
  * two-artifact commit (files + manifest together).
+ *
+ * The reference verifiers (aga-receipt-spec/verify/) are NOT re-vendored by --sync. From rule
+ * version 2 (VERIFICATION_RULE.md) on, this public tree is the authority for them: they were hardened
+ * here, and the private authority repository still holds the earlier files, so a sync would copy the
+ * earlier verifiers over the hardened ones. --sync reports their drift and keeps them. Only
+ *   node scripts/sync-spec-vendor.mjs --sync --overwrite-verifiers
+ * replaces them, which must be a deliberate, reviewed act (for example, once the hardened files have
+ * been carried back into the authority).
  */
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,10 +35,14 @@ const AUTHORITY = process.env.AGA_SPEC_AUTHORITY;
 if (!AUTHORITY) throw new Error("AGA_SPEC_AUTHORITY must be set to the spec-authority path; refusing a machine-specific default.");
 
 const mode = process.argv[2];
-if (!["--report", "--pin-current", "--sync"].includes(mode ?? "")) {
-  console.error("usage: sync-spec-vendor.mjs --report | --pin-current | --sync");
+const extra = process.argv.slice(3);
+const overwriteVerifiers = mode === "--sync" && extra.length === 1 && extra[0] === "--overwrite-verifiers";
+if (!["--report", "--pin-current", "--sync"].includes(mode ?? "") || (extra.length > 0 && !overwriteVerifiers)) {
+  console.error("usage: sync-spec-vendor.mjs --report | --pin-current | --sync [--overwrite-verifiers]");
   process.exit(2);
 }
+// The public tree is the authority for these from rule version 2 on (see the header).
+const VERIFIERS = "aga-receipt-spec/verify/";
 
 const files = trackedVendorFiles();
 
@@ -60,7 +72,7 @@ if (!existsSync(AUTHORITY)) {
   process.exit(2);
 }
 
-let drift = 0, releaseOnly = 0;
+let drift = 0, releaseOnly = 0, kept = 0;
 for (const f of files) {
   const rel = f.replace(/^aga-receipt-spec\//, "");
   const authPath = path.join(AUTHORITY, rel);
@@ -68,8 +80,11 @@ for (const f of files) {
   if (hashFile(authPath) !== hashFile(path.join(root, f))) {
     drift++;
     console.log(`  CONTENT-DRIFT: ${f}`);
-    if (mode === "--sync") { copyFileSync(authPath, path.join(root, f)); console.log(`    → re-vendored from authority`); }
+    if (mode === "--sync" && f.startsWith(VERIFIERS) && !overwriteVerifiers) {
+      kept++;
+      console.log(`    kept: this tree is the authority for the reference verifiers (pass --overwrite-verifiers to replace it deliberately)`);
+    } else if (mode === "--sync") { copyFileSync(authPath, path.join(root, f)); console.log(`    → re-vendored from authority`); }
   }
 }
-console.log(`\n${files.length} vendored files: ${drift} content-drift, ${releaseOnly} release-only.`);
-if (mode === "--sync") writeManifest(`synced from authority (${drift} files re-vendored; release-only files untouched)`);
+console.log(`\n${files.length} vendored files: ${drift} content-drift (${kept} reference-verifier files kept), ${releaseOnly} release-only.`);
+if (mode === "--sync") writeManifest(`synced from authority (${drift - kept} files re-vendored; ${kept} reference-verifier files kept as the authority; release-only files untouched)`);

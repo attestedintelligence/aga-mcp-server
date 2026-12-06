@@ -5,6 +5,16 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '40 12 * * *'
+  # On a pull request that touches the check or aga-verify, the published bytes are qualified as usual,
+  # and the candidate job runs the same container on aga-verify packed from the branch, so a check that
+  # a new aga-verify would fail is seen before publication.
+  pull_request:
+    paths:
+      - .github/workflows/published-verifiers.yml
+      - scripts/check-published-verifiers.mjs
+      - scripts/prepare-published-verifiers.mjs
+      - scripts/published-verifiers.Dockerfile
+      - independent-verifier/**
 permissions:
   contents: read
 jobs:
@@ -41,5 +51,47 @@ jobs:
         if: always()
         with:
           name: published-verifier-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/published-evidence
+          retention-days: 30
+  candidate:
+    name: candidate verifier qualification
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Pack aga-verify from this branch
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/packs"
+          cd independent-verifier
+          npm ci
+          npm run build
+          npm pack --pack-destination "$RUNNER_TEMP/packs" --silent
+      - name: Prepare the candidate archive without executing verifiers
+        run: |
+          set -euo pipefail
+          tarball="$(ls "$RUNNER_TEMP"/packs/attested-intelligence-aga-verify-*.tgz)"
+          node scripts/prepare-published-verifiers.mjs "$RUNNER_TEMP/published-subject" --npm-tarball "$tarball"
+      - name: Prepare disposable image
+        run: |
+          docker build --tag aga-published-verifiers "$RUNNER_TEMP/published-subject"
+      - name: Qualify the candidate offline without credentials
+        env:
+          QUALIFIED_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/published-evidence"
+          chmod 777 "$RUNNER_TEMP/published-evidence"
+          timeout --signal=TERM --kill-after=10s 300s docker run --name aga-published-qualification --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 768m --cpus 2 --user node --tmpfs /tmp:rw,nosuid,nodev,size=64m -e AGA_DISPOSABLE_CHECK=1 -e QUALIFIED_COMMIT -v "$RUNNER_TEMP/published-evidence:/evidence:rw" aga-published-verifiers
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: candidate-verifier-evidence-${{ github.run_id }}
           path: ${{ runner.temp }}/published-evidence
           retention-days: 30

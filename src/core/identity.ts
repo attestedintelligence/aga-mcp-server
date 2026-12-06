@@ -17,12 +17,12 @@ import { appendEvent } from './chain.js';
 import type { KeyPair } from '../crypto/types.js';
 import type { ContinuityEvent, KeyRotationRecord } from './types.js';
 
-// Re-export keyFingerprint for identity module consumers (NCCoE §2)
+// Re-export keyFingerprint for identity module consumers
 export { keyFingerprint } from '../crypto/sign.js';
 
 /**
  * Check whether a key is still valid given its issuance time and TTL.
- * NCCoE §2: non-biometric identity validity check.
+ * Non-biometric identity validity check.
  */
 export function isKeyValid(issuedAt: string, ttlSeconds: number): boolean {
   return !isExpired(issuedAt, ttlSeconds);
@@ -30,7 +30,7 @@ export function isKeyValid(issuedAt: string, ttlSeconds: number): boolean {
 
 /**
  * Generate a new key pair for rotation, returning both old and new for
- * a transition period defined by policy. NCCoE §3: key rotation.
+ * a transition period defined by policy.
  */
 export function rotateKeyPair(currentKeyPair: KeyPair): { oldKeyPair: KeyPair; newKeyPair: KeyPair } {
   const newKeyPair = generateKeyPair();
@@ -39,8 +39,8 @@ export function rotateKeyPair(currentKeyPair: KeyPair): { oldKeyPair: KeyPair; n
 
 /**
  * Record a key rotation event on the continuity chain.
- * NCCoE §3: "Key rotation is handled by including both old and new public keys
- * during a transition period defined by policy."
+ * Key rotation includes both old and new public keys during a transition period
+ * defined by policy.
  */
 export function recordKeyRotation(
   prevEvent: ContinuityEvent,
