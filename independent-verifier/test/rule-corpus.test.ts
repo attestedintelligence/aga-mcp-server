@@ -7,8 +7,10 @@
 // below proves the capability probe on a Node.js that has it, so a broken probe cannot pass as
 // "no ML-DSA".
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyEvidenceBundle, verifySepBundle, exitCodeFor, nodeHasMlDsa65, type VerificationResult } from '../verify';
@@ -23,18 +25,40 @@ const corpus = JSON.parse(readFileSync(CORPUS, 'utf8')) as {
 const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8')) as Record<string, string | null>;
 const NAMES: Record<number, string> = { 0: 'VERIFIED', 1: 'FAILED', 2: 'USAGE', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
 const cell = (r: VerificationResult) => `${NAMES[exitCodeFor(r)]}/${exitCodeFor(r)}`;
-const bytes = (id: string) => readFileSync(join(VECTORS, `${id}.json`));
+// A vector's bytes must be those vectors.sha256 lists (the list CI holds to the generator's own
+// output), so an emptied or truncated file fails the vector's test instead of reaching a verifier,
+// which would refuse it and so pass every vector whose expected cell is a refusal.
+const DIGESTS = new Map(readFileSync(join(VECTORS, 'vectors.sha256'), 'utf8').split('\n').filter((l) => l.trim())
+  .map((l) => { const [h, f] = l.trim().split(/\s+/); return [f, h] as [string, string]; }));
+const checkedBytes = (file: string, name: string) => {
+  const b = readFileSync(file);
+  const got = createHash('sha256').update(b).digest('hex');
+  if (DIGESTS.get(name) !== got) throw new Error(`${name}: its bytes are not those vectors.sha256 lists (sha256 ${got})`);
+  return b;
+};
+const bytes = (id: string) => checkedBytes(join(VECTORS, `${id}.json`), `${id}.json`);
 // Only a decoding error means "not UTF-8". A missing or unreadable file throws here, so it fails
 // the vector's test instead of being reported as FAILED/1 by the command line, which would pass
 // every vector whose expected cell is FAILED/1.
 const isUtf8 = (id: string) => { const b = bytes(id); try { new TextDecoder('utf-8', { fatal: true }).decode(b); return true; } catch { return false; } };
+// A command line's exit code counts as its verdict only beside exactly one verdict line that says
+// the same (section 6), so a crash, which Node.js ends with exit 1 and no such line, is not FAILED/1.
+const VERDICT_OF: Record<number, string> = { 0: 'VERIFIED', 1: 'FAILED', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
+const classify = (p: SpawnSyncReturns<string>) => {
+  if (p.error || p.status === null || !(p.status in NAMES)) return `ERROR/${p.status ?? p.signal}`;
+  const verdicts = (p.stdout ?? '').split(/\r?\n/)
+    .map((l) => /^OVERALL: (VERIFIED|FAILED|UNSUPPORTED_PROFILE)\b/.exec(l.trim())?.[1]).filter((x) => x !== undefined);
+  if (p.status === 2) return verdicts.includes('VERIFIED') ? 'ERROR/2 (a VERIFIED line)' : 'USAGE/2';
+  if (verdicts.length !== 1 || verdicts[0] !== VERDICT_OF[p.status]) return `ERROR/${p.status} (verdict lines: ${verdicts.join(', ') || 'none'})`;
+  return `${NAMES[p.status]}/${p.status}`;
+};
 // The command line, as fixtures/negative/run.mjs runs it (from source, as cli-pubkey-guard.test.ts
 // does): the bundle, the pin, then the vector's options.
 const viaCommandLine = (id: string, args: string[]) => {
   const pin = pins[id];
-  const p = spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'verify.ts'), join(VECTORS, `${id}.json`),
-    ...(pin === null ? [] : ['--pubkey', pin]), ...args], { cwd: ROOT, encoding: 'utf8', timeout: 25_000 });
-  return `${p.status !== null && p.status in NAMES ? NAMES[p.status] : 'ERROR'}/${p.status ?? p.signal}`;
+  bytes(id); // the file the command line reads is the listed one
+  return classify(spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'verify.ts'), join(VECTORS, `${id}.json`),
+    ...(pin === null ? [] : ['--pubkey', pin]), ...args], { cwd: ROOT, encoding: 'utf8', timeout: 25_000 }));
 };
 
 function atLeast(version: string, min: [number, number, number]): boolean {
@@ -47,6 +71,24 @@ describe('capability probe', () => {
   it('finds ML-DSA-65 in node:crypto on Node.js 24.6.0 or later (positive control)', () => {
     if (atLeast(process.versions.node, [24, 6, 0])) expect(nodeHasMlDsa65()).toBe(true);
     else expect(nodeHasMlDsa65()).toBe(false);
+  });
+});
+
+describe('aga-verify corpus test: its own controls', () => {
+  it('a vector file whose bytes are not the listed ones, an empty one included, fails before any verifier runs', () => {
+    const f = join(mkdtempSync(join(tmpdir(), 'corpus-control-')), 'receipts-empty.json');
+    writeFileSync(f, '');
+    expect(() => checkedBytes(f, 'receipts-empty.json')).toThrow(/vectors\.sha256/);
+    expect(checkedBytes(join(VECTORS, 'receipts-empty.json'), 'receipts-empty.json').length).toBeGreaterThan(0);
+  });
+  it('an exit 1 without a verdict line (a crash) is not FAILED/1; a real refusal is', () => {
+    const crash = spawnSync(process.execPath, ['-e', 'throw new Error("planted crash")'], { encoding: 'utf8' });
+    expect(crash.status).toBe(1);
+    expect(classify(crash)).not.toBe('FAILED/1');
+    expect(viaCommandLine('pin-wrong-key', [])).toBe('FAILED/1');
+  }, 30_000);
+  it('the three vectors whose bytes are not UTF-8 are read as not UTF-8', () => {
+    for (const id of ['invalid-utf8', 'utf8-encoded-surrogate', 'utf8-overlong']) expect(isUtf8(id)).toBe(false);
   });
 });
 
