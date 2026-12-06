@@ -24,7 +24,10 @@ const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8')) as Rec
 const NAMES: Record<number, string> = { 0: 'VERIFIED', 1: 'FAILED', 2: 'USAGE', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
 const cell = (r: VerificationResult) => `${NAMES[exitCodeFor(r)]}/${exitCodeFor(r)}`;
 const bytes = (id: string) => readFileSync(join(VECTORS, `${id}.json`));
-const isUtf8 = (id: string) => { try { new TextDecoder('utf-8', { fatal: true }).decode(bytes(id)); return true; } catch { return false; } };
+// Only a decoding error means "not UTF-8". A missing or unreadable file throws here, so it fails
+// the vector's test instead of being reported as FAILED/1 by the command line, which would pass
+// every vector whose expected cell is FAILED/1.
+const isUtf8 = (id: string) => { const b = bytes(id); try { new TextDecoder('utf-8', { fatal: true }).decode(b); return true; } catch { return false; } };
 // The command line, as fixtures/negative/run.mjs runs it (from source, as cli-pubkey-guard.test.ts
 // does): the bundle, the pin, then the vector's options.
 const viaCommandLine = (id: string, args: string[]) => {
@@ -57,7 +60,7 @@ describe('aga-verify meets the rule on the negative corpus', () => {
       const want = !nodeHasMlDsa65() && v.without_node_mldsa ? v.without_node_mldsa : v.expected['aga-verify'];
       // Options (an allow-list, a usage error) and bytes that are not UTF-8 are the command line's
       // to judge; every other vector goes through the API the command line calls.
-      if (v.args !== undefined || !isUtf8(v.id)) {
+      if (!isUtf8(v.id) || v.args !== undefined) {
         expect(viaCommandLine(v.id, v.args ?? [])).toBe(want);
         return;
       }

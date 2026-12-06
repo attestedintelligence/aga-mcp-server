@@ -26,8 +26,12 @@ const corpus = JSON.parse(readFileSync(join(VECTORS, '..', 'corpus.json'), 'utf8
 const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8')) as Record<string, string | null>;
 const NAMES: Record<number, string> = { 0: 'VERIFIED', 1: 'FAILED', 2: 'USAGE', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
 const cell = (r: unknown) => { const c = exitCodeFor(r); return `${NAMES[c]}/${c}`; };
-const read = (id: string) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(join(VECTORS, `${id}.json`)));
-const isUtf8 = (id: string) => { try { read(id); return true; } catch { return false; } };
+const bytesOf = (id: string) => readFileSync(join(VECTORS, `${id}.json`));
+const read = (id: string) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytesOf(id));
+// Only a decoding error means "not UTF-8". A missing or unreadable file throws here, so it fails
+// the vector's test instead of reaching the command line, which reports an unreadable file as
+// FAILED/1 and would pass every vector whose expected cell is FAILED/1.
+const isUtf8 = (id: string) => { const b = bytesOf(id); try { new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(b); return true; } catch { return false; } };
 // The command line, as fixtures/negative/run.mjs runs it: the bundle, the pin, then the vector's options.
 const viaCommandLine = (id: string, args: string[]) => {
   const pin = pins[id];
@@ -59,7 +63,7 @@ describe('JS reference meets the rule on the negative corpus', () => {
       const want = unsupportedHere ? v.without_node_mldsa : v.expected['js-reference'];
       // Options (an allow-list, a usage error) and bytes that are not UTF-8 are the command line's
       // to judge; every other vector goes through the API the command line calls.
-      if (v.args !== undefined || !isUtf8(v.id)) {
+      if (!isUtf8(v.id) || v.args !== undefined) {
         expect(viaCommandLine(v.id, v.args ?? [])).toBe(want);
         return;
       }
