@@ -28,7 +28,7 @@ Only `tools/call` requests are policy-evaluated. Protocol methods can pass witho
 
 ## 3. Key custody and verification
 
-Both binaries accept `AGA_GATEWAY_KEY` or `AGA_GATEWAY_KEY_FILE`; otherwise they use an ephemeral signing key. The proxy also has an explicit `--ephemeral` option. A restart with a new key changes the identity a reviewer must expect.
+Both binaries accept `AGA_GATEWAY_KEY` or `AGA_GATEWAY_KEY_FILE`; otherwise they use an ephemeral signing key. A configured key that cannot be read or parsed does not stop the process: it is reported on stderr and an ephemeral key is used instead, and a malformed `AGA_GATEWAY_KEY` is not followed by a try of `AGA_GATEWAY_KEY_FILE`. Check the key line printed at startup before relying on a pinned key. The proxy also has an explicit `--ephemeral` option. A restart with a new key changes the identity a reviewer must expect.
 
 Use synthetic keys in a lab. A persistent production key requires an independently reviewed custody and access design. Supplying a seed to an agent process, or retaining a key file under the same untrusted account, does not create a protected signing boundary. Environment filtering does not restrict a child's filesystem access to key files. Do not put real seeds in source, shell history, screenshots or support messages.
 

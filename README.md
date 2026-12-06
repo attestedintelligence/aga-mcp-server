@@ -85,7 +85,7 @@ By default the gateway signs with an **ephemeral** key that rotates on every res
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Provide it via `AGA_GATEWAY_KEY`, or `AGA_GATEWAY_KEY_FILE` (a path to the seed). In Claude Desktop, add an `env` block:
+Provide it via `AGA_GATEWAY_KEY`, or `AGA_GATEWAY_KEY_FILE` (a path to the seed). A key that cannot be read or parsed is reported on stderr and replaced by an ephemeral key; the process keeps running, so check the key line it prints at startup. In Claude Desktop, add an `env` block:
 
 ```json
 {
