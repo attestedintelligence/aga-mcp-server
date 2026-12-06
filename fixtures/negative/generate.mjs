@@ -874,6 +874,15 @@ add('request-id-boolean', onlyStepFails('request-id-boolean',
 add('s2-signature-trailing-byte', onlyStepFails('s2-signature-trailing-byte',
   build(signerChanging(HY, 0, (s) => s + '00')), 'receipt_signatures'), HY.publicKeyHex);
 
+// The signature's encoding (section 3, lowercase hex): receipt 0's signature in uppercase, the same 64
+// bytes. Hex decoders take either case, so the lowercase check is the only one that refuses it. The
+// signature is part of the receipt's leaf, so build() hashes the chain and the tree over it.
+{
+  const b = build(signerChanging(ED, 0, (s) => s.toUpperCase()));
+  if (b.receipts[0].signature === b.receipts[0].signature.toLowerCase()) throw new Error('sig-uppercase-hex: the signature has no hex letters');
+  add('sig-uppercase-hex', onlyStepFails('sig-uppercase-hex', b, 'receipt_signatures'), ED.publicKeyHex);
+}
+
 // Every corpus id is generated, and nothing else.
 const ids = corpus.vectors.map((v) => v.id);
 const missing = ids.filter((id) => !vectors.has(id));
