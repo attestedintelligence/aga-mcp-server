@@ -1,0 +1,60 @@
+name: monitor
+
+# Program AI-2027, task T0.8. Every hour, checks the public surfaces against
+# monitoring/pins.json: both home pages, the offline verifier's hash, the
+# time-key set, the gateway's health, certificate, domain and security.txt
+# expiry, and any run waiting on the publish environment. A failure opens one
+# issue titled "Monitor failure", or comments on the open one when the set of
+# failing checks changes. GitHub pauses scheduled workflows in a public
+# repository after 60 days without activity.
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      force_failure:
+        description: 'Add one deliberate failure, to test that the alert reaches the owner'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check the public surfaces
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_FAILURE: ${{ inputs.force_failure && '1' || '' }}
+        run: python3 monitoring/check.py --report monitor-report.md
+      - name: Open the issue, or comment when the failing set changed
+        if: failure() && steps.check.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          printf '\nRun: %s\n' "$RUN_URL" >> monitor-report.md
+          fp=$(grep -oE 'failing-set: [0-9a-f]+' monitor-report.md)
+          n=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search 'in:title "Monitor failure"' --json number,title --jq '[.[] | select(.title == "Monitor failure")][0].number // empty')
+          if [ -z "$n" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Monitor failure" --body-file monitor-report.md
+          elif gh issue view "$n" --repo "$GITHUB_REPOSITORY" --json body,comments --jq '[.body, .comments[].body] | join("\n")' | grep -qF "$fp"; then
+            echo "issue #$n already reports this failing set ($fp)"
+          else
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file monitor-report.md
+          fi
