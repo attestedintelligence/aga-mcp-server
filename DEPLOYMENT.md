@@ -1,10 +1,10 @@
 # Deployment and evaluation boundary
 
-Updated December 5, 2026. The published gateway is a reference implementation with known deployment risks. Publication and a successful static verification do not establish production readiness. Begin with the [static evaluation](https://attestedintelligence.com/evaluate). Do not start a gateway on a workstation containing production credentials, customer data or private files.
+Updated for reference runtime 4.0.0 (released YYYY-MM-DD). The published gateway is a reference implementation with known deployment risks. Publication and a successful static verification do not establish production readiness. Begin with the [static evaluation](https://attestedintelligence.com/evaluate). Do not start a gateway on a workstation containing production credentials, customer data or private files.
 
 ## 1. Choose and test the boundary
 
-Reference runtime 3.6.7 evaluates covered `tools/call` requests and records decisions. Its agent port uses newline-delimited JSON-RPC over raw TCP and binds to 127.0.0.1 by default. `--host` explicitly changes that address. There is no client authentication: local access remains a trust boundary, and non-loopback exposure requires separate access controls. A stdio client needs a relay; SSE and Streamable HTTP require a bridge. Those adapters are not supplied by the package.
+Reference runtime 4.0.0 evaluates covered `tools/call` requests and records decisions. Its agent port uses newline-delimited JSON-RPC over raw TCP and binds to 127.0.0.1 by default. `--host` explicitly changes that address. There is no client authentication: local access remains a trust boundary, and non-loopback exposure requires separate access controls. A stdio client needs a relay; SSE and Streamable HTTP require a bridge. Those adapters are not supplied by the package.
 
 The default stdio upstream is a child process started without a shell. Version 3.6.5 uses a small environment allowlist and refuses explicitly supplied gateway-key variables. This removes implicit signing-environment inheritance, but the child still shares the proxy's account, filesystem and network privileges. The listener, control channel, filesystem privileges and alternative routes to tools need separate controls.
 

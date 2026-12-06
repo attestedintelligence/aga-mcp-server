@@ -2,7 +2,7 @@
 
 All notable changes to `@attested-intelligence/aga-verify` are recorded here, newest first. This package follows [Semantic Versioning](https://semver.org). Any change that can flip a verification verdict is called out explicitly, first.
 
-## Unreleased
+## 3.0.0 (released YYYY-MM-DD)
 
 Applies `VERIFICATION_RULE.md` and verifies the hybrid suite. Verdict changes, all toward FAILED or
 UNSUPPORTED_PROFILE except the first:
