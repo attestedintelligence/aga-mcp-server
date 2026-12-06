@@ -1,17 +1,27 @@
 // Command kat runs the known-answer tests (T1-C) for the Go verifiers' libraries: ML-DSA-65 in
-// CIRCL's mldsa65 (the v2 verifier) and Ed25519 in the standard library's crypto/ed25519 (both Go
-// verifiers). The JavaScript side is fixtures/kat/kat.mjs, which describes the groups. These test
-// the libraries on third-party vectors; the composite ML-DSA-65+Ed25519 framing has no
-// third-party vectors, and nothing here tests it.
+// CIRCL's mldsa65 (the v2 verifier) and in the standard library's crypto/mldsa (the reference
+// verifier, aga-receipt-spec/verify/verify.go), and Ed25519 in the standard library's
+// crypto/ed25519 (both Go verifiers). The JavaScript side is fixtures/kat/kat.mjs, which describes
+// the groups. These test the libraries on third-party vectors; the composite ML-DSA-65+Ed25519
+// framing has no third-party vectors, and nothing here tests it.
 //
-//	go -C aga-receipt-spec/verify/v2 run ./kat -dir <dir fetch.mjs filled> -spec <fixtures/kat> [-plant flip]
+//	go -C fixtures/kat/go run . -dir <dir fetch.mjs filled> -spec <fixtures/kat> [-plant flip]
+//
+// The runner is its own module, outside the vendored aga-receipt-spec/ tree (frozen by
+// scripts/check-spec-vendor.mjs). Its CIRCL version must be the v2 verifier's; the workflow checks
+// that the two go.mod files name the same one.
 //
 // sigVer: every case; valid ones must verify and invalid ones must be refused. keyGen and
 // deterministic sigGen: CIRCL takes a 32-byte seed (NewKeyFromSeed) and a fixed randomiser
 // (SignTo with randomized false, which is the all-zero randomiser). It has no call that takes a
 // given randomiser or an external mu, and a seed of another length cannot be passed: those cases
-// are skipped and counted. The valid cases must match byte for byte; an invalid sign input is
-// observed, not asserted. Ed25519 "acceptable" cases are observed.
+// are skipped and counted. crypto/mldsa takes a 32-byte seed (NewPrivateKey) and signs
+// deterministically (SignDeterministic), from a message with a context or from an external mu
+// (crypto.MLDSAMu); it has no call that takes an expanded private key or a given randomiser, so
+// the ACVP sigGen and Wycheproof expanded-key groups are not run for it, and given-randomiser cases
+// are skipped and counted. Its keyGen cases compare the public key (its Bytes is the seed). The
+// valid cases must match byte for byte; an invalid sign input is observed, not asserted. Ed25519
+// "acceptable" cases are observed.
 //
 // Every vector file is checked against SOURCES.json's SHA-256 before it is read; each group must
 // meet FLOORS.json, and a group with no floor fails. -plant flip adds one wrong answer to each
@@ -21,7 +31,9 @@ package main
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -160,6 +172,44 @@ func circlVerify(pk, msg, ctx, sig []byte) bool {
 	return mldsa65.Verify(&p, msg, ctx, sig)
 }
 
+// stdVerify calls crypto/mldsa as verify.go does: exactly the ML-DSA-65 key size, NewPublicKey,
+// then Verify; verify.go passes nil options (the empty context), and a context goes in Options.
+func stdVerify(pk, msg, ctx, sig []byte) bool {
+	if len(pk) != mldsa.MLDSA65PublicKeySize {
+		return false
+	}
+	p, err := mldsa.NewPublicKey(mldsa.MLDSA65(), pk)
+	if err != nil {
+		return false
+	}
+	var o *mldsa.Options
+	if len(ctx) > 0 {
+		o = &mldsa.Options{Context: string(ctx)}
+	}
+	return mldsa.Verify(p, msg, sig, o) == nil
+}
+
+// muOpts asks crypto/mldsa to sign an external mu (the message representative) as given.
+type muOpts struct{}
+
+func (muOpts) HashFunc() crypto.Hash { return crypto.MLDSAMu }
+
+// stdSign signs deterministically, from a message and context or from an external mu; nil if
+// crypto/mldsa refuses.
+func stdSign(sk *mldsa.PrivateKey, msg, ctx, mu []byte) []byte {
+	var sig []byte
+	var err error
+	if mu != nil {
+		sig, err = sk.SignDeterministic(mu, muOpts{})
+	} else {
+		sig, err = sk.SignDeterministic(msg, &mldsa.Options{Context: string(ctx)})
+	}
+	if err != nil {
+		return nil
+	}
+	return sig
+}
+
 func edVerify(pk, msg, sig []byte) bool {
 	if len(pk) != ed25519.PublicKeySize {
 		return false
@@ -208,17 +258,22 @@ func main() {
 		} `json:"testGroups"`
 	}
 	load("wycheproof-mldsa65-verify", &wv)
-	planted := false
-	for _, g := range wv.TestGroups {
-		pk := hx(g.PublicKey)
-		for _, c := range g.Tests {
-			msg, ctx, sig := opt(c.Msg), opt(c.Ctx), hx(c.Sig)
-			check("circl-mldsa65", "mldsa65.sigVer.wycheproof", fmt.Sprintf("tcId %d", c.TcID), circlVerify(pk, msg, ctx, sig) == (c.Result == "valid"))
-			if *plant != "" && !planted && c.Result == "valid" && len(ctx) == 0 {
-				bad := append([]byte(nil), sig...)
-				bad[0] ^= 1
-				check("circl-mldsa65", "mldsa65.sigVer.wycheproof", "planted", circlVerify(pk, msg, ctx, bad))
-				planted = true
+	for _, v := range []struct {
+		impl   string
+		verify func(pk, msg, ctx, sig []byte) bool
+	}{{"circl-mldsa65", circlVerify}, {"go-mldsa65", stdVerify}} {
+		planted := false
+		for _, g := range wv.TestGroups {
+			pk := hx(g.PublicKey)
+			for _, c := range g.Tests {
+				msg, ctx, sig := opt(c.Msg), opt(c.Ctx), hx(c.Sig)
+				check(v.impl, "mldsa65.sigVer.wycheproof", fmt.Sprintf("tcId %d", c.TcID), v.verify(pk, msg, ctx, sig) == (c.Result == "valid"))
+				if *plant != "" && !planted && c.Result == "valid" && len(ctx) == 0 {
+					bad := append([]byte(nil), sig...)
+					bad[0] ^= 1
+					check(v.impl, "mldsa65.sigVer.wycheproof", "planted", v.verify(pk, msg, ctx, bad))
+					planted = true
+				}
 			}
 		}
 	}
@@ -234,7 +289,9 @@ func main() {
 		}
 		for _, c := range g.Tests {
 			want := c.TestPassed != nil && *c.TestPassed
-			check("circl-mldsa65", "mldsa65.sigVer.acvp", fmt.Sprintf("tgId %d tcId %d", g.TgID, c.TcID), circlVerify(hx(c.Pk), hx(c.Message), hx(c.Context), hx(c.Signature)) == want)
+			id := fmt.Sprintf("tgId %d tcId %d", g.TgID, c.TcID)
+			check("circl-mldsa65", "mldsa65.sigVer.acvp", id, circlVerify(hx(c.Pk), hx(c.Message), hx(c.Context), hx(c.Signature)) == want)
+			check("go-mldsa65", "mldsa65.sigVer.acvp", id, stdVerify(hx(c.Pk), hx(c.Message), hx(c.Context), hx(c.Signature)) == want)
 		}
 	}
 	for _, g := range ak.TestGroups {
@@ -250,6 +307,11 @@ func main() {
 				ok = bytes.Equal(pk.Bytes(), hx(c.Pk)) && bytes.Equal(sk.Bytes(), hx(c.Sk))
 			}
 			check("circl-mldsa65", "mldsa65.keyGen.acvp", fmt.Sprintf("tgId %d tcId %d", g.TgID, c.TcID), ok)
+			stdOk := false
+			if k, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), hx(c.Seed)); err == nil {
+				stdOk = bytes.Equal(k.PublicKey().Bytes(), hx(c.Pk))
+			}
+			check("go-mldsa65", "mldsa65.keyGen.acvp", fmt.Sprintf("tgId %d tcId %d", g.TgID, c.TcID), stdOk)
 		}
 	}
 	for _, g := range ag.TestGroups {
@@ -330,6 +392,56 @@ func main() {
 		}
 	}
 
+	// ML-DSA-65 keyGen and sigGen, Wycheproof seeds: crypto/mldsa. It takes no expanded key, so the
+	// expanded-key file is not run for it.
+	{
+		var ws struct {
+			TestGroups []struct {
+				PrivateSeed *string  `json:"privateSeed"`
+				PublicKey   string   `json:"publicKey"`
+				Tests       []wyTest `json:"tests"`
+			} `json:"testGroups"`
+		}
+		load("wycheproof-mldsa65-sign-seed", &ws)
+		const why = "NewPrivateKey takes exactly 32 bytes: a seed of another length cannot be passed"
+		for _, g := range ws.TestGroups {
+			var sk *mldsa.PrivateKey
+			s := opt(g.PrivateSeed)
+			if len(s) != 32 {
+				skip("go-mldsa65", "mldsa65.keyGen.wycheproof-seed", why)
+			} else {
+				k, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), s)
+				check("go-mldsa65", "mldsa65.keyGen.wycheproof-seed", "seed "+(*g.PrivateSeed)[:16], err == nil && bytes.Equal(k.PublicKey().Bytes(), hx(g.PublicKey)))
+				if err == nil {
+					sk = k
+				}
+			}
+			for _, c := range g.Tests {
+				id := fmt.Sprintf("tcId %d", c.TcID)
+				switch {
+				case len(s) != 32:
+					skip("go-mldsa65", "mldsa65.sigGen.wycheproof-seed", why)
+				case c.Rnd != nil:
+					skip("go-mldsa65", "mldsa65.sigGen.wycheproof-seed", "no signing call takes a given randomiser")
+				default:
+					var sig []byte
+					if sk != nil {
+						sig = stdSign(sk, opt(c.Msg), opt(c.Ctx), opt(c.Mu))
+					}
+					if c.Result == "valid" {
+						check("go-mldsa65", "mldsa65.sigGen.wycheproof-seed", id, sig != nil && bytes.Equal(sig, hx(c.Sig)))
+					} else {
+						what := "signed"
+						if sig == nil {
+							what = "refused"
+						}
+						observe("go-mldsa65", "mldsa65.sigGen.wycheproof-seed", fmt.Sprintf("invalid input (%s) %s", strings.Join(c.Flags, ", "), what))
+					}
+				}
+			}
+		}
+	}
+
 	// Ed25519 sigVer, Wycheproof: crypto/ed25519.
 	var we struct {
 		TestGroups []struct {
@@ -340,7 +452,7 @@ func main() {
 		} `json:"testGroups"`
 	}
 	load("wycheproof-ed25519", &we)
-	planted = false
+	planted := false
 	for _, g := range we.TestGroups {
 		pk := hx(g.PublicKey.Pk)
 		for _, c := range g.Tests {
@@ -393,7 +505,7 @@ func main() {
 			fmt.Printf("MISMATCH %s %s %s\n", x.impl, x.group, id)
 		}
 	}
-	for _, impl := range []string{"circl-mldsa65", "go-ed25519"} {
+	for _, impl := range []string{"circl-mldsa65", "go-mldsa65", "go-ed25519"} {
 		for _, group := range keys(fl.Floors[impl]) {
 			if !seen[impl+" "+group] {
 				failed = true

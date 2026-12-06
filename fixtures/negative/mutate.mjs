@@ -218,10 +218,13 @@ for (const m of run) {
           if (now.observed !== c.observed) changed.push({ vector: v, from: c.observed, to: now.observed });
           else if (now.fails.join(',') !== c.fails.join(',')) stepsOnly.push({ vector: v, from: c.fails, to: now.fails });
         }
-        const onlyByError = changed.length > 0 && changed.every((x) => x.to.startsWith('ERROR'));
         // A caught exception the verifier reports as a refusal (its step verifier_exception) is not
         // the disabled check refusing: listed, so a survivor or kill that rests on one is visible.
         const byException = [...changed, ...stepsOnly].filter((x) => r.cells[x.vector]?.fails.includes('verifier_exception') && !base.cells[x.vector].fails.includes('verifier_exception')).map((x) => x.vector);
+        // A kill counts only if some changed verdict is a refusal that is neither an error nor a
+        // newly caught exception; otherwise it is KILLED_BY_ERROR, which needs a recorded reason as a
+        // survivor does.
+        const onlyByError = changed.length > 0 && changed.every((x) => x.to.startsWith('ERROR') || byException.includes(x.vector));
         result = { outcome: changed.length ? (onlyByError ? 'KILLED_BY_ERROR' : 'KILLED') : 'SURVIVED', changed, stepsOnly, byException, ...(typeErrors ? { typeErrors } : {}) };
       }
     }

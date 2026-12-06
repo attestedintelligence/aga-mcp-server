@@ -1,6 +1,7 @@
 name: known-answer-tests
 # Known-answer tests (T1-C) of the libraries the verifiers rely on: ML-DSA-65 in node:crypto,
-# @noble/post-quantum and CIRCL, and Ed25519 in node:crypto and Go's crypto/ed25519, on NIST ACVP
+# @noble/post-quantum, CIRCL and Go's crypto/mldsa, and Ed25519 in node:crypto and Go's
+# crypto/ed25519, on NIST ACVP
 # and Wycheproof vectors fetched at pinned commits and checked by SHA-256 (fixtures/kat/). These
 # test the libraries; the composite ML-DSA-65+Ed25519 framing has no third-party vectors.
 # Two controls must fail on every run: a changed vector file is refused, and a planted wrong
@@ -46,41 +47,70 @@ jobs:
         run: npm ci
       - name: Fetch the vectors at their pinned commits and check each SHA-256
         run: node fixtures/kat/fetch.mjs --dir "$RUNNER_TEMP/kat"
+      # Twice: one byte appended (the size refuses it) and one byte changed in place (the same size,
+      # so only the SHA-256 can refuse it). Each run must exit 1, refusing that file and no other.
       - name: Control 1, a changed vector file is refused
         run: |
+          # A run: block is bash -e here, so each exit expected to be nonzero is read with || rc=$?.
+          set -uo pipefail
+          n="$(node -p "require('./fixtures/kat/SOURCES.json').files.length")"
+          for how in append change; do
+            d="$RUNNER_TEMP/kat-$how"
+            mkdir "$d"
+            cp "$RUNNER_TEMP"/kat/*.json "$d/"
+            f="$(ls "$d" | head -1)"
+            if [ "$how" = append ]; then printf ' ' >> "$d/$f"
+            else node -e "const fs=require('fs');const b=fs.readFileSync(process.argv[1]);b[0]^=1;fs.writeFileSync(process.argv[1],b)" "$d/$f"; fi
+            rc=0
+            node fixtures/kat/fetch.mjs --dir "$d" --verify-only > "$d.log" 2>&1 || rc=$?
+            refused="$(grep -c '^REFUSED ' "$d.log" || true)"
+            ok="$(grep -c '^ok ' "$d.log" || true)"
+            if [ "$rc" != 1 ] || [ "$refused" != 1 ] || [ "$ok" != "$((n - 1))" ]; then
+              echo "::error::control 1 ($how): exit $rc, refused $refused, ok $ok (want 1, 1, $((n - 1)))"; cat "$d.log"; exit 1
+            fi
+            echo "control 1 ($how) holds: $f was refused, the other $((n - 1)) files were not"
+          done
+      - name: The Go runner's CIRCL is the v2 verifier's
+        run: |
           set -euo pipefail
-          mkdir "$RUNNER_TEMP/kat-changed"
-          cp "$RUNNER_TEMP"/kat/*.json "$RUNNER_TEMP/kat-changed/"
-          f="$(ls "$RUNNER_TEMP/kat-changed" | head -1)"
-          printf ' ' >> "$RUNNER_TEMP/kat-changed/$f"
-          if node fixtures/kat/fetch.mjs --dir "$RUNNER_TEMP/kat-changed" --verify-only; then
-            echo "::error::control 1: a changed vector file was accepted"; exit 1
-          fi
-          echo "control 1 holds: $f with one byte added was refused"
+          circl() { awk '$1 == "require" && $2 == "github.com/cloudflare/circl" { print $3 }' "$1"; }
+          a="$(circl fixtures/kat/go/go.mod)"
+          b="$(circl aga-receipt-spec/verify/v2/go.mod)"
+          if [ -z "$a" ] || [ "$a" != "$b" ]; then echo "::error::CIRCL: runner '$a', v2 verifier '$b'"; exit 1; fi
+          # Control: the same reading tells a changed version apart.
+          sed 's#^require github.com/cloudflare/circl .*#require github.com/cloudflare/circl v0.0.0#' fixtures/kat/go/go.mod > "$RUNNER_TEMP/go.mod.changed"
+          c="$(circl "$RUNNER_TEMP/go.mod.changed")"
+          if [ "$c" != v0.0.0 ] || [ "$c" = "$b" ]; then echo "::error::the CIRCL check's control did not see the change"; exit 1; fi
+          echo "CIRCL $a in both; the control's changed version was told apart"
       - name: Known-answer tests, JavaScript (node:crypto, @noble/post-quantum)
         run: |
           set -euo pipefail
           node fixtures/kat/kat.mjs --dir "$RUNNER_TEMP/kat" | tee "$RUNNER_TEMP/kat-js.txt"
-      - name: Known-answer tests, Go (CIRCL mldsa65, crypto/ed25519)
+      - name: Known-answer tests, Go (CIRCL mldsa65, crypto/mldsa, crypto/ed25519)
         run: |
           set -euo pipefail
-          go -C aga-receipt-spec/verify/v2 run ./kat -dir "$RUNNER_TEMP/kat" -spec "$GITHUB_WORKSPACE/fixtures/kat" | tee "$RUNNER_TEMP/kat-go.txt"
+          go -C fixtures/kat/go run . -dir "$RUNNER_TEMP/kat" -spec "$GITHUB_WORKSPACE/fixtures/kat" | tee "$RUNNER_TEMP/kat-go.txt"
       - name: Control 2, a planted wrong answer fails each signature-verification group over Wycheproof
         run: |
+          # A run: block is bash -e here, so each exit expected to be nonzero is read with || x=$?.
           set -uo pipefail
-          node fixtures/kat/kat.mjs --dir "$RUNNER_TEMP/kat" --plant flip > "$RUNNER_TEMP/plant-js.txt"; js=$?
-          go -C aga-receipt-spec/verify/v2 run ./kat -dir "$RUNNER_TEMP/kat" -spec "$GITHUB_WORKSPACE/fixtures/kat" -plant flip > "$RUNNER_TEMP/plant-go.txt"; go=$?
-          all="$(cat "$RUNNER_TEMP/plant-js.txt" "$RUNNER_TEMP/plant-go.txt")"
-          # Five groups take the planted case: node:crypto ML-DSA and Ed25519, @noble/post-quantum
-          # ML-DSA, CIRCL ML-DSA, crypto/ed25519. Each must report it, and nothing else may fail.
-          mismatches="$(printf '%s\n' "$all" | grep -c '^MISMATCH ' || true)"
-          planted="$(printf '%s\n' "$all" | grep -c '^MISMATCH .* planted$' || true)"
-          if [ "$js" != 1 ] || [ "$go" != 1 ] || [ "$mismatches" != 5 ] || [ "$planted" != 5 ]; then
-            echo "::error::control 2: exits js $js, go $go (want 1, 1); mismatches $mismatches, planted $planted (want 5, 5)"
-            printf '%s\n' "$all" | grep '^MISMATCH ' || true
+          js=0
+          go=0
+          node fixtures/kat/kat.mjs --dir "$RUNNER_TEMP/kat" --plant flip > "$RUNNER_TEMP/plant-js.txt" || js=$?
+          go -C fixtures/kat/go run . -dir "$RUNNER_TEMP/kat" -spec "$GITHUB_WORKSPACE/fixtures/kat" -plant flip > "$RUNNER_TEMP/plant-go.txt" || go=$?
+          # Six groups take the planted case, three in each runner. Each runner's mismatch lines must be
+          # exactly its three planted cases, and no floor line may fail.
+          want_js="$(printf '%s\n' 'MISMATCH node-crypto ed25519.sigVer.wycheproof planted' 'MISMATCH node-crypto mldsa65.sigVer.wycheproof planted' 'MISMATCH noble-post-quantum mldsa65.sigVer.wycheproof planted') | LC_ALL=C sort)"
+          want_go="$(printf '%s\n' 'MISMATCH circl-mldsa65 mldsa65.sigVer.wycheproof planted' 'MISMATCH go-ed25519 ed25519.sigVer.wycheproof planted' 'MISMATCH go-mldsa65 mldsa65.sigVer.wycheproof planted') | LC_ALL=C sort)"
+          got_js="$(grep '^MISMATCH ' "$RUNNER_TEMP/plant-js.txt" | LC_ALL=C sort || true)"
+          got_go="$(grep '^MISMATCH ' "$RUNNER_TEMP/plant-go.txt" | LC_ALL=C sort || true)"
+          floors="$(cat "$RUNNER_TEMP/plant-js.txt" "$RUNNER_TEMP/plant-go.txt" | grep -c 'BELOW FLOOR\|NO FLOOR' || true)"
+          if [ "$js" != 1 ] || [ "$go" != 1 ] || [ "$got_js" != "$want_js" ] || [ "$got_go" != "$want_go" ] || [ "$floors" != 0 ]; then
+            echo "::error::control 2: exits js $js, go $go (want 1, 1); floor lines $floors (want 0); mismatch lines below"
+            printf 'js:\n%s\ngo:\n%s\n' "$got_js" "$got_go"
             exit 1
           fi
-          echo "control 2 holds: both runs failed, naming the planted case in each of the five groups and nothing else"
+          echo "control 2 holds: both runs failed, each naming exactly its three planted cases, every floor met"
       - name: Summary
         if: always()
         run: |

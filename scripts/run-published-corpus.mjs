@@ -112,15 +112,21 @@ const lines = [];
 let failed = false;
 
 // PF-19: each package as a consumer meets it. aga-verify is installed by name into an empty project
-// and imported as a module; the runtime's `./verify` entry is imported from its install; each command
-// line is run through the link npm made for it. Two vectors give both outcomes: `s1-valid-pinned`
+// and imported as a module (its installed version checked); the runtime's `./verify` entry is imported
+// from its install; each import must resolve inside the install it was made from. aga-verify's and the
+// proxy's command lines are run through the links npm made for them (the server's, aga-mcp-server,
+// starts the server and takes no --version). Two vectors give both outcomes: `s1-valid-pinned`
 // must be VERIFIED and `pin-wrong-key` FAILED, so a library that always says one thing fails.
 const consumerDir = join(work, 'consumer');
 mkdirSync(consumerDir);
 writeFileSync(join(consumerDir, 'package.json'), '{"private":true,"type":"module"}\n');
 run('npm', ['install', '--prefix', consumerDir, '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', tarball['aga-verify']]);
+if (JSON.parse(readFileSync(join(consumerDir, 'node_modules', PACKAGES['aga-verify'], 'package.json'), 'utf8')).version !== version['aga-verify']) stop("the consumer's installed aga-verify is not the tarball's version");
 const PROBE = `import { readFileSync } from 'node:fs';
 const [specifier, fn, vectors, pinsFile] = process.argv.slice(2);
+// The import must resolve inside this install, never to a copy further up the tree.
+const where = import.meta.resolve(specifier);
+if (!where.startsWith(new URL('./node_modules/', import.meta.url).href)) { console.log(specifier + ' resolved outside this install: ' + where); process.exit(1); }
 const lib = await import(specifier);
 if (typeof lib[fn] !== 'function') { console.log(specifier + ' exports no function ' + fn); process.exit(1); }
 const pins = JSON.parse(readFileSync(pinsFile, 'utf8'));

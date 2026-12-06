@@ -2,7 +2,7 @@
  * Known-answer tests (T1-C) for the JavaScript verifiers' libraries: ML-DSA-65 and Ed25519 in
  * node:crypto (the JS reference and aga-verify verify with it; the runtime verifies Ed25519 with
  * it) and ML-DSA-65 in @noble/post-quantum (the runtime signs and verifies with it). The Go side is
- * aga-receipt-spec/verify/v2/kat. These test the libraries on third-party vectors; the composite
+ * fixtures/kat/go. These test the libraries on third-party vectors; the composite
  * ML-DSA-65+Ed25519 framing has no third-party vectors, and nothing here tests it.
  *
  *   node fixtures/kat/kat.mjs --dir <dir fetch.mjs filled> [--plant flip]
@@ -95,7 +95,7 @@ const SIGVER = {
     // The verifiers that use node:crypto hand it exactly 1952 bytes (splitComposite in
     // aga-receipt-spec/verify/verify-sep.mjs and independent-verifier/verify.ts), so this adapter does
     // too. node:crypto itself imports a DER key with bytes after the structure and drops them; that is
-    // printed on every run below ("trailing bytes after the SPKI"), not hidden.
+    // printed on every run, in the Node.js line above ("an ML-DSA-65 SPKI with one trailing byte").
     if (pk.length !== 1952) return false;
     let key;
     try { key = createPublicKey({ key: Buffer.concat([MLDSA65_SPKI, pk]), format: 'der', type: 'spki' }); } catch { return false; }
@@ -193,9 +193,13 @@ for (const [id, group, seeded] of [['wycheproof-mldsa65-sign-seed', 'mldsa65.sig
 // Ed25519 sigVer: Wycheproof, node:crypto.
 {
   const v = load('wycheproof-ed25519');
+  // As the verifiers import it (wellFormedKey in aga-receipt-spec/verify/verify-sep.mjs,
+  // independent-verifier/verify.ts): exactly 32 bytes under the Ed25519 SPKI prefix.
+  const ED25519_SPKI = Buffer.from('302a300506032b6570032100', 'hex');
   const edVerify = (pk, msg, sig) => {
+    if (pk.length !== 32) return false;
     let key;
-    try { key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: pk.toString('base64url') }, format: 'jwk' }); } catch { return false; }
+    try { key = createPublicKey({ key: Buffer.concat([ED25519_SPKI, pk]), format: 'der', type: 'spki' }); } catch { return false; }
     try { return cryptoVerify(null, msg, key, sig); } catch { return false; }
   };
   let planted = false;

@@ -24,6 +24,13 @@
       "mldsa65.sigGen.wycheproof-seed": 83,
       "mldsa65.sigGen.wycheproof-noseed": 62
     },
+    "go-mldsa65": {
+      "mldsa65.sigVer.wycheproof": 210,
+      "mldsa65.sigVer.acvp": 15,
+      "mldsa65.keyGen.acvp": 25,
+      "mldsa65.keyGen.wycheproof-seed": 39,
+      "mldsa65.sigGen.wycheproof-seed": 100
+    },
     "go-ed25519": {
       "ed25519.sigVer.wycheproof": 181
     }
