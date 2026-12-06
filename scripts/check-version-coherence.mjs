@@ -10,7 +10,7 @@
  * CHANGELOG.md, DEPLOYMENT.md, THREAT_BOUNDARY.md, SECURITY.md, REPRODUCIBILITY.md) and the
  * standalone verifier (`independent-verifier/package.json`, documents independent-verifier/README.md,
  * independent-verifier/CHANGELOG.md, independent-verifier/SECURITY.md). A packed tarball is read in
- * memory as one package: its package/package.json and every top-level Markdown file in it. With
+ * memory as one package: its package/package.json and every Markdown file in it, at any depth. With
  * --repo, the other package's version is read from that checkout so the tarball's references to it
  * are checked too; without it they are not checked, and the report says so.
  *
@@ -19,8 +19,9 @@
  *   - an install or run reference `@attested-intelligence/<package>@X.Y.Z`;
  *   - "reference runtime X.Y.Z" and "Current runtime release: X.Y.Z" (runtime);
  *   - "Current verifier release: X.Y.Z" (verifier);
- *   - the first numbered heading of a CHANGELOG ("## X.Y.Z ..." or "## [X.Y.Z] ..."; an "Unreleased"
- *     heading above it is allowed);
+ *   - the first numbered heading of the package's own CHANGELOG.md ("## X.Y.Z ..." or "## [X.Y.Z] ...";
+ *     an "Unreleased" heading above it is allowed); a changelog deeper in a tarball is read for the
+ *     other literals only;
  *   - "X.Y.Z candidate" naming the package's own version, which is a stale label once the version is
  *     in package.json (the release commit names the version, not a candidate).
  * Exit 0 when every literal agrees, 1 when one does not (each is printed with file and line), 2 on a
@@ -69,7 +70,7 @@ function checkDocument(name, text, pkg, own, peer, problems, notes) {
       }
     });
   }
-  if (/(^|\/)CHANGELOG\.md$/.test(name)) {
+  if (/(^|^independent-verifier\/|:package\/)CHANGELOG\.md$/.test(name)) {
     const idx = lines.findIndex((l) => new RegExp(`^## \\[?${V}`).test(l));
     if (idx === -1) problems.push(`${name}: no numbered version heading`);
     else {
@@ -135,7 +136,7 @@ if (target.endsWith('.tgz')) {
     if (!peer) die(`--repo ${repo} has no readable package.json for the other package`);
   }
   for (const [path, buf] of files) {
-    if (!/^package\/[^/]+\.md$/i.test(path)) continue;
+    if (!/^package\/.+\.md$/i.test(path)) continue;
     read++;
     checkDocument(`${target}:${path}`, buf.toString('utf8'), name, version, peer, problems, notes);
   }

@@ -61,6 +61,7 @@ for (const [name, doc, text] of [
   ['"Current runtime release:"', 'REPRODUCIBILITY.md', `Current runtime release: ${STALE}, published long ago.`],
   ['a candidate label naming the current version', 'THREAT_BOUNDARY.md', `The ${RUNTIME_V} candidate bounds a download.`],
   ['a verifier install reference', 'independent-verifier/README.md', `npx @attested-intelligence/aga-verify@${STALE} sample-bundle.json`],
+  ['"Current verifier release:"', 'independent-verifier/README.md', `Current verifier release: ${STALE}, published long ago.`],
   ['a runtime reference in the verifier documents', 'independent-verifier/SECURITY.md', `npx -p @attested-intelligence/aga-mcp-server@${STALE} aga-proxy export`],
   ['a verifier candidate label', 'independent-verifier/CHANGELOG.md', `The ${VERIFIER_V} candidate is not yet published.`],
 ]) {
@@ -159,5 +160,32 @@ test('a packed tarball: clean passes, a planted literal fails, the peer is check
     const empty = join(dir, 'empty.tgz');
     writeFileSync(empty, tgz([['package/package.json', readFileSync(join(ROOT, 'package.json'), 'utf8')]]));
     assert.equal(run(empty).status, 2);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a packed tarball: a document below the top level is read, and a planted literal there fails', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'coherence-nested-'));
+  const nested = (text) => [...packOf(''), ['package/docs/guide/USING.md', `# Using it\n\n${text}\n`]];
+  try {
+    const clean = join(dir, 'clean.tgz');
+    writeFileSync(clean, tgz(nested('Install the version package.json names.')));
+    let r = run(clean, '--repo', ROOT);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /3 documents read/);
+
+    const planted = join(dir, 'planted.tgz');
+    writeFileSync(planted, tgz(nested(`npx -y @attested-intelligence/aga-mcp-server@${STALE}`)));
+    r = run(planted, '--repo', ROOT);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /planted\.tgz:package\/docs\/guide\/USING\.md:3: .*says 0\.0\.1/);
+    t.diagnostic(`exit ${r.status}; ${r.out.split('\n').filter((l) => l.includes('says 0.0.1')).join(' | ').trim()}`);
+
+    // A changelog below the top level is read for the literals, not held to the package's version
+    // heading; the count shows it was read.
+    const deep = join(dir, 'deep-changelog.tgz');
+    writeFileSync(deep, tgz([...packOf(''), ['package/docs/vendor/CHANGELOG.md', `# Changelog\n\n## ${STALE} | 2001-01-01\n\n- Old.\n`]]));
+    r = run(deep, '--repo', ROOT);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /3 documents read/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
