@@ -943,7 +943,7 @@
       "rule": "section 4, reading the text (UTF-8)",
       "fails_at": "reading",
       "source": "Section 8 read of 2026-12-04, finding F8",
-      "construction": "A valid S1 bundle with the byte 0xff inside the first receipt's reason.",
+      "construction": "A valid S1 bundle with the byte 0xff inside bundle_id, which nothing signs or checks, so a decoder that replaced it would find a valid bundle. Until 2026-12-05 it sat in the first receipt's signed reason, where such a decoder also broke the signature, the chain and the tree.",
       "expected": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",
@@ -958,7 +958,7 @@
       "rule": "section 4, reading the text (UTF-8)",
       "fails_at": "reading",
       "source": "Adversarial review of 2026-12-05",
-      "construction": "A valid S1 bundle with the bytes ED A0 80 (U+D800 encoded as if it were a code point) inside the first receipt's reason. Not UTF-8 (RFC 3629 section 3).",
+      "construction": "A valid S1 bundle with the bytes ED A0 80 (U+D800 encoded as if it were a code point) inside bundle_id, as invalid-utf8. Not UTF-8 (RFC 3629 section 3). A decoder that reads these bytes as U+D800 meets an unpaired surrogate, which the reading clause also refuses, so against such a decoder this vector does not test the UTF-8 condition alone.",
       "expected": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",
@@ -973,7 +973,7 @@
       "rule": "section 4, reading the text (UTF-8)",
       "fails_at": "reading",
       "source": "Adversarial review of 2026-12-05",
-      "construction": "A valid S1 bundle with the overlong encoding C0 AF (of \"/\") inside the first receipt's reason. Not UTF-8 (RFC 3629 section 3).",
+      "construction": "A valid S1 bundle with the overlong encoding C0 AF (of \"/\") inside bundle_id, as invalid-utf8. Not UTF-8 (RFC 3629 section 3).",
       "expected": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",

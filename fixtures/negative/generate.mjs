@@ -399,17 +399,37 @@ const withIdentityMetadata = (inner) => replaceOnce(
   add(id, refusedAsText(id, text), ED.publicKeyHex);
 }
 {
+  // Bytes that are not UTF-8, inside bundle_id: an envelope member that nothing signs and no check
+  // reads, so a decoder that replaced them with U+FFFD (or decoded them leniently) would find a valid
+  // bundle, as the library shows on the leniently decoded text. Until 2026-12-05 they sat in receipt 0's
+  // signed reason, where such a decoder also broke the signature, the chain and the tree.
   const bytes = Buffer.from(asText(s1), 'utf8');
-  const needle = Buffer.from('"reason":"negative-corpus-0', 'utf8');
+  const needle = Buffer.from('"bundle_id":"negative-corpus', 'utf8');
   const at = bytes.indexOf(needle);
-  if (at === -1 || bytes.indexOf(needle, at + 1) !== -1) throw new Error('expected one reason of receipt 0');
+  if (at === -1 || bytes.indexOf(needle, at + 1) !== -1) throw new Error('expected one bundle_id');
   const cut = at + needle.length;
-  add('invalid-utf8', Buffer.concat([bytes.subarray(0, cut), Buffer.from([0xff]), bytes.subarray(cut)]), ED.publicKeyHex);
+  const inBundleId = (id, inserted) => {
+    const out = Buffer.concat([bytes.subarray(0, cut), Buffer.from(inserted), bytes.subarray(cut)]);
+    let strict = true;
+    try { new TextDecoder('utf-8', { fatal: true }).decode(out); } catch { strict = false; }
+    if (strict) throw new Error(`${id}: the bytes are UTF-8 after all`);
+    // Decoded with each ill-formed sequence replaced by U+FFFD, the text is a bundle the library's
+    // text reader verifies: of the reading clause, only its UTF-8 condition can refuse these bytes.
+    verifiesAsText(id, new TextDecoder('utf-8').decode(out));
+    return out;
+  };
+  add('invalid-utf8', inBundleId('invalid-utf8', [0xff]), ED.publicKeyHex);
   // Two byte sequences a lenient decoder turns into a character: a UTF-16 surrogate encoded as if
   // it were a code point (CESU-8 style, ED A0 80 for U+D800) and an overlong encoding of "/"
   // (C0 AF). Neither is UTF-8 (RFC 3629 section 3).
-  add('utf8-encoded-surrogate', Buffer.concat([bytes.subarray(0, cut), Buffer.from([0xed, 0xa0, 0x80]), bytes.subarray(cut)]), ED.publicKeyHex);
-  add('utf8-overlong', Buffer.concat([bytes.subarray(0, cut), Buffer.from([0xc0, 0xaf]), bytes.subarray(cut)]), ED.publicKeyHex);
+  add('utf8-encoded-surrogate', inBundleId('utf8-encoded-surrogate', [0xed, 0xa0, 0x80]), ED.publicKeyHex);
+  add('utf8-overlong', inBundleId('utf8-overlong', [0xc0, 0xaf]), ED.publicKeyHex);
+  // What a decoder that reads them as those characters finds. C0 AF read as "/": a valid bundle too.
+  // ED A0 80 read as U+D800: an unpaired surrogate, which the reading clause also refuses, so against
+  // such a decoder that vector does not test the UTF-8 condition alone (corpus.json says so).
+  const around = (s) => bytes.subarray(0, cut).toString('utf8') + s + bytes.subarray(cut).toString('utf8');
+  verifiesAsText('utf8-overlong', around('/'));
+  refusedAsText('utf8-encoded-surrogate', around('\ud800'));
   // A byte order mark before the text: RFC 8259 section 8.1 lets a parser ignore one, so the rule
   // says whether a verifier does (section 4: it does not).
   add('utf8-bom', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), bytes]), ED.publicKeyHex);
@@ -470,6 +490,12 @@ function verifiesInLibrary(id, bundle) {
   const r = verifySepBundle(bundle, bundle.public_key);
   if (r.verdict !== 'VERIFIED') throw new Error(`${id}: the library returned ${r.verdict} (${r.steps.filter((s) => !s.ok).map((s) => s.name).join(', ')})`);
   return bundle;
+}
+// The same for text, through the library's text reader (the reading clause, then the steps), pinned.
+function verifiesAsText(id, text) {
+  const r = verifySepBundleText(text, ED.publicKeyHex);
+  if (r.verdict !== 'VERIFIED') throw new Error(`${id}: the library's text reader returned ${r.verdict} (${r.steps.filter((s) => !s.ok).map((s) => s.name).join(', ')})`);
+  return text;
 }
 const withReason = (signer, reason) => build(signer, { receiptOver: (i) => (i === 0 ? { reason } : {}) });
 
