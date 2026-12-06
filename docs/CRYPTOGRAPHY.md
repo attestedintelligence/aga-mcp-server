@@ -1,6 +1,6 @@
 # Cryptography: what is signed, what verification proves, and what it does not
 
-This page describes the code in this repository: aga-mcp-server 4.0.0 and aga-verify 3.0.0, the first releases that apply `VERIFICATION_RULE.md`, and the reference verifiers. Until those two are published, npm's `latest` is 3.6.7 and 2.2.3, which predate the rule; `SECURITY.md` says what changed. Each statement names the file or command that shows it. Where this page and the code disagree, the code is what runs; please report the difference (see `SECURITY.md`).
+This page describes the code in this repository: aga-mcp-server 4.0.0 and aga-verify 3.0.0, the first releases that apply `VERIFICATION_RULE.md`, and the reference verifiers. Until those two are published, npm's `latest` is 3.6.7 and 2.2.3, which predate the rule, and the commands below that name 4.0.0 or 3.0.0 do not work; `SECURITY.md` says what changed. Each statement names the file or command that shows it. Where this page and the code disagree, the code is what runs; please report the difference (see `SECURITY.md`).
 
 ## What is signed
 
@@ -46,16 +46,16 @@ What it does not add:
 
 ## What is verified, and what each verifier does
 
-Every verifier in the table but the Python one applies `VERIFICATION_RULE.md` (version 2). First, in this order: a malformed suite identifier, an absent or malformed `schema_version`, or a pin that is not a well-formed key of the bundle's suite is FAILED; a well-formed suite or format version the verifier does not implement is UNSUPPORTED_PROFILE; a suite outside the relying party's allow-list, or a pin of the other suite, is FAILED for policy. Then it checks each receipt's signature, the hash chain and ordering, the Merkle tree, recomputed, and the one-to-one match of leaves to receipts, the checkpoint's signature and fields, and, when it was given an expected key, that every signature was made by that key. `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md`, section 6, defines those checks and says what a pass proves.
+Every verifier in the table but the Python one applies `VERIFICATION_RULE.md` (version 2). First, in this order: a malformed suite identifier, an absent or malformed `schema_version`, or a pin that is not a well-formed key of the bundle's suite is FAILED, for policy if the pin is a well-formed key of the other suite and as malformed otherwise; a well-formed suite or format version the verifier does not implement is UNSUPPORTED_PROFILE; a suite outside the relying party's allow-list is FAILED for policy. Then it checks each receipt's signature, the hash chain and ordering, the Merkle tree, recomputed, and the one-to-one match of leaves to receipts, the checkpoint's signature and fields, and, when it was given an expected key, that every signature was made by that key. `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md`, section 6, defines those checks and says what a pass proves.
 
-On a command line the exit code says which verdict: 0 VERIFIED and nothing else, 1 FAILED, 2 a usage error (a help or version request given with a bundle included), 3 UNSUPPORTED_PROFILE, 4 FAILED for policy (`VERIFICATION_RULE.md`, section 6). Each also prints the suite class and whether the key was pinned (`key trust: pinned` only when the bundle verified under the expected key).
+On a command line the exit code says which verdict: 0 VERIFIED and nothing else, 1 FAILED, 2 a usage error (a help or version request given with a bundle included), 3 UNSUPPORTED_PROFILE, 4 FAILED for policy (`VERIFICATION_RULE.md`, section 6). Each verifier that applies the rule also prints the suite class and whether the key was pinned (`key trust: pinned` only when the bundle verified under the expected key).
 
 | Verifier | Profiles it implements | Command |
 |---|---|---|
 | `aga-proxy verify` (in aga-mcp-server 4.0.0) | both | `npx -p @attested-intelligence/aga-mcp-server@4.0.0 aga-proxy verify bundle.json --pin <expected key hex>` |
 | `@attested-intelligence/aga-verify` 3.0.0 | both; the composite on Node.js 24.6.0 or later, whose `node:crypto` provides ML-DSA, and UNSUPPORTED_PROFILE on an earlier Node.js | `npx -y @attested-intelligence/aga-verify@3.0.0 bundle.json --pubkey <expected key hex>` |
 | JavaScript reference | both; the composite on Node.js 24.6.0 or later, and UNSUPPORTED_PROFILE on an earlier Node.js | `node aga-receipt-spec/verify/verify-sep.mjs bundle.json --pubkey <expected key hex>` |
-| Go reference | both; the composite through the standard library's `crypto/mldsa`, so it needs Go 1.27 | `go run verify.go bundle.json --pubkey <expected key hex>`, in `aga-receipt-spec/verify/` |
+| Go reference | both; the composite through the standard library's `crypto/mldsa`, so it needs Go 1.27 or later | `go run verify.go bundle.json --pubkey <expected key hex>`, in `aga-receipt-spec/verify/` |
 | Go reference, v2 | both; the composite through CIRCL, so the two Go verifiers share no ML-DSA code | `go run . bundle.json --pubkey <expected key hex>`, in `aga-receipt-spec/verify/v2/` (its own module) |
 | Python reference | `Ed25519-SHA256-JCS`; reports a composite bundle as UNSUPPORTED_PROFILE (exit 3). It is not yet held to the rule (`VERIFICATION_RULE.md`, section 8) | `python3 verify.py bundle.json --pubkey <expected key hex>`, in `aga-receipt-spec/verify/` |
 

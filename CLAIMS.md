@@ -385,6 +385,7 @@ has 'key trust: pinned' < "$W/s14.out"
 rc=0
 node "$V/verify-sep.mjs" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
 test "$rc" = 1
+has 'OVERALL: FAILED' < "$W/s14.out"
 go build -o "$W/verify-go" "$V/verify.go"
 "$W/verify-go" "$W/v2.json" --pubkey "$PIN" > "$W/s14.out"
 has 'OVERALL: VERIFIED' < "$W/s14.out"
@@ -392,6 +393,7 @@ has 'key trust: pinned' < "$W/s14.out"
 rc=0
 "$W/verify-go" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
 test "$rc" = 1
+has 'OVERALL: FAILED' < "$W/s14.out"
 GOFLAGS=-mod=mod go -C "$V/v2" build -o "$W/verify-go-v2" .
 "$W/verify-go-v2" "$W/v2.json" --pubkey "$PIN" > "$W/s14.out"
 has 'OVERALL: VERIFIED' < "$W/s14.out"
@@ -399,6 +401,7 @@ has 'key trust: pinned' < "$W/s14.out"
 rc=0
 "$W/verify-go-v2" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
 test "$rc" = 1
+has 'OVERALL: FAILED' < "$W/s14.out"
 rc=0
 python3 "$V/verify.py" "$W/v2.json" > "$W/s14.out" 2>&1 || rc=$?
 test "$rc" = 3
