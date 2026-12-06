@@ -386,15 +386,21 @@ export type { ToolPolicy, ToolConstraint, ToolCallDecision, ProxyConfig } from '
  *  - after "--" every argument is a bundle path.
  *  - an empty bundle path is a usage error;
  *  - an option before "verify" is refused even when it takes a value (--pin <key> verify b.json).
- *  An empty pin value is a pin that is not a well-formed key (FAILED, exit 1), as in the other four.
+ *  An empty --pin value is a pin that is not a well-formed key (FAILED, exit 1, when the bundle's suite
+ *  is implemented), as an empty --pubkey is in aga-verify and verify-sep.mjs; --pin= is an equals form.
  *  The equals forms --pin=<key> and --allow=<list> stay accepted, as in earlier releases of this
  *  command (the other four verifiers do not take them; that is a usage error there, never exit 0).
  *  Every refusal is a usage error, exit 2. Returns the refusal's message, or null; exported for tests. */
 export function verifyArgumentsRefusal(argv: readonly string[]): string | null {
   // The command word is the first argument that is neither an option nor the value of --pin or
-  // --allow (the root program's own options, help and version, take no value).
+  // --allow (the root program's own options, help and version, take no value). A value never begins
+  // with "-" and is never the word "verify".
   let at = 0;
-  while (at < argv.length && argv[at].startsWith('-')) at += argv[at] === '--pin' || argv[at] === '--allow' ? 2 : 1;
+  while (at < argv.length && argv[at].startsWith('-')) {
+    const value = (argv[at] === '--pin' || argv[at] === '--allow') && at + 1 < argv.length
+      && !argv[at + 1].startsWith('-') && argv[at + 1] !== 'verify';
+    at += value ? 2 : 1;
+  }
   if (at >= argv.length || argv[at] !== 'verify') return null;
   if (at > 0) return `${argv[0]} before verify: options go after the command`;
   const rest = argv.slice(1);

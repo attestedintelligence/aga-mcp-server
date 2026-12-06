@@ -68,7 +68,7 @@ We do not currently operate a bug bounty program.
 
 ## What signs what: statement of 2026-12-05
 
-This statement is kept as it was dated. It was written before aga-mcp-server 4.0.0 and aga-verify 3.0.0 were released: its line on the current releases (S1), its line on the section of intended work (S3), the lines in that section (S22 and S23) and its lines that name 3.6.7 or 2.2.3 describe the releases before these. A statement re-dated for these releases, with its claims run, follows in `SECURITY.md` and `CLAIMS.md` on the main branch of https://github.com/attestedintelligence/aga-mcp-server.
+This statement is kept as it was dated. It was written before aga-mcp-server 4.0.0 and aga-verify 3.0.0 were released, so it describes the releases before these: its line on the current releases (S1), its section of work not yet released (S3, and S22 to S26 in that section) and its lines that name 3.6.7 or 2.2.3. A statement re-dated for these releases, with its claims run, follows in `SECURITY.md` and `CLAIMS.md` on the main branch of https://github.com/attestedintelligence/aga-mcp-server.
 
 <!-- statement:begin -->
 

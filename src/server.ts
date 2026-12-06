@@ -332,7 +332,7 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: verify_bundle_offline (Section J)
   // ══════════════════════════════════════════════════════════════
-  server.tool('verify_bundle_offline', 'Verify a canonical SEP evidence bundle offline (full §6 algorithm: structural floor, receipt signatures, chain+ordering, leaf-recompute + Merkle bijection, signed checkpoint) under VERIFICATION_RULE.md. Pass the bundle as its JSON text to have the rule's checks on the text applied (among them repeated member names and nesting deeper than 1024 levels); an object has already been parsed, so a check that needs the text does not apply to it, and a repeated member keeps its last value. Pass pinned_public_key to also prove provenance.',
+  server.tool('verify_bundle_offline', 'Verify a canonical SEP evidence bundle offline (full §6 algorithm: structural floor, receipt signatures, chain+ordering, leaf-recompute + Merkle bijection, signed checkpoint) under VERIFICATION_RULE.md. Pass the bundle as its JSON text to have the checks of the rule on the text applied (among them repeated member names and nesting deeper than 1024 levels); an object has already been parsed, so a check that needs the text does not apply to it, and a repeated member keeps its last value. Pass pinned_public_key to also prove provenance.',
     { bundle: z.any(), pinned_public_key: z.string().optional() },
     async ({ bundle, pinned_public_key }) => {
       try { return j(typeof bundle === 'string' ? verifySepBundleText(bundle, pinned_public_key) : verifySepBundle(bundle, pinned_public_key)); }

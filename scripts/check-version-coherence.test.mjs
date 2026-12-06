@@ -187,7 +187,10 @@ test('a packed tarball with --release: a release-date placeholder fails, a fille
     assert.equal(r.status, 1, r.out);
     const hits = r.out.split('\n').filter((l) => l.includes('placeholder'));
     assert.equal(hits.length, 1, r.out);
-    assert.match(hits[0], /held\.tgz:package\/README\.md:\d+: the release date is still the placeholder/);
+    const readme = planted.find(([p]) => p === 'package/README.md')[1];
+    const line = readme.split('\n').indexOf('## Notes | YYYY-MM-DD') + 1;
+    assert.ok(line > 0);
+    assert.match(hits[0], new RegExp(`held\\.tgz:package/README\\.md:${line}: the release date is still the placeholder`));
     t.diagnostic(`exit ${r.status}; ${r.out.split('\n').filter((l) => l.includes('placeholder')).join(' | ').trim()}`);
     assert.equal(run(held, '--repo', ROOT).status, 0, 'without --release the placeholder is not checked');
     const dated = join(dir, 'dated.tgz');
