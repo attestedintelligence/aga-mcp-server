@@ -51,8 +51,8 @@ UNSUPPORTED_PROFILE except the first:
   (not an empty step list) for any text the rule's reading clause refuses, so the command line names it.
 - A member name with an unpaired surrogate in an object passed to `verifySepBundle` already parsed is refused
   in canonicalization, as such a string value was; the text path already refused both.
-- Output only: a signed number that is not a JS-safe integer prints `FAIL  structural`, the check that refuses
-  it, with the floor's message among the errors. It printed `FAIL  verifier_exception` alone, the line for any
+- Output only: a number that is not a JS-safe integer in a signed receipt prints `FAIL  structural`, the check
+  that refuses it, with the floor's message among the errors. It printed `FAIL  verifier_exception` alone, the line for any
   error thrown during the checks, because the safe-integer floor threw after the structural check and the
   steps recorded before it were dropped. Any other error thrown there still prints `FAIL  verifier_exception`.
 - The library returns `issuerVerified` true only with VERIFIED; throws a TypeError unless the allow-list is an

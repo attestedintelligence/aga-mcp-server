@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - 'VERIFICATION_RULE.md'
+      - 'tests/sep/reference-rule.test.ts'
       - 'fixtures/negative/**'
       - 'fixtures/cross-stack/**'
       - 'src/sep/**'
@@ -23,6 +24,7 @@ on:
     branches: [main]
     paths:
       - 'VERIFICATION_RULE.md'
+      - 'tests/sep/reference-rule.test.ts'
       - 'fixtures/negative/**'
       - 'fixtures/cross-stack/**'
       - 'src/sep/**'
@@ -109,32 +111,42 @@ jobs:
           git checkout -- fixtures/negative/vectors/s1-valid-pinned.json
       - name: Control, the gate fails when a vector file is missing
         run: |
-          set -uo pipefail
+          set -euo pipefail
           ctl="$RUNNER_TEMP/missing-vector"
-          rm -rf "$ctl" && cp -r fixtures/negative/vectors "$ctl" && rm "$ctl/receipts-empty.json"
+          rm -rf "$ctl"
+          cp -r fixtures/negative/vectors "$ctl"
+          rm "$ctl/receipts-empty.json"
           if node fixtures/negative/run.mjs --vectors "$ctl" --results "$RUNNER_TEMP/missing-vector-results" --gate > "$RUNNER_TEMP/missing-vector.log" 2>&1; then
             echo "the gate passed with receipts-empty.json missing"
             exit 1
           fi
-          grep -F 'vectors: no file for receipts-empty' "$RUNNER_TEMP/missing-vector.log"
+          grep -Fx 'vectors: no file for receipts-empty' "$RUNNER_TEMP/missing-vector.log"
       - name: Control, both corpus tests fail when a vector file is missing
         run: |
-          set -uo pipefail
+          set -euo pipefail
           # receipts-empty is FAILED/1 for every held verifier, the cell an unreadable file used to
-          # produce. The same filtered test must pass with the file in place, so the filter selects it.
-          npx vitest run tests/sep/reference-rule.test.ts -t '^JS reference meets the rule on the negative corpus receipts-empty$'
-          (cd independent-verifier && npx vitest run test/rule-corpus.test.ts -t '^aga-verify meets the rule on the negative corpus receipts-empty$')
+          # produce. With the file in place each filtered run must pass exactly one test, so the filter
+          # is shown to select it; with the file moved away each must fail on reading that file.
+          js_t='^JS reference meets the rule on the negative corpus receipts-empty$'
+          av_t='^aga-verify meets the rule on the negative corpus receipts-empty$'
+          one_passed() {
+            node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (r.numPassedTests !== 1 || r.numFailedTests !== 0) { console.error(`expected 1 passed and 0 failed, got ${r.numPassedTests} and ${r.numFailedTests}`); process.exit(1); }' "$1"
+          }
+          npx vitest run tests/sep/reference-rule.test.ts -t "$js_t" --reporter=json --outputFile="$RUNNER_TEMP/base-js.json"
+          one_passed "$RUNNER_TEMP/base-js.json"
+          (cd independent-verifier && npx vitest run test/rule-corpus.test.ts -t "$av_t" --reporter=json --outputFile="$RUNNER_TEMP/base-av.json")
+          one_passed "$RUNNER_TEMP/base-av.json"
           mv fixtures/negative/vectors/receipts-empty.json "$RUNNER_TEMP/receipts-empty.json"
+          trap 'mv "$RUNNER_TEMP/receipts-empty.json" fixtures/negative/vectors/receipts-empty.json' EXIT
           status=0
-          if npx vitest run tests/sep/reference-rule.test.ts -t '^JS reference meets the rule on the negative corpus receipts-empty$' > "$RUNNER_TEMP/missing-js.log" 2>&1; then
+          if npx vitest run tests/sep/reference-rule.test.ts -t "$js_t" > "$RUNNER_TEMP/missing-js.log" 2>&1; then
             echo "the JS reference test passed with receipts-empty.json missing"; status=1
           fi
-          if (cd independent-verifier && npx vitest run test/rule-corpus.test.ts -t '^aga-verify meets the rule on the negative corpus receipts-empty$') > "$RUNNER_TEMP/missing-av.log" 2>&1; then
+          if (cd independent-verifier && npx vitest run test/rule-corpus.test.ts -t "$av_t") > "$RUNNER_TEMP/missing-av.log" 2>&1; then
             echo "the aga-verify test passed with receipts-empty.json missing"; status=1
           fi
-          mv "$RUNNER_TEMP/receipts-empty.json" fixtures/negative/vectors/receipts-empty.json
-          grep -F 'ENOENT' "$RUNNER_TEMP/missing-js.log" || { echo "the JS reference test failed for another reason"; status=1; }
-          grep -F 'ENOENT' "$RUNNER_TEMP/missing-av.log" || { echo "the aga-verify test failed for another reason"; status=1; }
+          grep -E 'ENOENT.*receipts-empty\.json' "$RUNNER_TEMP/missing-js.log" || { echo "the JS reference test failed for another reason"; status=1; }
+          grep -E 'ENOENT.*receipts-empty\.json' "$RUNNER_TEMP/missing-av.log" || { echo "the aga-verify test failed for another reason"; status=1; }
           exit $status
       - name: Job summary
         if: always()

@@ -307,13 +307,13 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
 
     // §6.1 structural floor.
     add('structural', isStructural(envelope, algorithm));
-    // R3 safe-integer floor: reject (fail closed) any non-JS-safe-integer number in a signed object
-    // (each receipt + the checkpoint), the objects the signed path canonicalizes, so a >2^53 /
-    // non-integral / non-finite literal cannot split this stack from the reference verifiers. It runs
-    // after the structural check, whose type table refuses such a number first, so the refusal is
-    // reported as that check's failure (see the catch below).
+    // R3 safe-integer floor: reject (fail closed) any non-JS-safe-integer number in a signed object,
+    // the objects the signed path canonicalizes, so a >2^53 / non-integral / non-finite literal
+    // cannot split this stack from the reference verifiers. For the receipts it runs here, after the
+    // structural check, whose type table refuses such a number first, so the refusal is reported as
+    // that check's failure (see the catch below). For the checkpoint it runs where the checkpoint is
+    // canonicalized, behind its own type check, which reports such a number as signed_checkpoint.
     for (const r of receipts) assertSafeNumbers(r);
-    assertSafeNumbers(cp);
 
     // Exact proof shapes.
     add('proof_shape', proofs.length > 0 && proofs.every(hasProofShape));
@@ -371,6 +371,7 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
     // as the bundle, then signature (profile primitive) + root/count/head binding.
     let cpOk = false;
     if (hasExactKeys(cp, SEP_CHECKPOINT_FIELDS) && flatMembers(cp) && typedMembers(cp, CHECKPOINT_TYPES)) {
+      assertSafeNumbers(cp); // the type check above already holds leaf_count to a safe integer
       cpOk = cp.algorithm === algorithm
         && verifyForProfile(algorithm, pub, canonicalize(strip(cp, 'signature')), cp.signature)
         && root !== null && cp.merkle_root === root

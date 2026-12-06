@@ -10,11 +10,11 @@
  *   5. one output gap listed that the output does not show (no metadata line on s1-valid-pinned),
  *      gated: must exit 1 and report the gap as no longer applying.
  * Then aga-verify's column (`npm run build` in independent-verifier/ first) as built, which must pass,
- * and three runs through a wrapper that keeps its exit code but changes its output, gated, each of
+ * and four runs through a wrapper that keeps its exit code but changes its output, gated, each of
  * which must exit 1 and report cells that differ: 6. the metadata line removed; 7. "OVERALL: VERIFIED"
  * printed as "OVERALL: FAILED"; 8. trailing text after each FAIL step name; 9. "FAIL verifier_exception"
  * (what a verifier prints when step 4 threw) in place of "FAIL structural", which must be reported on
- * the number vectors, so a crash cannot pass as their refusal.
+ * each of the five number vectors, so a crash cannot pass as their refusal.
  *
  *   node fixtures/negative/gate-control.mjs --vectors <dir>
  */
@@ -125,9 +125,11 @@ if (!existsSync(AGA_VERIFY_CLI)) {
   // must not read it as their refusal.
   const crashed = run('crashed-step-4', null, ['--only', 'aga-verify', '--aga-verify-cli',
     wrapper('crashed-step-4', "(s, NL) => s.split(NL).map((l) => l.replace(/^(\\s*FAIL\\s+)structural$/, '$1verifier_exception')).join(NL)")]);
-  check('aga-verify printing FAIL verifier_exception (step 4 threw) fails the gate', crashed.status === 1 && differing(crashed) >= 5
-    && /`num-request-id-2pow53-plus-1`, aga-verify: FAIL step verifier_exception is not a step of step 4/.test(crashed.stdout),
-  `exit ${crashed.status}; ${differing(crashed)} cells differ`);
+  const numberVectors = committed.vectors.filter((v) => v.id.startsWith('num-') && v.fails_at === 'step 4').map((v) => v.id);
+  const unreported = numberVectors.filter((id) => !crashed.stdout.includes(`\`${id}\`, aga-verify: FAIL step verifier_exception is not a step of step 4`));
+  check('aga-verify printing FAIL verifier_exception (step 4 threw) fails the gate on each number vector', crashed.status === 1
+    && numberVectors.length === 5 && unreported.length === 0,
+  `exit ${crashed.status}; ${differing(crashed)} cells differ; ${numberVectors.length} number vectors, unreported: ${unreported.join(', ') || 'none'}`);
 }
 
 if (bad > 0) { console.error(`gate control: ${bad} check(s) do not hold`); process.exit(1); }
