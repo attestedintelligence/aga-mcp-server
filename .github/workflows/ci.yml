@@ -122,6 +122,8 @@ jobs:
         with:
           node-version: 24
       - run: node scripts/check-spec-vendor.mjs
+      - name: The vendor sync keeps the reference verifiers unless told to replace them (with a control)
+        run: node --test scripts/sync-spec-vendor.test.mjs
 
   verify-zero-imports:
     runs-on: ubuntu-latest
