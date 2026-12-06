@@ -16,7 +16,12 @@
  * is shown on run.mjs itself (fixtures/negative/gate-control.mjs), and a registry run of a version
  * before the rule shows departures being seen and reported without gating.
  * The runtime's tarball is installed with its dependencies and with install scripts disabled;
- * aga-verify has no dependencies and is only unpacked. Exits 1 if a gated run fails or any run finds
+ * aga-verify has no dependencies and is unpacked for the corpus. Before the corpus, each package is
+ * checked as a consumer meets it (PF-19): aga-verify installed by name into an empty project and
+ * imported as a module, the runtime's `./verify` entry imported from its install, each on a vector
+ * that must verify and one that must fail; and each command line run through npm's link with
+ * --version (not on Windows). Those checks gate as the corpus does. Each tarball's SHA-256 is printed
+ * with its results. Exits 1 if a gated run fails or any run finds
  * the harness untrustworthy, 2 on a usage error.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -105,6 +110,52 @@ for (const f of [agaVerifyCli, runtimeCli]) if (!existsSync(f)) stop(`missing af
 
 const lines = [];
 let failed = false;
+
+// PF-19: each package as a consumer meets it. aga-verify is installed by name into an empty project
+// and imported as a module; the runtime's `./verify` entry is imported from its install; each command
+// line is run through the link npm made for it. Two vectors give both outcomes: `s1-valid-pinned`
+// must be VERIFIED and `pin-wrong-key` FAILED, so a library that always says one thing fails.
+const consumerDir = join(work, 'consumer');
+mkdirSync(consumerDir);
+writeFileSync(join(consumerDir, 'package.json'), '{"private":true,"type":"module"}\n');
+run('npm', ['install', '--prefix', consumerDir, '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', tarball['aga-verify']]);
+const PROBE = `import { readFileSync } from 'node:fs';
+const [specifier, fn, vectors, pinsFile] = process.argv.slice(2);
+const lib = await import(specifier);
+if (typeof lib[fn] !== 'function') { console.log(specifier + ' exports no function ' + fn); process.exit(1); }
+const pins = JSON.parse(readFileSync(pinsFile, 'utf8'));
+for (const id of ['s1-valid-pinned', 'pin-wrong-key']) {
+  const r = lib[fn](readFileSync(vectors + '/' + id + '.json', 'utf8'), pins[id] ?? undefined);
+  console.log(id + ' ' + r.verdict);
+}
+`;
+const vectorsDir = join(ROOT, 'fixtures', 'negative', 'vectors');
+const pinsFile = join(vectorsDir, 'pins.json');
+const WANT = 's1-valid-pinned VERIFIED\npin-wrong-key FAILED';
+const consumerChecks = [
+  // [id, what, directory the probe runs from, specifier, function]
+  ['aga-verify', 'imported by name from an empty project', consumerDir, PACKAGES['aga-verify'], 'verifyEvidenceBundle'],
+  ['runtime', 'imported as `./verify` from its install', runtimeDir, `${PACKAGES.runtime}/verify`, 'verifySepBundleText'],
+];
+for (const [id, what, dir, specifier, fn] of consumerChecks) {
+  writeFileSync(join(dir, 'probe.mjs'), PROBE);
+  const r = spawnSync(process.execPath, [join(dir, 'probe.mjs'), specifier, fn, vectorsDir, pinsFile], { cwd: dir, encoding: 'utf8' });
+  const got = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
+  const ok = r.status === 0 && got === WANT;
+  const gate = candidate || later(version[id], LAST_BEFORE_RULE[id]);
+  if (!ok && gate) failed = true;
+  console.log(`${PACKAGES[id]}@${version[id]} ${what}: ${ok ? 'ok' : `FAILED (exit ${r.status ?? r.signal}): ${got.split('\n').slice(0, 3).join(' | ')}`}`);
+  lines.push(`- ${PACKAGES[id]}@${version[id]} ${what}: ${ok ? 'both outcomes as expected' : 'FAILED'}${gate ? '' : ' (observed only)'}`);
+}
+if (process.platform !== 'win32') {
+  for (const [id, bin, dir] of [['aga-verify', 'aga-verify', consumerDir], ['runtime', 'aga-proxy', runtimeDir]]) {
+    const r = spawnSync(join(dir, 'node_modules', '.bin', bin), ['--version'], { encoding: 'utf8' });
+    const ok = r.status === 0 && (r.stdout ?? '').trim() === version[id];
+    const gate = candidate || later(version[id], LAST_BEFORE_RULE[id]);
+    if (!ok && gate) failed = true;
+    lines.push(`- \`${bin} --version\` through npm's link: ${ok ? `prints ${version[id]}` : `FAILED (exit ${r.status ?? r.signal}, printed ${JSON.stringify((r.stdout ?? '').trim().slice(0, 60))})`}${gate ? '' : ' (observed only)'}`);
+  }
+}
 for (const id of ['aga-verify', 'runtime']) {
   const gate = candidate || later(version[id], LAST_BEFORE_RULE[id]);
   const source = `${PACKAGES[id]}@${version[id]} (${registry ? 'npm latest' : 'packed from this checkout'}; tarball sha256 ${digest('sha256', tarball[id])})`;

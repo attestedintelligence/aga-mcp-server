@@ -27,6 +27,7 @@
     "attested-intelligence",
     "ai-governance"
   ],
+  "main": "dist/aga-verify.mjs",
   "bin": {
     "aga-verify": "dist/aga-verify.mjs"
   },
