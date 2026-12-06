@@ -177,6 +177,21 @@ func lessUTF16(a, b string) bool {
 // maxSafeInteger is Number.MAX_SAFE_INTEGER = 2^53 - 1, as in ../verify.go.
 const maxSafeInteger = 9007199254740991
 
+// numberFloorPanic is the floor's panic value, as in ../verify.go, so verifyBundle's recover can tell
+// it from any other panic: the structural check's type table refuses the same number first, and that
+// failure is reported; any other panic is reported as verifier_exception.
+type numberFloorPanic string
+
+// structuralFailed reports whether the structural check ran and failed.
+func structuralFailed(steps []Step) bool {
+	for _, s := range steps {
+		if s.Name == "structural" && !s.OK {
+			return true
+		}
+	}
+	return false
+}
+
 // normalizeNumber is ../verify.go's number rule, which is the JavaScript one: a number that is a
 // JS-safe integer is written in its shortest integer form ("2", never "2.0" or "2e0"); any other
 // number (beyond 2^53 - 1 in magnitude, not integral, or not finite) panics, and verifyBundle's
@@ -184,13 +199,13 @@ const maxSafeInteger = 9007199254740991
 func normalizeNumber(lit string) string {
 	if i, err := strconv.ParseInt(lit, 10, 64); err == nil {
 		if i > maxSafeInteger || i < -maxSafeInteger {
-			panic("canon: integer literal exceeds Number.MAX_SAFE_INTEGER")
+			panic(numberFloorPanic("canon: integer literal exceeds Number.MAX_SAFE_INTEGER"))
 		}
 		return strconv.FormatInt(i, 10)
 	}
 	f, err := strconv.ParseFloat(lit, 64)
 	if err != nil {
-		panic("canon: number literal is non-finite or unparseable as a float64")
+		panic(numberFloorPanic("canon: number literal is non-finite or unparseable as a float64"))
 	}
 	return safeIntegerFormat(f)
 }
@@ -199,10 +214,10 @@ func normalizeNumber(lit string) string {
 // The range check runs before the conversion to int64, so the conversion is always defined.
 func safeIntegerFormat(f float64) string {
 	if f > maxSafeInteger || f < -maxSafeInteger {
-		panic("canon: number is not a JS-safe integer (out of range or non-finite)")
+		panic(numberFloorPanic("canon: number is not a JS-safe integer (out of range or non-finite)"))
 	}
 	if f != float64(int64(f)) {
-		panic("canon: number is not a JS-safe integer (non-integral)")
+		panic(numberFloorPanic("canon: number is not a JS-safe integer (non-integral)"))
 	}
 	return strconv.FormatInt(int64(f), 10)
 }
@@ -889,15 +904,21 @@ func VerifyWithRule(v interface{}, expectedPublicKey *string, allow []string) Re
 // verifyBundle is step 4 under the bundle's suite. The pin, if any, is already known to be a
 // well-formed key of that suite. NEVER throws: any panic is recovered as FAILED.
 func verifyBundle(bundle map[string]interface{}, bundleAlgo string, expectedPublicKey *string) (res Result) {
-	defer func() {
-		if r := recover(); r != nil {
-			res = Result{Verdict: "FAILED", Reason: "verification", IssuerVerified: false, Pinned: expectedPublicKey != nil,
-				SuiteClass: suiteClass[bundleAlgo], KeyTrust: "none", Steps: []Step{{Name: "verifier_exception", OK: false}}}
-		}
-	}()
-
 	var steps []Step
 	add := func(name string, ok bool) bool { steps = append(steps, Step{Name: name, OK: ok}); return ok }
+
+	// The floor's panic on a number the structural check had already refused is reported as that
+	// check's failure; any other panic is reported as verifier_exception.
+	defer func() {
+		if r := recover(); r != nil {
+			reported := []Step{{Name: "verifier_exception", OK: false}}
+			if _, floor := r.(numberFloorPanic); floor && structuralFailed(steps) {
+				reported = steps
+			}
+			res = Result{Verdict: "FAILED", Reason: "verification", IssuerVerified: false, Pinned: expectedPublicKey != nil,
+				SuiteClass: suiteClass[bundleAlgo], KeyTrust: "none", Steps: reported}
+		}
+	}()
 
 	var receipts []map[string]interface{}
 	if raw, ok := asSlice(bundle["receipts"]); ok {

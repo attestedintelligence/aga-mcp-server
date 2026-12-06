@@ -101,9 +101,13 @@ const strip = (o: Record<string, unknown>, f: string): Record<string, unknown> =
  * leaf_index lives in the unsigned merkle_proofs, outside this floor (a bad leaf_index is caught by
  * merkle_and_bijection instead). [R3]
  */
+// The floor's refusal is its own class, so step 4 can tell it from any other error: the structural
+// check's type table refuses the same number first, and step 4 reports that failure; anything else
+// thrown in step 4 is reported as verifier_exception.
+class NumberFloorError extends Error {}
 const assertSafeNumbers = (o: unknown, depth = 0): void => {
   if (depth > MAX_CANON_DEPTH) throw new Error(`canonicalize: input nesting exceeds ${MAX_CANON_DEPTH} levels`);
-  if (typeof o === 'number' && !Number.isSafeInteger(o)) throw new Error('canonicalize: number is not a JS-safe integer');
+  if (typeof o === 'number' && !Number.isSafeInteger(o)) throw new NumberFloorError('canonicalize: number is not a JS-safe integer');
   if (o === null || typeof o !== 'object') return;
   if (Array.isArray(o)) { for (const v of o) assertSafeNumbers(v, depth + 1); return; }
   for (const v of Object.values(o as Record<string, unknown>)) assertSafeNumbers(v, depth + 1);
@@ -293,22 +297,25 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
   }
 
   // Step 4. Robust contract: a malformed/hostile bundle yields FAILED, never a thrown exception.
+  const steps: VerifyStep[] = [];
+  const add = (name: string, ok: boolean): boolean => { steps.push({ name, ok }); return ok; };
   try {
-    const steps: VerifyStep[] = [];
-    const add = (name: string, ok: boolean): boolean => { steps.push({ name, ok }); return ok; };
     const receipts: any[] = Array.isArray(envelope.receipts) ? envelope.receipts : [];
     const proofs: any[] = Array.isArray(envelope.merkle_proofs) ? envelope.merkle_proofs : [];
     const pub = envelope.public_key as string;
     const cp = envelope.checkpoint as any;
 
+    // §6.1 structural floor.
+    add('structural', isStructural(envelope, algorithm));
     // R3 safe-integer floor: reject (fail closed) any non-JS-safe-integer number in a signed object
-    // (each receipt + the checkpoint) — the objects the signed path canonicalizes — so a >2^53 /
-    // non-integral / non-finite literal cannot split this stack from the reference verifiers.
+    // (each receipt + the checkpoint), the objects the signed path canonicalizes, so a >2^53 /
+    // non-integral / non-finite literal cannot split this stack from the reference verifiers. It runs
+    // after the structural check, whose type table refuses such a number first, so the refusal is
+    // reported as that check's failure (see the catch below).
     for (const r of receipts) assertSafeNumbers(r);
     assertSafeNumbers(cp);
 
-    // §6.1 structural floor, then exact proof shapes.
-    add('structural', isStructural(envelope, algorithm));
+    // Exact proof shapes.
     add('proof_shape', proofs.length > 0 && proofs.every(hasProofShape));
     // One suite: every suite member in the input equals the envelope's (rule section 4, step 4).
     add('one_suite', receipts.length > 0 && receipts.every((r) => r?.algorithm === algorithm)
@@ -401,6 +408,14 @@ export function verifySepBundle(bundle: any, expectedPublicKey?: string, opts?: 
       suiteClass, keyTrust: verdict === 'VERIFIED' && issuerVerified ? 'pinned' : 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable', steps,
     };
   } catch (e) {
+    // The floor refused a number that the structural check had already refused: that is the failure.
+    if (e instanceof NumberFloorError && steps.some((s) => s.name === 'structural' && !s.ok)) {
+      return {
+        verdict: 'FAILED', reason: 'verification', summary: `FAILED: bundle did not verify (failed: structural; ${String(e)})`,
+        issuerVerified: false, pinned, suiteClass, keyTrust: 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable',
+        steps,
+      };
+    }
     return {
       verdict: 'FAILED', reason: 'verification', summary: `FAILED: verifier rejected a malformed bundle (${String(e)})`,
       issuerVerified: false, pinned, suiteClass, keyTrust: 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable',

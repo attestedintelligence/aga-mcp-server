@@ -26,7 +26,8 @@
  *   - failing steps: on VERIFIED no FAIL line and at least one PASS line; on exit 3 FAIL lines only for
  *     suite_support or format_version_support; on exit 4 only for allow_list or, for a pin of another
  *     suite, gateway_key_match; on exit 1 at least one FAIL
- *     line and every one a step of the rule step the vector's "fails_at" names (reading, step 1, step 4);
+ *     line and every one a step of the rule step the vector's "fails_at" names (reading, step 1, step 4),
+ *     never verifier_exception, which names no check, only that step 4 threw;
  *   - metadata line: exactly one "suite class: ...; key trust: ...; time evidence: ...; continuity: ...";
  *     on VERIFIED the suite class is that of the bundle's suite (corpus.json "suite_classes") and the key
  *     trust is pinned exactly when a pin was given; on any other verdict the key trust is none.
@@ -108,12 +109,14 @@ for (const v of corpus.vectors) {
   }
 }
 // The output contract (see the header). A vector with a FAILED/1 cell names the rule step that
-// decides it; the step names each verifier prints for that rule step are these.
+// decides it; the step names each verifier prints for that rule step are these. verifier_exception
+// is not one: it is what a verifier prints when step 4 threw, whatever threw, so a crash for another
+// reason would read as the expected refusal. A held verifier that prints it differs from the rule.
 const STEP_SETS = {
   reading: ['unambiguous_json'],
   'step 1': ['suite_identifier', 'format_version', 'gateway_key_match'],
   'step 4': ['structural', 'envelope_consistency', 'one_suite', 'proof_shape', 'receipt_signatures',
-    'chain_and_ordering', 'merkle_and_bijection', 'signed_checkpoint', 'gateway_key_match', 'verifier_exception'],
+    'chain_and_ordering', 'merkle_and_bijection', 'signed_checkpoint', 'gateway_key_match'],
 };
 // At step 1 on a malformed pin, a verifier may also print its structural diagnostic of the bundle.
 const STEP1_DIAGNOSTIC = 'structural';

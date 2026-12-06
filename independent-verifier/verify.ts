@@ -117,11 +117,15 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 // never-throw try/catch -> FAILED) makes all six reject identically; the only SIGNED numeric in a
 // conformant bundle is the small integer checkpoint.leaf_count (leaf_index lives in the unsigned
 // merkle_proofs, outside this floor). [R3]
+// The floor's refusal is its own class, so step 4 can tell it from any other error: the structural
+// check's type table refuses the same number first, and step 4 reports that failure; anything else
+// thrown in step 4 is reported as verifier_exception.
+class NumberFloorError extends Error {}
 function canon(o: unknown): string {
   const rec = (v: unknown, depth: number): string => {
     if (depth > MAX_CANON_DEPTH) throw new Error(`canon: input nesting exceeds ${MAX_CANON_DEPTH} levels`);
     if (typeof v === 'string' && LONE_SURROGATE.test(v)) throw new Error('canonicalize: lone surrogate');
-    if (typeof v === 'number' && !Number.isSafeInteger(v)) throw new Error('canonicalize: number is not a JS-safe integer');
+    if (typeof v === 'number' && !Number.isSafeInteger(v)) throw new NumberFloorError('canonicalize: number is not a JS-safe integer');
     if (v === null || typeof v !== 'object') return JSON.stringify(v);
     if (Array.isArray(v)) return '[' + v.map((x) => rec(x, depth + 1)).join(',') + ']';
     const m = v as Record<string, unknown>;
@@ -396,10 +400,10 @@ export function verifySepBundle(bundle: unknown, expectedPublicKey?: string, opt
   // Step 4. Robust contract (D6): a malformed/hostile bundle; a depth bomb that overflows the
   // depth-bounded canon, a type confusion, a missing structure, a non-string where a string
   // is expected; yields a FAILED verdict, NEVER a thrown exception / crash / stack overflow.
-  try {
   const steps: VerificationStep[] = [];
   const errors: string[] = [];
   const add = (name: string, ok: boolean, err?: string) => { steps.push({ name, ok }); if (!ok && err) errors.push(err); return ok; };
+  try {
 
   const receipts: any[] = Array.isArray(env.receipts) ? env.receipts : [];
   const proofs: any[] = Array.isArray(env.merkle_proofs) ? env.merkle_proofs : [];
@@ -502,6 +506,13 @@ export function verifySepBundle(bundle: unknown, expectedPublicKey?: string, opt
     keyTrust: verdict === 'VERIFIED' && issuerVerified ? 'pinned' : 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable', steps, errors,
   };
   } catch (e) {
+    // The floor refused a number that the structural check had already refused: that is the failure.
+    if (e instanceof NumberFloorError && steps.some((s) => s.name === 'structural' && !s.ok)) {
+      return {
+        verdict: 'FAILED', reason: 'verification', issuerVerified: false, pinned, suiteClass, keyTrust: 'none',
+        timeEvidence: 'signer-clock', continuity: 'not-applicable', steps, errors: [...errors, String(e)],
+      };
+    }
     return {
       verdict: 'FAILED', reason: 'verification', issuerVerified: false, pinned, suiteClass, keyTrust: 'none',
       timeEvidence: 'signer-clock', continuity: 'not-applicable',
