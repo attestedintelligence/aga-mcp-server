@@ -81,12 +81,22 @@ if (nodeMlDsa) {
       && !cryptoVerify(null, m, { key: publicKey, context: Buffer.from('b') }, s) && !cryptoVerify(null, m, publicKey, s);
   } catch { nodeContext = false; }
 }
-console.log(`Node.js ${process.version}: ML-DSA in node:crypto ${nodeMlDsa ? 'yes' : 'no'}; context option honoured ${nodeContext ? 'yes' : 'no'}`);
+let nodeTrailing = 'not measured';
+if (nodeMlDsa) {
+  const der = generateKeyPairSync('ml-dsa-65').publicKey.export({ format: 'der', type: 'spki' });
+  try { nodeTrailing = createPublicKey({ key: Buffer.concat([der, Buffer.from([0])]), format: 'der', type: 'spki' }).export({ format: 'der', type: 'spki' }).equals(der) ? 'imported, the extra byte dropped' : 'imported as a different key'; } catch { nodeTrailing = 'refused'; }
+}
+console.log(`Node.js ${process.version}: ML-DSA in node:crypto ${nodeMlDsa ? 'yes' : 'no'}; context option honoured ${nodeContext ? 'yes' : 'no'}; an ML-DSA-65 SPKI with one trailing byte: ${nodeTrailing}`);
 
 const SIGVER = {
   'node-crypto': (pk, msg, ctx, sig) => {
     if (!nodeMlDsa) return 'skip:no ML-DSA in this node:crypto';
     if (ctx.length > 0 && !nodeContext) return 'skip:node:crypto does not honour a context here';
+    // The verifiers that use node:crypto hand it exactly 1952 bytes (splitComposite in
+    // aga-receipt-spec/verify/verify-sep.mjs and independent-verifier/verify.ts), so this adapter does
+    // too. node:crypto itself imports a DER key with bytes after the structure and drops them; that is
+    // printed on every run below ("trailing bytes after the SPKI"), not hidden.
+    if (pk.length !== 1952) return false;
     let key;
     try { key = createPublicKey({ key: Buffer.concat([MLDSA65_SPKI, pk]), format: 'der', type: 'spki' }); } catch { return false; }
     try { return cryptoVerify(null, msg, ctx.length > 0 ? { key, context: ctx } : key, sig); } catch { return false; }

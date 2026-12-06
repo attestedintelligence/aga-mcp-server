@@ -2,8 +2,8 @@
   "about": "The matrix of which groups each implementation runs, and the least number of asserted cases each must execute. A group an implementation reports that is not listed here, or a listed group that executes fewer cases, fails the run. Why each number is what it is: fixtures/kat/README.md.",
   "floors": {
     "node-crypto": {
-      "mldsa65.sigVer.wycheproof": 202,
-      "mldsa65.sigVer.acvp": 1,
+      "mldsa65.sigVer.wycheproof": 210,
+      "mldsa65.sigVer.acvp": 15,
       "ed25519.sigVer.wycheproof": 181
     },
     "noble-post-quantum": {
