@@ -15,7 +15,8 @@
 // deterministic sigGen: CIRCL takes a 32-byte seed (NewKeyFromSeed) and a fixed randomiser
 // (SignTo with randomized false, which is the all-zero randomiser). It has no call that takes a
 // given randomiser or an external mu, and a seed of another length cannot be passed: those cases
-// are skipped and counted. crypto/mldsa takes a 32-byte seed (NewPrivateKey) and signs
+// are skipped and counted. crypto/mldsa takes a seed as a slice (NewPrivateKey: one of another
+// length than 32 bytes is passed, and whether it is refused is observed) and signs
 // deterministically (SignDeterministic), from a message with a context or from an external mu
 // (crypto.MLDSAMu); it has no call that takes an expanded private key or a given randomiser, so
 // the ACVP sigGen and Wycheproof expanded-key groups are not run for it, and given-randomiser cases
@@ -403,24 +404,27 @@ func main() {
 			} `json:"testGroups"`
 		}
 		load("wycheproof-mldsa65-sign-seed", &ws)
-		const why = "NewPrivateKey takes exactly 32 bytes: a seed of another length cannot be passed"
 		for _, g := range ws.TestGroups {
 			var sk *mldsa.PrivateKey
 			s := opt(g.PrivateSeed)
-			if len(s) != 32 {
-				skip("go-mldsa65", "mldsa65.keyGen.wycheproof-seed", why)
-			} else {
-				k, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), s)
+			// NewPrivateKey takes a slice: a seed of another length is passed, and whether it is
+			// refused is observed, as kat.mjs does for @noble/post-quantum.
+			k, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), s)
+			if len(s) == 32 {
 				check("go-mldsa65", "mldsa65.keyGen.wycheproof-seed", "seed "+(*g.PrivateSeed)[:16], err == nil && bytes.Equal(k.PublicKey().Bytes(), hx(g.PublicKey)))
-				if err == nil {
-					sk = k
+			} else {
+				what := "accepted"
+				if err != nil {
+					what = "refused"
 				}
+				observe("go-mldsa65", "mldsa65.keyGen.wycheproof-seed", fmt.Sprintf("seed of %d bytes %s", len(s), what))
+			}
+			if err == nil {
+				sk = k
 			}
 			for _, c := range g.Tests {
 				id := fmt.Sprintf("tcId %d", c.TcID)
 				switch {
-				case len(s) != 32:
-					skip("go-mldsa65", "mldsa65.sigGen.wycheproof-seed", why)
 				case c.Rnd != nil:
 					skip("go-mldsa65", "mldsa65.sigGen.wycheproof-seed", "no signing call takes a given randomiser")
 				default:

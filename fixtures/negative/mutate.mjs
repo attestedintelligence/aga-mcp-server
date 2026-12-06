@@ -221,10 +221,10 @@ for (const m of run) {
         // A caught exception the verifier reports as a refusal (its step verifier_exception) is not
         // the disabled check refusing: listed, so a survivor or kill that rests on one is visible.
         const byException = [...changed, ...stepsOnly].filter((x) => r.cells[x.vector]?.fails.includes('verifier_exception') && !base.cells[x.vector].fails.includes('verifier_exception')).map((x) => x.vector);
-        // A kill counts only if some changed verdict is a refusal that is neither an error nor a
-        // newly caught exception; otherwise it is KILLED_BY_ERROR, which needs a recorded reason as a
+        // A kill counts only if some changed verdict is neither an error, a cell the run dropped, nor
+        // a newly caught exception; otherwise it is KILLED_BY_ERROR, which needs a recorded reason as a
         // survivor does.
-        const onlyByError = changed.length > 0 && changed.every((x) => x.to.startsWith('ERROR') || byException.includes(x.vector));
+        const onlyByError = changed.length > 0 && changed.every((x) => x.to.startsWith('ERROR') || x.to === 'MISSING' || byException.includes(x.vector));
         result = { outcome: changed.length ? (onlyByError ? 'KILLED_BY_ERROR' : 'KILLED') : 'SURVIVED', changed, stepsOnly, byException, ...(typeErrors ? { typeErrors } : {}) };
       }
     }
@@ -266,7 +266,7 @@ const md = [
   '',
   '| Mutant | Check | Rule | Outcome | Vectors whose verdict changed | Step lines changed only | Refused only by a caught exception | Note |',
   '|---|---|---|---|---|---|---|---|',
-  ...rows.map((r) => `| \`${r.id}\` | ${r.check} | ${CHECKS[r.check]} | ${r.outcome}${r.outcome === 'SURVIVED' && SURVIVORS[r.id] ? ' (reason recorded)' : ''} | ${r.changed ? list(r.changed, (x) => `\`${x.vector}\` ${x.from} to ${x.to}`) : ''} | ${r.stepsOnly ? list(r.stepsOnly, (x) => `\`${x.vector}\``) : ''} | ${r.byException?.length ? list(r.byException, (v) => `\`${v}\``) : ''} | ${[r.typeErrors ? 'type errors in the patched build' : '', r.detail ? String(r.detail).split(/\r?\n/)[0].slice(0, 160).replace(/\|/g, '/') : ''].filter(Boolean).join('; ')} |`),
+  ...rows.map((r) => `| \`${r.id}\` | ${r.check} | ${CHECKS[r.check]} | ${r.outcome}${(r.outcome === 'SURVIVED' || r.outcome === 'KILLED_BY_ERROR') && SURVIVORS[r.id] ? ' (reason recorded)' : ''} | ${r.changed ? list(r.changed, (x) => `\`${x.vector}\` ${x.from} to ${x.to}`) : ''} | ${r.stepsOnly ? list(r.stepsOnly, (x) => `\`${x.vector}\``) : ''} | ${r.byException?.length ? list(r.byException, (v) => `\`${v}\``) : ''} | ${[r.typeErrors ? 'type errors in the patched build' : '', r.detail ? String(r.detail).split(/\r?\n/)[0].slice(0, 160).replace(/\|/g, '/') : ''].filter(Boolean).join('; ')} |`),
   '',
   ...(noPatch.length ? ['## Checks with no separate code in this verifier', '', ...noPatch.map((c) => `- ${c} (${CHECKS[c]}): ${NO_PATCH[`${VERIFIER}/${c}`]}`), ''] : []),
   '## Survivors',

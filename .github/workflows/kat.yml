@@ -73,15 +73,29 @@ jobs:
       - name: The Go runner's CIRCL is the v2 verifier's
         run: |
           set -euo pipefail
-          circl() { awk '$1 == "require" && $2 == "github.com/cloudflare/circl" { print $3 }' "$1"; }
+          # The version, only if exactly one non-comment line names CIRCL and it is a one-line require;
+          # a second requirement (in a block, which Go would resolve to the higher version) prints nothing.
+          circl() { awk '/^[[:space:]]*\/\// { next } /github\.com\/cloudflare\/circl/ { n++; if ($1 == "require" && $2 == "github.com/cloudflare/circl" && NF >= 3) v = $3; else bad = 1 } END { if (n == 1 && !bad) print v }' "$1"; }
           a="$(circl fixtures/kat/go/go.mod)"
           b="$(circl aga-receipt-spec/verify/v2/go.mod)"
           if [ -z "$a" ] || [ "$a" != "$b" ]; then echo "::error::CIRCL: runner '$a', v2 verifier '$b'"; exit 1; fi
+          # A replace directive would build either module against other code than the version it names.
+          replaces() { grep -Ec '^[[:space:]]*replace([[:space:](]|$)' "$1" || true; }
+          for m in fixtures/kat/go/go.mod aga-receipt-spec/verify/v2/go.mod; do
+            if [ "$(replaces "$m")" != 0 ]; then echo "::error::$m has a replace directive"; exit 1; fi
+          done
+          # Control: a planted replace, of either form, is seen.
+          printf 'replace github.com/cloudflare/circl => ../circl\n' | cat fixtures/kat/go/go.mod - > "$RUNNER_TEMP/go.mod.replaced"
+          printf 'replace (\n\tgithub.com/cloudflare/circl v1.6.3 => ../circl\n)\n' | cat fixtures/kat/go/go.mod - > "$RUNNER_TEMP/go.mod.replaced2"
+          if [ "$(replaces "$RUNNER_TEMP/go.mod.replaced")" != 1 ] || [ "$(replaces "$RUNNER_TEMP/go.mod.replaced2")" != 1 ]; then echo "::error::the replace check's control did not see the planted directive"; exit 1; fi
           # Control: the same reading tells a changed version apart.
           sed 's#^require github.com/cloudflare/circl .*#require github.com/cloudflare/circl v0.0.0#' fixtures/kat/go/go.mod > "$RUNNER_TEMP/go.mod.changed"
           c="$(circl "$RUNNER_TEMP/go.mod.changed")"
           if [ "$c" != v0.0.0 ] || [ "$c" = "$b" ]; then echo "::error::the CIRCL check's control did not see the change"; exit 1; fi
-          echo "CIRCL $a in both; the control's changed version was told apart"
+          # Control: a second requirement of CIRCL, in a block, makes the reading empty.
+          printf 'require (\n\tgithub.com/cloudflare/circl v1.7.0\n)\n' | cat fixtures/kat/go/go.mod - > "$RUNNER_TEMP/go.mod.twice"
+          if [ -n "$(circl "$RUNNER_TEMP/go.mod.twice")" ]; then echo "::error::the CIRCL check read a version from a go.mod that requires CIRCL twice"; exit 1; fi
+          echo "CIRCL $a in both, no replace directive; all three controls were told apart"
       - name: Known-answer tests, JavaScript (node:crypto, @noble/post-quantum)
         run: |
           set -euo pipefail
@@ -100,8 +114,8 @@ jobs:
           go -C fixtures/kat/go run . -dir "$RUNNER_TEMP/kat" -spec "$GITHUB_WORKSPACE/fixtures/kat" -plant flip > "$RUNNER_TEMP/plant-go.txt" || go=$?
           # Six groups take the planted case, three in each runner. Each runner's mismatch lines must be
           # exactly its three planted cases, and no floor line may fail.
-          want_js="$(printf '%s\n' 'MISMATCH node-crypto ed25519.sigVer.wycheproof planted' 'MISMATCH node-crypto mldsa65.sigVer.wycheproof planted' 'MISMATCH noble-post-quantum mldsa65.sigVer.wycheproof planted') | LC_ALL=C sort)"
-          want_go="$(printf '%s\n' 'MISMATCH circl-mldsa65 mldsa65.sigVer.wycheproof planted' 'MISMATCH go-ed25519 ed25519.sigVer.wycheproof planted' 'MISMATCH go-mldsa65 mldsa65.sigVer.wycheproof planted') | LC_ALL=C sort)"
+          want_js="$(printf '%s\n' 'MISMATCH node-crypto ed25519.sigVer.wycheproof planted' 'MISMATCH node-crypto mldsa65.sigVer.wycheproof planted' 'MISMATCH noble-post-quantum mldsa65.sigVer.wycheproof planted' | LC_ALL=C sort)"
+          want_go="$(printf '%s\n' 'MISMATCH circl-mldsa65 mldsa65.sigVer.wycheproof planted' 'MISMATCH go-ed25519 ed25519.sigVer.wycheproof planted' 'MISMATCH go-mldsa65 mldsa65.sigVer.wycheproof planted' | LC_ALL=C sort)"
           got_js="$(grep '^MISMATCH ' "$RUNNER_TEMP/plant-js.txt" | LC_ALL=C sort || true)"
           got_go="$(grep '^MISMATCH ' "$RUNNER_TEMP/plant-go.txt" | LC_ALL=C sort || true)"
           floors="$(cat "$RUNNER_TEMP/plant-js.txt" "$RUNNER_TEMP/plant-go.txt" | grep -c 'BELOW FLOOR\|NO FLOOR' || true)"

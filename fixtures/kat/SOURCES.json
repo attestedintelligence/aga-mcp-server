@@ -1,5 +1,5 @@
 {
-  "about": "Third-party known-answer vectors (T1-C), each fetched at a pinned commit and checked against the SHA-256 and size recorded here before any test reads it. fetch.mjs downloads them; kat.mjs and aga-receipt-spec/verify/v2/kat check them again on reading.",
+  "about": "Third-party known-answer vectors (T1-C), each fetched at a pinned commit and checked against the SHA-256 and size recorded here before any test reads it. fetch.mjs downloads them; kat.mjs and fixtures/kat/go check them again on reading.",
   "files": [
     {
       "id": "wycheproof-mldsa65-verify",

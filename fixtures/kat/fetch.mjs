@@ -45,10 +45,12 @@ for (const f of files) {
     b = readFileSync(file);
   } else {
     rmSync(file, { force: true });
-    let res;
-    try { res = await fetch(rawUrl(f), { signal: AbortSignal.timeout(60_000) }); } catch (e) { console.error(`${f.id}: ${e.name} fetching ${rawUrl(f)}`); bad++; continue; }
-    if (!res.ok) { console.error(`${f.id}: HTTP ${res.status} from ${rawUrl(f)}`); bad++; continue; }
-    b = Buffer.from(await res.arrayBuffer());
+    // The timeout covers the body as well as the headers, so the body is read inside the same try.
+    try {
+      const res = await fetch(rawUrl(f), { signal: AbortSignal.timeout(60_000) });
+      if (!res.ok) { console.error(`${f.id}: HTTP ${res.status} from ${rawUrl(f)}`); bad++; continue; }
+      b = Buffer.from(await res.arrayBuffer());
+    } catch (e) { console.error(`${f.id}: ${e.name}: ${e.message}`); bad++; continue; }
   }
   const got = createHash('sha256').update(b).digest('hex');
   const ok = b.length === f.bytes && got === f.sha256;
