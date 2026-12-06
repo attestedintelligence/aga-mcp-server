@@ -9,8 +9,9 @@
  *
  * The patches are in fixtures/negative/mutants.mjs: for each, the verifier, the check it disables
  * (one of the catalogue's checks, each tied to a clause of the rule), the source file, the exact
- * text it replaces, which must occur exactly once, and what it puts there. A patch whose text is
- * not found once, or after which the verifier does not build, stops the job: the catalogue is stale.
+ * text it replaces, which must occur exactly once, and what it puts there (a patch may make further
+ * edits in the same file, `also`, each found once). Where a verifier has no separate code for a check,
+ * the catalogue's NO_PATCH says why, and the map lists it. A patch whose text is not found once, or after which the verifier does not build, stops the job: the catalogue is stale.
  *
  * A verdict is the exit code run.mjs records for the cell (VERIFIED/0, FAILED/1, USAGE/2,
  * UNSUPPORTED_PROFILE/3, FAILED/4, or ERROR). A mutant is killed when at least one vector's verdict
@@ -37,7 +38,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CHECKS, MUTANTS, SURVIVORS } from './mutants.mjs';
+import { CHECKS, MUTANTS, NO_PATCH, SURVIVORS } from './mutants.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
@@ -56,9 +57,16 @@ const GATE = process.argv.includes('--gate');
 if (!VERIFIER || !VECTORS || !RESULTS) { console.error('usage: mutate.mjs --verifier <id> --vectors <dir> --results <dir> [--mutants <ids>] [--gate]'); process.exit(2); }
 
 // How each verifier is rebuilt after a patch. run.mjs builds the two Go verifiers itself, and the JS
-// reference runs from its source.
+// reference runs from its source. tsc emits JavaScript even when a patch leaves a type error (exit 2,
+// "diagnostics present, outputs generated"), which a patch that disables a check often does by
+// widening a type; exit 1 (outputs skipped) or any other is a failed build. The baseline must be 0.
+let typeErrors = false;
 const BUILD = {
-  'runtime': () => execFileSync(process.execPath, [join(ROOT, 'node_modules/typescript/bin/tsc')], { cwd: ROOT, stdio: 'inherit' }),
+  'runtime': () => {
+    const r = spawnSync(process.execPath, [join(ROOT, 'node_modules/typescript/bin/tsc')], { cwd: ROOT, encoding: 'utf8' });
+    if (r.status === 2) { typeErrors = true; return; }
+    if (r.status !== 0) throw new Error(`tsc exited ${r.status ?? r.signal}: ${(r.stdout ?? '').slice(-1000)}`);
+  },
   'aga-verify': () => execFileSync(process.execPath, ['build.mjs'], { cwd: join(ROOT, 'independent-verifier'), stdio: 'inherit' }),
   'js-reference': () => {},
   'go-reference': () => {},
@@ -75,14 +83,24 @@ for (const m of MUTANTS) {
   ids.add(m.id);
   if (!Object.prototype.hasOwnProperty.call(CHECKS, m.check)) { console.error(`${where}: unknown check ${m.check}`); process.exit(1); }
   if (!Object.prototype.hasOwnProperty.call(BUILD, m.verifier)) { console.error(`${where}: unknown verifier ${m.verifier}`); process.exit(1); }
-  if (typeof m.file !== 'string' || typeof m.find !== 'string' || m.find.length === 0 || typeof m.replace !== 'string' || m.find === m.replace) {
-    console.error(`${where}: needs file, a non-empty find and a different replace`); process.exit(1);
+  const edits = [{ find: m.find, replace: m.replace }, ...(m.also ?? [])];
+  if (typeof m.file !== 'string' || !edits.every((e) => typeof e.find === 'string' && e.find.length > 0 && typeof e.replace === 'string' && e.find !== e.replace)) {
+    console.error(`${where}: needs file, and for each edit a non-empty find and a different replace`); process.exit(1);
   }
+}
+for (const key of Object.keys(NO_PATCH)) {
+  const [v, c] = key.split('/');
+  if (!Object.prototype.hasOwnProperty.call(BUILD, v) || !Object.prototype.hasOwnProperty.call(CHECKS, c)) { console.error(`NO_PATCH: ${key} names no verifier and check`); process.exit(1); }
+  if (MUTANTS.some((m) => m.verifier === v && m.check === c)) { console.error(`NO_PATCH: ${key} also has a patch`); process.exit(1); }
 }
 for (const key of Object.keys(SURVIVORS)) {
   if (!ids.has(key)) { console.error(`survivors: ${key} is not a mutant`); process.exit(1); }
 }
 const mine = MUTANTS.filter((m) => m.verifier === VERIFIER);
+// Every check has a patch for this verifier, or a recorded reason why it has no separate code.
+const uncovered = Object.keys(CHECKS).filter((c) => !mine.some((m) => m.check === c) && !NO_PATCH[`${VERIFIER}/${c}`]);
+if (uncovered.length) { console.error(`${VERIFIER}: checks with neither a patch nor a NO_PATCH reason: ${uncovered.join(', ')}`); process.exit(1); }
+const noPatch = Object.keys(CHECKS).filter((c) => NO_PATCH[`${VERIFIER}/${c}`]);
 for (const c of ['control.must-kill', 'control.equivalent']) {
   if (mine.filter((m) => m.check === c).length !== 1) { console.error(`${VERIFIER}: the catalogue needs exactly one ${c} mutant`); process.exit(1); }
 }
@@ -107,8 +125,9 @@ function corpusRun(tag, gate) {
   return { status: r.status, cells };
 }
 
-// Baseline: the unpatched verifier must meet the rule in every held cell.
+// Baseline: the unpatched verifier builds clean and meets the rule in every held cell.
 BUILD[VERIFIER]();
+if (typeErrors) { console.error('baseline: tsc reports type errors on the unpatched source'); process.exit(1); }
 const base = corpusRun('baseline', true);
 if (base.status !== 0 || !base.cells) {
   console.error(`baseline: run.mjs --gate exited ${base.status} on the unpatched ${VERIFIER}; the job needs a verifier that meets the rule\n${base.stderr ?? ''}`);
@@ -120,13 +139,16 @@ let stale = 0;
 for (const m of run) {
   const file = join(ROOT, m.file);
   const original = readFileSync(file);
-  const text = original.toString('utf8');
-  const n = text.split(m.find).length - 1;
-  if (n !== 1) { console.error(`${m.id}: the text to replace occurs ${n} times in ${m.file}`); rows.push({ ...m, outcome: 'STALE' }); stale++; continue; }
+  let text = original.toString('utf8');
+  const edits = [{ find: m.find, replace: m.replace }, ...(m.also ?? [])];
+  const missing = edits.map((e) => [e, text.split(e.find).length - 1]).find(([, n]) => n !== 1);
+  if (missing) { console.error(`${m.id}: a text to replace occurs ${missing[1]} times in ${m.file}`); rows.push({ ...m, outcome: 'STALE' }); stale++; continue; }
+  for (const e of edits) text = text.replace(e.find, () => e.replace);
   let result;
   try {
-    writeFileSync(file, text.replace(m.find, () => m.replace));
-    try { BUILD[VERIFIER](); } catch { result = { outcome: 'BUILD_ERROR' }; }
+    writeFileSync(file, text);
+    typeErrors = false;
+    try { BUILD[VERIFIER](); } catch (e) { result = { outcome: 'BUILD_ERROR', detail: String(e).slice(0, 1000) }; }
     if (!result) {
       const r = corpusRun(m.id, false);
       if (!r.cells) result = { outcome: 'RUN_ERROR', detail: r.stderr };
@@ -139,7 +161,7 @@ for (const m of run) {
           else if (now.fails.join(',') !== c.fails.join(',')) stepsOnly.push({ vector: v, from: c.fails, to: now.fails });
         }
         const onlyByError = changed.length > 0 && changed.every((x) => x.to.startsWith('ERROR'));
-        result = { outcome: changed.length ? (onlyByError ? 'KILLED_BY_ERROR' : 'KILLED') : 'SURVIVED', changed, stepsOnly };
+        result = { outcome: changed.length ? (onlyByError ? 'KILLED_BY_ERROR' : 'KILLED') : 'SURVIVED', changed, stepsOnly, ...(typeErrors ? { typeErrors } : {}) };
       }
     }
   } finally {
@@ -173,13 +195,14 @@ const md = [
   '|---|---|---|---|---|---|',
   ...rows.map((r) => `| \`${r.id}\` | ${r.check} | ${CHECKS[r.check]} | ${r.outcome}${r.outcome === 'SURVIVED' && SURVIVORS[r.id] ? ' (reason recorded)' : ''} | ${r.changed ? list(r.changed, (x) => `\`${x.vector}\` ${x.from} to ${x.to}`) : ''} | ${r.stepsOnly ? list(r.stepsOnly, (x) => `\`${x.vector}\``) : ''} |`),
   '',
+  ...(noPatch.length ? ['## Checks with no separate code in this verifier', '', ...noPatch.map((c) => `- ${c} (${CHECKS[c]}): ${NO_PATCH[`${VERIFIER}/${c}`]}`), ''] : []),
   '## Survivors',
   '',
   ...(survivors.length ? survivors.map((r) => `- \`${r.id}\` (${r.check}): ${SURVIVORS[r.id] ?? '**no reason recorded: needs a vector or a reason**'}`) : ['None.']),
   '',
 ].join('\n');
 writeFileSync(join(RESULTS, 'MUTATION-MAP.md'), md, 'utf8');
-writeFileSync(join(RESULTS, 'mutation.json'), JSON.stringify({ commit, verifier: VERIFIER, node: process.version, controls, rows }, null, 2) + '\n', 'utf8');
+writeFileSync(join(RESULTS, 'mutation.json'), JSON.stringify({ commit, verifier: VERIFIER, node: process.version, controls, noPatch, rows }, null, 2) + '\n', 'utf8');
 console.log(md);
 
 if (stale || !controls.mustKill || !controls.equivalent) process.exit(1);

@@ -196,3 +196,53 @@ jobs:
         run: |
           set -euo pipefail
           npm run conformance:cross-stack-v2
+
+  mutation:
+    # The mutation job (fixtures/negative/mutate.mjs, VERIFICATION_RULE.md section 7): for one
+    # verifier, each rule check disabled in turn by a source patch, the verifier rebuilt, and the
+    # whole corpus run; a check whose patch changes no vector's verdict is listed. It fails when the
+    # catalogue is stale, a patch does not build, or a control does not hold. Survivors are observed
+    # until each has a vector or a recorded reason; then the job runs with --gate.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        verifier: [runtime, aga-verify, js-reference, go-reference, go-v2]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@3041bf56c941b39c61721a86cd11f3bb1338122a
+        with:
+          go-version: '1.27'
+          cache: false
+      - name: Build the runtime and aga-verify
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          cd independent-verifier
+          npm ci
+          npm run build
+      - name: Mutation map
+        env:
+          VERIFIER: ${{ matrix.verifier }}
+        run: |
+          set -euo pipefail
+          node fixtures/negative/mutate.mjs --verifier "$VERIFIER" --vectors fixtures/negative/vectors --results "$RUNNER_TEMP/mutation"
+          # Every source file is restored: the checkout is as it was.
+          test -z "$(git status --porcelain)"
+      - name: Job summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/mutation/MUTATION-MAP.md" ]; then cat "$RUNNER_TEMP/mutation/MUTATION-MAP.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: mutation-${{ matrix.verifier }}
+          path: ${{ runner.temp }}/mutation/*.*
+          if-no-files-found: error
