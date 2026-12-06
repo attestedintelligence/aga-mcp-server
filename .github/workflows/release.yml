@@ -75,7 +75,9 @@ jobs:
           python-version: '3.12'
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
-      - run: python -m pip install --no-deps --only-binary :all: --require-hashes -r fixtures/negative/py-requirements.txt
+      # A block scalar: in a plain one, ':all: ' would start a mapping and the file would not parse.
+      - run: |
+          python -m pip install --no-deps --only-binary :all: --require-hashes -r fixtures/negative/py-requirements.txt
       - run: npm run check
       - run: node --test scripts/runtime-release-evidence.test.mjs
       - name: Build and test the independent verifier
