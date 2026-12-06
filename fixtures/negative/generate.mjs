@@ -867,6 +867,12 @@ add('request-id-boolean', onlyStepFails('request-id-boolean',
   const r = verifySepBundle(b); // unpinned
   if (r.verdict !== 'FAILED') throw new Error(`key-small-order-identity-forgery: the library returned ${r.verdict}`);
   add('key-small-order-identity-forgery', b, null);
+  // The same key as a pin, under a format version this verifier does not implement. Step 1 refuses a
+  // pin of small order before step 2 reads the version, and no signature is involved, so the
+  // small-order check refuses it alone on every runtime. The forgery above cannot show that on Node.js
+  // 24 and 26, where node:crypto refuses its signatures by itself.
+  add('pin-small-order-schema-unknown',
+    inLibrary('pin-small-order-schema-unknown', { ...clone(s1), schema_version: '9.0' }, IDENTITY, 'FAILED', 'malformed'), IDENTITY);
 }
 
 // The composite signature (section 2): receipt 0's S2 signature with one byte appended, so the length
@@ -881,6 +887,29 @@ add('s2-signature-trailing-byte', onlyStepFails('s2-signature-trailing-byte',
   const b = build(signerChanging(ED, 0, (s) => s.toUpperCase()));
   if (b.receipts[0].signature === b.receipts[0].signature.toLowerCase()) throw new Error('sig-uppercase-hex: the signature has no hex letters');
   add('sig-uppercase-hex', onlyStepFails('sig-uppercase-hex', b, 'receipt_signatures'), ED.publicKeyHex);
+}
+
+// The proof's leaf hash (construction 6.4): proof 0's leaf_hash in uppercase, the same 32 bytes. The
+// walk decodes hex in either case and still reaches the root, so the comparison with the recomputed
+// leaf is the only check that refuses it. The proofs are unsigned.
+{
+  const b = build(ED);
+  const upper = b.merkle_proofs[0].leaf_hash.toUpperCase();
+  if (upper === b.merkle_proofs[0].leaf_hash) throw new Error('merkle-leaf-hash-uppercase: the leaf hash has no hex letters');
+  b.merkle_proofs[0].leaf_hash = upper;
+  add('merkle-leaf-hash-uppercase', onlyStepFails('merkle-leaf-hash-uppercase', b, 'merkle_and_bijection'), ED.publicKeyHex);
+}
+
+// The composite signature's length prefixes (section 2) at the exact length: receipt 0's S2 signature
+// with its ML-DSA-65 length prefix changed from 3309 to 3310 and its length unchanged. A verifier that
+// checks the total length but not the prefixes splits it at the fixed offsets and verifies it, which
+// s2-signature-trailing-byte, refused by the length check too, cannot show.
+{
+  const b = build(signerChanging(HY, 0, (s) => {
+    if (s.slice(0, 8) !== '00000ced') throw new Error('s2-signature-prefix-wrong: the ML-DSA-65 length prefix is not 3309');
+    return '00000cee' + s.slice(8);
+  }));
+  add('s2-signature-prefix-wrong', onlyStepFails('s2-signature-prefix-wrong', b, 'receipt_signatures'), HY.publicKeyHex);
 }
 
 // Every corpus id is generated, and nothing else.

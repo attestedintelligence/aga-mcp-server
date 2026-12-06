@@ -95,7 +95,7 @@ describe('aga-verify corpus test: its own controls', () => {
 
 describe('aga-verify meets the rule on the negative corpus', () => {
   it('runs every vector the corpus lists, with aga-verify marked as needing ML-DSA in node:crypto', () => {
-    expect(corpus.vectors.length).toBe(147);
+    expect(corpus.vectors.length).toBe(150);
     expect(corpus.verifiers.find((x) => x.id === 'aga-verify')?.needs).toBe('node-mldsa');
   });
   for (const v of corpus.vectors) {

@@ -2549,6 +2549,21 @@
       }
     },
     {
+      "id": "pin-small-order-schema-unknown",
+      "added": "2026-12-06, mutation survivors",
+      "rule": "section 5 (a key of small order is refused); section 4, step 1 before step 2 (a malformed pin)",
+      "fails_at": "step 1",
+      "source": "Review of the survivors' reasons, 2026-12-06: on Node.js 24 and 26 node:crypto refuses key-small-order-identity-forgery by itself",
+      "construction": "The valid S1 bundle with format version 9.0, pinned with the canonical encoding of the identity point (01 followed by 31 zero bytes), a key of small order.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
       "id": "s2-signature-trailing-byte",
       "added": "2026-12-05, mutation survivors",
       "rule": "section 2 (the composite length prefixes are exact); section 4, step 4",
@@ -2578,6 +2593,37 @@
         "go-reference": "FAILED/1",
         "go-v2": "FAILED/1"
       }
+    },
+    {
+      "id": "merkle-leaf-hash-uppercase",
+      "added": "2026-12-06, mutation survivors",
+      "rule": "construction 6.4 (each proof leaf_hash is the recomputed leaf); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Review of the survivors' reasons, 2026-12-06: merkle.leaf alone refuses an uppercase leaf_hash",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose first inclusion proof (unsigned) writes its leaf_hash in uppercase hex: the same 32 bytes, which the walk decodes in either case and from which it reaches the root.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "s2-signature-prefix-wrong",
+      "added": "2026-12-06, mutation survivors",
+      "rule": "section 2 (the composite length prefixes are exact); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Review of the survivors' reasons, 2026-12-06: three verifiers also refuse s2-signature-trailing-byte by its total length",
+      "construction": "A two-receipt S2 bundle whose first receipt's composite signature has its ML-DSA-65 length prefix changed from 3309 to 3310 and its length unchanged; the chain, the tree and the checkpoint are built over it.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
     }
   ]
 }
