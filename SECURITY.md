@@ -54,7 +54,7 @@ Key areas of concern:
 
 [`VERIFICATION_RULE.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/VERIFICATION_RULE.md) defines how a verifier decides: the order of its checks, the two suites (Ed25519-SHA256-JCS and ML-DSA-65+Ed25519-SHA256-JCS), what a pin is, and the exit codes. The first versions that apply it are not published yet (checked 2026-12-04):
 
-- `@attested-intelligence/aga-mcp-server`: the first release after 3.6.7. The latest published version is 3.6.6; 3.6.7 is prepared and does not apply the rule.
+- `@attested-intelligence/aga-mcp-server`: the first release after 3.6.7, the latest published version.
 - `@attested-intelligence/aga-verify`: the first release after 2.2.3, the latest published version.
 - The reference verifiers in `aga-receipt-spec/verify/`, from the commit on this repository's main branch that brings the rule's implementation: `verify-sep.mjs`, `verify.go` (which needs Go 1.27 or later to build) and `v2/verify-v2.go`.
 
