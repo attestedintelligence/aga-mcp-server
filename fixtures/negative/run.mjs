@@ -50,7 +50,7 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createPublicKey } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -271,6 +271,11 @@ function checkOutput(id, v, file, pin, status, stdout) {
   }
   return problems;
 }
+
+// Every vector the corpus lists has its file. A missing file would reach each verifier as a path it
+// cannot read, which some report as FAILED/1, the expected cell of most vectors.
+const absent = corpus.vectors.map((v) => v.id).filter((id) => !existsSync(join(VECTORS, `${id}.json`)));
+if (absent.length) { console.error(`vectors: no file for ${absent.join(', ')}`); process.exit(1); }
 
 const rows = [];
 let errors = 0;
