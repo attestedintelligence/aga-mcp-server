@@ -1,0 +1,93 @@
+name: known-answer-tests
+# Known-answer tests (T1-C) of the libraries the verifiers rely on: ML-DSA-65 in node:crypto,
+# @noble/post-quantum and CIRCL, and Ed25519 in node:crypto and Go's crypto/ed25519, on NIST ACVP
+# and Wycheproof vectors fetched at pinned commits and checked by SHA-256 (fixtures/kat/). These
+# test the libraries; the composite ML-DSA-65+Ed25519 framing has no third-party vectors.
+# Two controls must fail on every run: a changed vector file is refused, and a planted wrong
+# answer fails each implementation's signature-verification groups. See fixtures/kat/README.md.
+on:
+  pull_request:
+    paths:
+      - 'fixtures/kat/**'
+      - 'src/sep/hybrid.ts'
+      - 'aga-receipt-spec/verify/**'
+      - 'independent-verifier/verify.ts'
+      - 'package-lock.json'
+      - '.github/workflows/kat.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'fixtures/kat/**'
+      - 'src/sep/hybrid.ts'
+      - 'aga-receipt-spec/verify/**'
+      - 'independent-verifier/verify.ts'
+      - 'package-lock.json'
+      - '.github/workflows/kat.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # Node.js 24: node:crypto has ML-DSA from 24.6.0.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@3041bf56c941b39c61721a86cd11f3bb1338122a
+        with:
+          go-version: '1.27'
+          cache: false
+      - name: Install the locked dependencies
+        run: npm ci
+      - name: Fetch the vectors at their pinned commits and check each SHA-256
+        run: node fixtures/kat/fetch.mjs --dir "$RUNNER_TEMP/kat"
+      - name: Control 1, a changed vector file is refused
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/kat-changed"
+          cp "$RUNNER_TEMP"/kat/*.json "$RUNNER_TEMP/kat-changed/"
+          f="$(ls "$RUNNER_TEMP/kat-changed" | head -1)"
+          printf ' ' >> "$RUNNER_TEMP/kat-changed/$f"
+          if node fixtures/kat/fetch.mjs --dir "$RUNNER_TEMP/kat-changed" --verify-only; then
+            echo "::error::control 1: a changed vector file was accepted"; exit 1
+          fi
+          echo "control 1 holds: $f with one byte added was refused"
+      - name: Known-answer tests, JavaScript (node:crypto, @noble/post-quantum)
+        run: |
+          set -euo pipefail
+          node fixtures/kat/kat.mjs --dir "$RUNNER_TEMP/kat" | tee "$RUNNER_TEMP/kat-js.txt"
+      - name: Known-answer tests, Go (CIRCL mldsa65, crypto/ed25519)
+        run: |
+          set -euo pipefail
+          go -C aga-receipt-spec/verify/v2 run ./kat -dir "$RUNNER_TEMP/kat" -spec "$GITHUB_WORKSPACE/fixtures/kat" | tee "$RUNNER_TEMP/kat-go.txt"
+      - name: Control 2, a planted wrong answer fails each signature-verification group over Wycheproof
+        run: |
+          set -uo pipefail
+          node fixtures/kat/kat.mjs --dir "$RUNNER_TEMP/kat" --plant flip > "$RUNNER_TEMP/plant-js.txt"; js=$?
+          go -C aga-receipt-spec/verify/v2 run ./kat -dir "$RUNNER_TEMP/kat" -spec "$GITHUB_WORKSPACE/fixtures/kat" -plant flip > "$RUNNER_TEMP/plant-go.txt"; go=$?
+          all="$(cat "$RUNNER_TEMP/plant-js.txt" "$RUNNER_TEMP/plant-go.txt")"
+          # Five groups take the planted case: node:crypto ML-DSA and Ed25519, @noble/post-quantum
+          # ML-DSA, CIRCL ML-DSA, crypto/ed25519. Each must report it, and nothing else may fail.
+          mismatches="$(printf '%s\n' "$all" | grep -c '^MISMATCH ' || true)"
+          planted="$(printf '%s\n' "$all" | grep -c '^MISMATCH .* planted$' || true)"
+          if [ "$js" != 1 ] || [ "$go" != 1 ] || [ "$mismatches" != 5 ] || [ "$planted" != 5 ]; then
+            echo "::error::control 2: exits js $js, go $go (want 1, 1); mismatches $mismatches, planted $planted (want 5, 5)"
+            printf '%s\n' "$all" | grep '^MISMATCH ' || true
+            exit 1
+          fi
+          echo "control 2 holds: both runs failed, naming the planted case in each of the five groups and nothing else"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '## Known-answer tests'
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/kat-js.txt" "$RUNNER_TEMP/kat-go.txt" 2>/dev/null | grep -E '^(KAT|MISMATCH|  |Node)' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
