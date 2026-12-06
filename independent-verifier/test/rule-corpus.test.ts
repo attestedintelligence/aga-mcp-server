@@ -37,6 +37,7 @@ const checkedBytes = (file: string, name: string) => {
   return b;
 };
 const bytes = (id: string) => checkedBytes(join(VECTORS, `${id}.json`), `${id}.json`);
+checkedBytes(join(VECTORS, 'pins.json'), 'pins.json'); // the pins read above are the listed ones
 // Only a decoding error means "not UTF-8". A missing or unreadable file throws here, so it fails
 // the vector's test instead of being reported as FAILED/1 by the command line, which would pass
 // every vector whose expected cell is FAILED/1.
@@ -115,7 +116,7 @@ describe('aga-verify meets the rule on the negative corpus', () => {
 });
 
 describe('the rule on parsed values', () => {
-  const s1 = () => JSON.parse(readFileSync(join(VECTORS, 's1-valid-pinned.json'), 'utf8'));
+  const s1 = () => JSON.parse(bytes('s1-valid-pinned').toString('utf8'));
   const PIN = pins['s1-valid-pinned']!;
 
   it('a genuine bundle verifies with provenance and reports its class (control)', () => {
@@ -175,7 +176,7 @@ describe('the rule on parsed values', () => {
   });
 
   it('a member name repeated in a receipt fails as text, and verifies only through JSON.parse (why the text path exists)', () => {
-    const raw = readFileSync(join(VECTORS, 's1-valid-pinned.json'), 'utf8');
+    const raw = bytes('s1-valid-pinned').toString('utf8');
     const dup = raw.replace('"decision":', '"decision": "PERMITTED", "decision":');
     expect(dup).not.toBe(raw);
     const text = verifyEvidenceBundle(dup, PIN);

@@ -39,6 +39,7 @@ const checkedBytes = (file: string, name: string) => {
   return b;
 };
 const bytesOf = (id: string) => checkedBytes(join(VECTORS, `${id}.json`), `${id}.json`);
+checkedBytes(join(VECTORS, 'pins.json'), 'pins.json'); // the pins read above are the listed ones
 const read = (id: string) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytesOf(id));
 // Only a decoding error means "not UTF-8". A missing or unreadable file throws here, so it fails
 // the vector's test instead of reaching the command line, which reports an unreadable file as
@@ -151,6 +152,7 @@ describe('JS reference: library contract kept for its callers', () => {
   it('command line: --help, -h or --version alone exits 0; with a bundle, or any argument that begins with "-", it is exit 2', () => {
     const status = (...args: string[]) => spawnSync(process.execPath, [VERIFY_SEP, ...args], { encoding: 'utf8', timeout: 60000 }).status;
     const B = join(VECTORS, 's1-valid-pinned.json');
+    bytesOf('s1-valid-pinned'); // the file passed by path is the listed one
     for (const flag of ['--help', '-h', '--version']) expect(status(flag)).toBe(0);
     for (const flag of ['--help', '-h', '--version', '-V', '-x']) expect(status(B, '--pubkey', PIN, flag)).toBe(2);
     expect(status('--help', '--help')).toBe(2);

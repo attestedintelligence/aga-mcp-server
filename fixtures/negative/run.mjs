@@ -51,7 +51,7 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createPublicKey } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -173,6 +173,8 @@ const expectedFor = (v, id) => {
 };
 const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8'));
 const work = mkdtempSync(join(tmpdir(), 'aga-negative-run-'));
+// The built Go verifiers live here only for this run (the mutation job runs this script once per patch).
+process.on('exit', () => rmSync(work, { recursive: true, force: true }));
 
 const selected = (id) => !ONLY || ONLY.includes(id);
 const goReference = join(work, 'verify-go');

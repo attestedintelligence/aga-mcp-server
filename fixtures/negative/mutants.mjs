@@ -116,7 +116,7 @@ const av = mutant('aga-verify', 'independent-verifier/verify.ts');
 // The runtime's checks are spread over src/sep/ and its command line; `file` defaults to verify.ts.
 const CLI = 'src/proxy/index.ts', STRICT = 'src/sep/strict-json.ts', RECEIPT = 'src/sep/receipt.ts';
 const CRYPTO = 'src/sep/crypto.ts', HYBRID = 'src/sep/hybrid.ts';
-const rt = (check, find, replace, note, file = 'src/sep/verify.ts') => mutant('runtime', file)(check, find, replace, note);
+const rt = (check, find, replace, note, file = 'src/sep/verify.ts', also) => mutant('runtime', file)(check, find, replace, note, also);
 
 // go-v2 (aga-receipt-spec/verify/v2/verify-v2.go, CIRCL ML-DSA-65): where its code differs from the
 // Go reference's. Its key and signature checks go through validPubForProfile and verifyForProfile.
@@ -131,7 +131,8 @@ const GO_V2 = {
     [['if uint64(4)+uint64(bLen) != uint64(len(rest)) {', 'if false && uint64(4)+uint64(bLen) != uint64(len(rest)) {']]],
   's2.mldsa': ['if !mldsa65.Verify(&pk, []byte(msg), nil, mldsaSig) {', 'if false && !mldsa65.Verify(&pk, []byte(msg), nil, mldsaSig) {'],
   's2.ed25519': ['return sigOkV1(hex.EncodeToString(edPub), msg, hex.EncodeToString(edSig))', 'return true || sigOkV1(hex.EncodeToString(edPub), msg, hex.EncodeToString(edSig))'],
-  'chain.ts-form': ['if !ok || !canonicalTimestampRe.MatchString(s) {', 'if !ok || false && !canonicalTimestampRe.MatchString(s) {'],
+  'chain.ts-form': ['if !ok || !canonicalTimestampRe.MatchString(s) {', 'if !ok || false && !canonicalTimestampRe.MatchString(s) {', 'the receipt timestamps only: the checkpoint\'s generated_at shares the validator, and an `also` edit keeps the form check there (cp.type-generated-at is its own entry)',
+    [['"generated_at": validTimestamp,', '"generated_at": func(v interface{}) bool { s, ok := v.(string); return ok && canonicalTimestampRe.MatchString(s) && validTimestamp(v) },']]],
   'chain.ts-hour': ['if hour > 23 || minute > 59 || second > 59 {', 'if false && hour > 23 || minute > 59 || second > 59 {'],
   'chain.ts-minute': ['if hour > 23 || minute > 59 || second > 59 {', 'if hour > 23 || false && minute > 59 || second > 59 {'],
   'chain.ts-second': ['if hour > 23 || minute > 59 || second > 59 {', 'if hour > 23 || minute > 59 || false && second > 59 {'],
@@ -176,7 +177,8 @@ export const MUTANTS = [
   js('type.strings', "const isString = (v) => typeof v === 'string';", 'const isString = (v) => true;',
     'the receipt members and the checkpoint members held to a string, together'),
   js('number.floor', "if (typeof v === 'number' && !Number.isSafeInteger(v)) throw new NumberFloorError(", 'if (false) throw new NumberFloorError('),
-  js('canon.lone-surrogate', "if (typeof v === 'string' && LONE_SURROGATE.test(v)) throw new Error('canonicalize: lone surrogate');", ''),
+  js('canon.lone-surrogate', "if (typeof v === 'string' && LONE_SURROGATE.test(v)) throw new Error('canonicalize: lone surrogate');", '', 'string values and member names, together',
+    [["if (LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');", '']]),
 
   js('proof.nonempty', "add('proof_shape', proofs.length > 0 && proofs.every(hasProofShape));", "add('proof_shape', true && proofs.every(hasProofShape));"),
   js('proof.members', 'const hasProofShape = (p) => hasExactKeys(p, PROOF_FIELDS)', 'const hasProofShape = (p) => isObject(p)'),
@@ -204,7 +206,8 @@ export const MUTANTS = [
   js('s2.ed25519', "return sigOk(key[1].toString('hex'), msg, sig[1].toString('hex'));", 'return true;'),
 
   js('chain.link', 'if (receipts[i].previous_receipt_hash !== expectPrev) chain = false;', ''),
-  js('chain.ts-form', "if (typeof ts !== 'string' || !TS_RE.test(ts)) return false;", "if (typeof ts !== 'string') return false;"),
+  js('chain.ts-form', "if (typeof ts !== 'string' || !TS_RE.test(ts)) return false;", "if (typeof ts !== 'string') return false;", 'the receipt timestamps only: the checkpoint\'s generated_at shares the validator, and an `also` edit keeps the form check there (cp.type-generated-at is its own entry)',
+    [['generated_at: isValidTimestamp,', "generated_at: (v) => typeof v === 'string' && TS_RE.test(v) && isValidTimestamp(v),"]]),
   js('chain.ts-month', 'if (month < 1 || month > 12) return false;', ''),
   js('chain.ts-day', 'if (day < 1 || day > daysInMonth(year, month)) return false;', ''),
   js('chain.ts-leap', 'const isLeap = (y) => (y % 4 === 0) && ((y % 100 !== 0) || (y % 400 === 0));', 'const isLeap = (y) => (y % 4 === 0);'),
@@ -276,7 +279,8 @@ export const MUTANTS = [
   av('type.strings', "const isString = (v: unknown): boolean => typeof v === 'string';", 'const isString = (v: unknown): boolean => true;',
     'the receipt members and the checkpoint members held to a string, together'),
   av('number.floor', "if (typeof v === 'number' && !Number.isSafeInteger(v)) throw new NumberFloorError(", 'if (false) throw new NumberFloorError('),
-  av('canon.lone-surrogate', "if (typeof v === 'string' && LONE_SURROGATE.test(v)) throw new Error('canonicalize: lone surrogate');", ''),
+  av('canon.lone-surrogate', "if (typeof v === 'string' && LONE_SURROGATE.test(v)) throw new Error('canonicalize: lone surrogate');", '', 'string values and member names, together',
+    [["if (LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');", '']]),
 
   av('proof.nonempty', "add('proof_shape', proofs.length > 0 && proofs.every(hasProofShape),", "add('proof_shape', true && proofs.every(hasProofShape),"),
   av('proof.members', 'if (!hasExactKeys(p, SEP_PROOF_FIELDS)) return false;', 'if (!isObject(p)) return false;'),
@@ -304,7 +308,8 @@ export const MUTANTS = [
   av('s2.ed25519', "return sigOk(key[1].toString('hex'), msg, sig[1].toString('hex'));", 'return true;'),
 
   av('chain.link', "if (receipts[i].previous_receipt_hash !== (i === 0 ? '' : leaves[i - 1])) chain = false;", ''),
-  av('chain.ts-form', "if (typeof ts !== 'string' || !TS_CANONICAL.test(ts)) return false;", "if (typeof ts !== 'string') return false;"),
+  av('chain.ts-form', "if (typeof ts !== 'string' || !TS_CANONICAL.test(ts)) return false;", "if (typeof ts !== 'string') return false;", 'the receipt timestamps only: the checkpoint\'s generated_at shares the validator, and an `also` edit keeps the form check there (cp.type-generated-at is its own entry)',
+    [['generated_at: isCanonicalTimestamp,', "generated_at: (v) => typeof v === 'string' && TS_CANONICAL.test(v) && isCanonicalTimestamp(v),"]]),
   av('chain.ts-month', 'if (month < 1 || month > 12) return false;', ''),
   av('chain.ts-day', 'if (day < 1 || day > daysInMonth(year, month)) return false;', ''),
   av('chain.ts-leap', 'const isLeap = (y: number): boolean => y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);', 'const isLeap = (y: number): boolean => y % 4 === 0;'),
@@ -377,7 +382,8 @@ export const MUTANTS = [
   rt('type.strings', "const isString = (v: unknown): boolean => typeof v === 'string';", 'const isString = (v: unknown): boolean => true;',
     "the receipt's string members only: the checkpoint's are typed in verify.ts and keep their check", RECEIPT),
   rt('number.floor', "if (typeof o === 'number' && !Number.isSafeInteger(o)) throw new NumberFloorError(", 'if (false) throw new NumberFloorError('),
-  rt('canon.lone-surrogate', "if (LONE_SURROGATE.test(o)) throw new Error('canonicalize: lone surrogate');", '', undefined, 'src/sep/canonical.ts'),
+  rt('canon.lone-surrogate', "if (LONE_SURROGATE.test(o)) throw new Error('canonicalize: lone surrogate');", '', 'string values and member names, together', 'src/sep/canonical.ts',
+    [["if (LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');", '']]),
 
   rt('proof.nonempty', "add('proof_shape', proofs.length > 0 && proofs.every(hasProofShape));", "add('proof_shape', true && proofs.every(hasProofShape));"),
   rt('proof.members', 'if (!hasExactKeys(p, SEP_PROOF_FIELDS)) return false;', "if (p === null || typeof p !== 'object') return false;"),
@@ -403,7 +409,8 @@ export const MUTANTS = [
   rt('s2.ed25519', 'return edVerifyHardened(edPub, message, edSig);', 'return true;', undefined, HYBRID),
 
   rt('chain.link', 'if (receipts[i].previous_receipt_hash !== expectPrev) chain = false;', ''),
-  rt('chain.ts-form', "if (typeof ts !== 'string' || !TS_RE.test(ts)) return false;", "if (typeof ts !== 'string') return false;"),
+  rt('chain.ts-form', "if (typeof ts !== 'string' || !TS_RE.test(ts)) return false;", "if (typeof ts !== 'string') return false;", 'the receipt timestamps only: the checkpoint\'s generated_at shares the validator, and an `also` edit keeps the form check there (cp.type-generated-at is its own entry)', undefined,
+    [['generated_at: isValidTimestamp,', "generated_at: (v) => typeof v === 'string' && TS_RE.test(v) && isValidTimestamp(v),"]]),
   rt('chain.ts-month', '  return month >= 1 && month <= 12\n', '  return true\n'),
   rt('chain.ts-day', '    && day >= 1 && day <= daysInMonth(year, month)\n', '    && true\n'),
   rt('chain.ts-leap', 'const isLeap = (y: number): boolean => y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);', 'const isLeap = (y: number): boolean => y % 4 === 0;'),
@@ -481,10 +488,12 @@ function goReference(g, over = {}) {
     G('type.arguments-hash', '"arguments_hash": isHex64OrEmpty,', '"arguments_hash": func(interface{}) bool { return true },'),
     G('type.previous-hash', '"previous_receipt_hash": isHex64OrEmpty,', '"previous_receipt_hash": func(interface{}) bool { return true },'),
     G('type.strings', 'func isStringValue(v interface{}) bool { _, ok := v.(string); return ok }', 'func isStringValue(v interface{}) bool { _, ok := v.(string); return true || ok }',
-      'the receipt members and the checkpoint members held to a string, together'),
-    G('number.floor', 'if i > maxSafeInteger || i < -maxSafeInteger {\n\t\t\tpanic(', 'if false && (i > maxSafeInteger || i < -maxSafeInteger) {\n\t\t\tpanic(', 'all three panics of the floor in canonicalization',
+      'the receipt members and the checkpoint members held to a string, together; request_id keeps its own string test by an `also` edit, since it calls the same function',
+      [['{ return v == nil || isStringValue(v) || isSafeIntegerValue(v) },', '{ _, isStr := v.(string); return v == nil || isStr || isSafeIntegerValue(v) },']]),
+    G('number.floor', 'if i > maxSafeInteger || i < -maxSafeInteger {\n\t\t\tpanic(', 'if false && (i > maxSafeInteger || i < -maxSafeInteger) {\n\t\t\tpanic(', 'all four panics of the floor in canonicalization',
       [['if f > maxSafeInteger || f < -maxSafeInteger {\n\t\tpanic(', 'if false && (f > maxSafeInteger || f < -maxSafeInteger) {\n\t\tpanic('],
-        ['if f != float64(int64(f)) {\n\t\tpanic(', 'if false && f != float64(int64(f)) {\n\t\tpanic(']]),
+        ['if f != float64(int64(f)) {\n\t\tpanic(', 'if false && f != float64(int64(f)) {\n\t\tpanic('],
+        ['if err != nil {\n\t\tpanic(numberFloorPanic(', 'if false && err != nil {\n\t\tpanic(numberFloorPanic(']]),
 
     G('proof.nonempty', 'proofShape := len(proofs) > 0', 'proofShape := true || len(proofs) > 0'),
     G('proof.members', 'if !hasExactKeys(p, []string{"leaf_hash", "leaf_index", "siblings", "directions", "merkle_root"}) {', 'if false && !hasExactKeys(p, []string{"leaf_hash", "leaf_index", "siblings", "directions", "merkle_root"}) {'),
@@ -508,7 +517,8 @@ function goReference(g, over = {}) {
     G('s2.ed25519', 'return sigOk(edKeyHex, msg, sigHex[16+s:])', 'return true || sigOk(edKeyHex, msg, sigHex[16+s:])'),
 
     G('chain.link', 'if !prevOK || prev != expectPrev {', 'if false && (!prevOK || prev != expectPrev) {'),
-    G('chain.ts-form', 'if !canonicalTimestampRe.MatchString(s) {', 'if false && !canonicalTimestampRe.MatchString(s) {'),
+    G('chain.ts-form', 'if !canonicalTimestampRe.MatchString(s) {', 'if false && !canonicalTimestampRe.MatchString(s) {', 'the receipt timestamps only: the checkpoint\'s generated_at shares the validator, and an `also` edit keeps the form check there (cp.type-generated-at is its own entry)',
+      [['"generated_at": validTimestamp,', '"generated_at": func(v interface{}) bool { s, ok := v.(string); return ok && canonicalTimestampRe.MatchString(s) && validTimestamp(v) },']]),
     G('chain.ts-month', 'if month < 1 || month > 12 {', 'if false && (month < 1 || month > 12) {'),
     G('chain.ts-day', 'if day < 1 || day > daysInMonth(year, month) {', 'if false && (day < 1 || day > daysInMonth(year, month)) {'),
     G('chain.ts-leap', 'return y%4 == 0 && (y%100 != 0 || y%400 == 0)', 'return y%4 == 0'),
