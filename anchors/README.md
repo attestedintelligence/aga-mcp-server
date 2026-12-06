@@ -2,7 +2,7 @@
 
 Each numbered folder holds one anchor statement and the third-party time evidence for it. A statement names the SHA-512 of a private manifest, the manifest's number of lines, and the RFC 9162 (SHA-256) Merkle root whose leaves are the manifest's lines. The manifest itself stays private. Anyone later given the manifest can reproduce both hashes with stock tools, and anyone given one line and its inclusion proof can check that line against the root without seeing the others.
 
-The evidence needs no Attested Intelligence key.
+The evidence needs no Attested Intelligence key. To anchor records of your own the same way, follow [`ANCHOR-YOUR-RECORDS.md`](../ANCHOR-YOUR-RECORDS.md).
 
 ## Check an RFC 3161 token (stock OpenSSL)
 
