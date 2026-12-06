@@ -28,7 +28,7 @@
     "aga-receipt-spec/verify/conformance.test.mjs": "b9072643f1458cfcb6d31152339fd3989cdcd12d2b7d20be3f888f1942b90712",
     "aga-receipt-spec/verify/v2/go.mod": "47347d890ee22d8472cdca328afd36b2ce7e829eceb739309e95bce57f417228",
     "aga-receipt-spec/verify/v2/go.sum": "63cb5d0ce0c0a0a358413663972b5256492e8afc046f2df8749d3346059ba3a6",
-    "aga-receipt-spec/verify/v2/verify-v2.go": "d9a33f393cd5dfb0c31bfc527338f6db4afe440293d5475c78a5d570c4c7e77a",
+    "aga-receipt-spec/verify/v2/verify-v2.go": "1e1613d51cb64469c33e228fdc3b40a25635c16a2d289938418577d835522d62",
     "aga-receipt-spec/verify/verify-sep.mjs": "6c3dea4c8ff2306322ea47bfa4da6158f62713f504b3a916e21e74037987f617",
     "aga-receipt-spec/verify/verify.go": "6e4e14e003a1d2b685da5cea92acf1c227d84412fbfa795e119c22500f9959fc",
     "aga-receipt-spec/verify/verify.py": "d83ac50806d05fc56e92b70188a073973a7d81ebfbf0e40a14f57762ea790b9e"

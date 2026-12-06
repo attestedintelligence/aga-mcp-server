@@ -1,9 +1,9 @@
 /**
  * Governance Middleware - wraps every MCP tool handler.
  *
- * NCCoE filing Section 4: "The portal operates as a Policy Enforcement Point (PEP)...
- * Every tool invocation, API call, actuator command, and data access passes through
- * the portal, which evaluates it against the sealed artifact's enforcement parameters."
+ * The portal operates as a Policy Enforcement Point (PEP): every tool invocation, API call,
+ * actuator command and data access passes through the portal, which evaluates it against
+ * the sealed artifact's enforcement parameters.
  *
  * Behavior:
  * - TERMINATED state → reject all governed tools

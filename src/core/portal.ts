@@ -1,7 +1,6 @@
 /**
- * Portal (Sentinel) - Runtime Enforcement Boundary. Ref 150, 270-280.
+ * Portal (Sentinel) - Runtime Enforcement Boundary.
  * V3: TTL + revocation checked every measurement. Fail-closed semantics.
- * Aligned with NCCoE filing Sections 3-4 and NIST-2025-0035.
  */
 import { sha256Bytes, sha256Str } from '../crypto/hash.js';
 import { b64ToSig, hexToPk, verifyStr } from '../crypto/sign.js';
