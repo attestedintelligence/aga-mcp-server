@@ -117,12 +117,6 @@ function scalarPlusOrder(sigHex) {
 /** Apply f to the two components of a composite (ML-DSA-65 first, Ed25519 second). */
 const recompose = (hex, f) => { const [mldsa, ed] = decodeComposite(fromHex(hex)); return toHex(f(mldsa, ed)); };
 const edComponent = (hex) => toHex(decodeComposite(fromHex(hex))[1]);
-function mapSignatures(bundle, f) {
-  const b = clone(bundle);
-  for (const r of b.receipts) r.signature = f(r.signature);
-  b.checkpoint.signature = f(b.checkpoint.signature);
-  return b;
-}
 
 const vectors = new Map();
 // body: a bundle object (written as JSON text), the exact text, or a Buffer of exact bytes (for a
@@ -170,12 +164,11 @@ add('pin-uppercase', s1, upper);
 // 64 f characters: y = 2^255 - 1, which is at least p. Named pin-not-a-point in the first run.
 add('pin-noncanonical-y', s1, 'f'.repeat(64));
 
-// Non-canonical Ed25519
-{
-  const b = clone(s1);
-  b.receipts[0].signature = scalarPlusOrder(b.receipts[0].signature);
-  add('ed25519-s-plus-l', b, ED.publicKeyHex);
-}
+// Non-canonical Ed25519. Receipt 0's signature with S + L. The signature is part of the receipt's leaf,
+// so build() hashes the chain and the tree over the changed one, and the S < L check is the only one
+// that can refuse the bundle (until 2026-12-05 the signature was changed after the tree was built, so
+// the chain and the tree failed as well and a verifier without the check still returned FAILED).
+add('ed25519-s-plus-l', onlyStepFails('ed25519-s-plus-l', build(signerChanging(ED, 0, (s) => scalarPlusOrder(s))), 'receipt_signatures'), ED.publicKeyHex);
 add('ed25519-noncanonical-identity-forgery',
   build({ algorithm: ALG_ED25519, publicKeyHex: NONCANONICAL_IDENTITY, sign: () => IDENTITY_FORGERY }), null);
 
@@ -212,25 +205,40 @@ add('checkpoint-extra-member', build(ED, { cpOver: { surprise: 'extra' } }), ED.
 const s2 = build(HY);
 const edOfComposite = edComponent(HY.publicKeyHex);
 add('s2-valid-pinned', s2, HY.publicKeyHex);
-add('s2-stripped-mldsa', mapSignatures(s2, (s) => recompose(s, (_mldsa, ed) => encodeComposite(new Uint8Array(0), ed))), HY.publicKeyHex);
-add('s2-swapped-components', mapSignatures(s2, (s) => recompose(s, (mldsa, ed) => encodeComposite(ed, mldsa))), HY.publicKeyHex);
-{
+// Receipt 0's composite signature with its ML-DSA-65 component emptied, or with its two components
+// swapped. build() hashes the chain, the tree and the checkpoint over it, so only receipt 0's signature
+// check can refuse the bundle (until 2026-12-05 every signature was changed after the tree was built,
+// so a verifier that accepted either form still failed the chain, the tree and the checkpoint).
+add('s2-stripped-mldsa', onlyStepFails('s2-stripped-mldsa',
+  build(signerChanging(HY, 0, (s) => recompose(s, (_mldsa, ed) => encodeComposite(new Uint8Array(0), ed)))), 'receipt_signatures'), HY.publicKeyHex);
+add('s2-swapped-components', onlyStepFails('s2-swapped-components',
+  build(signerChanging(HY, 0, (s) => recompose(s, (mldsa, ed) => encodeComposite(ed, mldsa)))), 'receipt_signatures'), HY.publicKeyHex);
+// Stripping: a one-receipt S2 bundle relabelled S1 under the Ed25519 half of the composite key, with
+// the Ed25519 half of one S2 signature presented as the S1 signature: the receipt's in the first
+// vector, the checkpoint's in the second. The other signed object is signed afresh by that Ed25519 key
+// (the public test seed 0x0d), so each vector fails one check.
+const ED_HALF = signerFromSeed(new Uint8Array(32).fill(0x0d));
+if (ED_HALF.publicKeyHex !== edOfComposite) throw new Error('seed 0x0d does not give the Ed25519 half of the composite key');
+function relabelledEdHalf(stripped) {
   const b = clone(build(HY, { n: 1 }));
   const r = b.receipts[0];
+  const { signature: hybridReceiptSignature } = r;
   r.algorithm = ALG_ED25519;
   r.public_key = edOfComposite;
-  r.signature = edComponent(r.signature);
+  const { signature: _unusedReceipt, ...receiptBody } = r;
+  r.signature = stripped === 'receipt' ? edComponent(hybridReceiptSignature) : ED_HALF.sign(canonicalize(receiptBody));
   const leaf = leafHash(r);
   b.algorithm = ALG_ED25519;
   b.public_key = edOfComposite;
   b.merkle_root = leaf;
   b.merkle_proofs = [merkleProof([leaf], 0)];
-  b.checkpoint = {
-    ...b.checkpoint, algorithm: ALG_ED25519, head_leaf_hash: leaf, merkle_root: leaf,
-    signature: edComponent(b.checkpoint.signature),
-  };
-  add('s2-relabel-s1-ed-half', b, edOfComposite);
+  const { signature: hybridCheckpointSignature, ...hybridCheckpoint } = b.checkpoint;
+  const cpBody = { ...hybridCheckpoint, algorithm: ALG_ED25519, head_leaf_hash: leaf, merkle_root: leaf };
+  b.checkpoint = { ...cpBody, signature: stripped === 'checkpoint' ? edComponent(hybridCheckpointSignature) : ED_HALF.sign(canonicalize(cpBody)) };
+  return b;
 }
+add('s2-relabel-s1-ed-half', onlyStepFails('s2-relabel-s1-ed-half', relabelledEdHalf('receipt'), 'receipt_signatures'), edOfComposite);
+add('s2-relabel-s1-ed-half-checkpoint', onlyStepFails('s2-relabel-s1-ed-half-checkpoint', relabelledEdHalf('checkpoint'), 'signed_checkpoint'), edOfComposite);
 add('s2-receipt-labelled-s1', build(HY, { receiptOver: (i) => (i === 0 ? { algorithm: ALG_ED25519 } : {}) }), HY.publicKeyHex);
 add('s2-pin-ed-half', s2, edOfComposite);
 
@@ -377,8 +385,19 @@ const repeatDecision = (text) => replaceOnce(text, '"decision":"PERMITTED"', '"d
   const id = 'lone-surrogate-signed-value';
   add(id, refusedAsText(id, replaceOnce(asText(signed), '"reason":"\u{FFFD}"', '"reason":"\\ud800"')), ED.publicKeyHex);
 }
-add('lone-surrogate-member-names',
-  refusedAsText('lone-surrogate-member-names', withEnvelopeMember(asText(s1), '"\\ud800":1,"\\udbff":2')), ED.publicKeyHex);
+// The valid S1 bundle at format version 1.0 with identity_metadata, an optional envelope member that
+// nothing signs and no check reads (the Python emitter writes it; envelope-python-optional-members-
+// filled-valid verifies with it). A fault placed inside it is the only thing wrong with the bundle.
+const withIdentityMetadata = (inner) => replaceOnce(
+  asText({ ...clone(s1), schema_version: '1.0', identity_metadata: { placeholder: 0 } }), '"placeholder":0', inner);
+{
+  // Two member names that are lone surrogates. A reader that let them through (JSON.parse keeps them)
+  // or replaced them would find a valid bundle, as the library shows on the parsed object.
+  const id = 'lone-surrogate-member-names';
+  const text = withIdentityMetadata('"\\ud800":1,"\\udbff":2');
+  verifiesInLibrary(id, JSON.parse(text));
+  add(id, refusedAsText(id, text), ED.publicKeyHex);
+}
 {
   const bytes = Buffer.from(asText(s1), 'utf8');
   const needle = Buffer.from('"reason":"negative-corpus-0', 'utf8');
@@ -395,16 +414,23 @@ add('lone-surrogate-member-names',
   // says whether a verifier does (section 4: it does not).
   add('utf8-bom', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), bytes]), ED.publicKeyHex);
 }
-// The envelope is level 0, so the innermost of n nested arrays in one of its members is at level n.
-// Depth 1024 is read; the added member is then refused at step 4, where the envelope's members must
-// be exactly its twelve (section 3). Depth 1025 is refused while reading.
+// Nesting. The envelope is level 0 and identity_metadata level 1, so the innermost of k nested arrays
+// in one of identity_metadata's members is at level k + 1. At level 1024 the bundle is read and
+// verifies; at level 1025 it is refused while reading, and is otherwise the same valid bundle. Until
+// 2026-12-05 the arrays sat in an added envelope member, which step 4 refuses, so a reader that refused
+// 1024 levels, or accepted 1025, still returned FAILED and differed only in the step it printed.
+const nestedTo = (level) => withIdentityMetadata(`"nested":${nested(level - 1)}`);
 {
-  const text = withEnvelopeMember(asText(s1), `"nested":${nested(1024)}`);
+  const text = nestedTo(1024);
   const r = verifySepBundleText(text, ED.publicKeyHex);
-  if (r.verdict !== 'FAILED' || r.reason !== 'verification') throw new Error(`depth-1024-accepted: the library returned ${r.verdict} (${r.reason})`);
+  if (r.verdict !== 'VERIFIED') throw new Error(`depth-1024-accepted: the library returned ${r.verdict} (${r.reason})`);
   add('depth-1024-accepted', text, ED.publicKeyHex);
 }
-add('depth-1025', refusedAsText('depth-1025', withEnvelopeMember(asText(s1), `"nested":${nested(1025)}`)), ED.publicKeyHex);
+{
+  const text = nestedTo(1025);
+  verifiesInLibrary('depth-1025', JSON.parse(text));
+  add('depth-1025', refusedAsText('depth-1025', text), ED.publicKeyHex);
+}
 const unknownSuite = build(ED, { alg: UNKNOWN_SUITE });
 add('suite-unknown-depth-1025',
   refusedAsText('suite-unknown-depth-1025', withEnvelopeMember(asText(unknownSuite), `"nested":${nested(1025)}`)), ED.publicKeyHex);
@@ -577,15 +603,13 @@ add('merkle-reversed-orientation', withTree('merkle-reversed-orientation', 2, ([
 // A three-receipt bundle built by the emitter, whose third leaf is promoted: the canonical tree.
 add('merkle-three-receipts-valid', verifiesInLibrary('merkle-three-receipts-valid', build(ED, { n: 3 })), ED.publicKeyHex);
 
-// Command lines. A tampered S1 bundle (receipt 0's signature with its last hex digit changed), and
-// the same bundle under each argument the rule makes a usage error after a bundle: --help, -h,
-// --version and -V. Two command lines printed help or a version and exited 0 on it.
-const sigFlipped = clone(s1);
-{
-  const s = sigFlipped.receipts[0].signature;
-  sigFlipped.receipts[0].signature = s.slice(0, -1) + (s.endsWith('0') ? '1' : '0');
-}
-add('s1-receipt-signature-flipped', failsInLibrary('s1-receipt-signature-flipped', sigFlipped), ED.publicKeyHex);
+// Command lines. A tampered S1 bundle (receipt 0's signature with its last hex digit changed, the
+// chain and the tree built over it, so the signature check alone refuses it), and the same bundle
+// under each argument the rule makes a usage error after a bundle: --help, -h, --version and -V. Two
+// command lines printed help or a version and exited 0 on it.
+const sigFlipped = onlyStepFails('s1-receipt-signature-flipped',
+  build(signerChanging(ED, 0, (s) => s.slice(0, -1) + (s.endsWith('0') ? '1' : '0'))), 'receipt_signatures');
+add('s1-receipt-signature-flipped', sigFlipped, ED.publicKeyHex);
 for (const id of ['usage-help-after-bundle', 'usage-h-after-bundle', 'usage-version-after-bundle', 'usage-capital-v-after-bundle']) {
   add(id, sigFlipped, ED.publicKeyHex);
 }
@@ -724,6 +748,41 @@ add('s2-bundle-s1-pin', inLibrary('s2-bundle-s1-pin', s2, ED.publicKeyHex, 'FAIL
     throw new Error('s2-degenerate-mldsa-key: the composite primitive refused the forged signature; the construction is wrong or the library refuses the key');
   }
   add('s2-degenerate-mldsa-key', inLibrary('s2-degenerate-mldsa-key', b, null, 'FAILED', 'verification'), null);
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Added on 2026-12-05 by the vector audit, each so that one check alone refuses it (in the library,
+// asserted below); corpus.json marks each "added".
+
+// A sixteenth receipt member with an ASCII name, signed: the receipt's member set in every canonical
+// order (canon-nonascii-member-names also fails the signature in a verifier that orders by code point).
+add('receipt-extra-member', onlyStepFails('receipt-extra-member',
+  build(ED, { receiptOver: (i) => (i === 0 ? { surprise: 'extra' } : {}) }), 'structural'), ED.publicKeyHex);
+// The chain: a wrong link, a timestamp earlier than the one before it, and a date that does not exist.
+// Each receipt is signed and the tree is built over it, so only the chain check can refuse it.
+add('chain-previous-hash-wrong', onlyStepFails('chain-previous-hash-wrong',
+  build(ED, { receiptOver: (i) => (i === 1 ? { previous_receipt_hash: sha256('not receipt 0') } : {}) }), 'chain_and_ordering'), ED.publicKeyHex);
+add('chain-timestamp-decreasing', onlyStepFails('chain-timestamp-decreasing',
+  build(ED, { receiptOver: (i) => (i === 1 ? { timestamp: '2026-12-03T23:59:59.000Z' } : {}) }), 'chain_and_ordering'), ED.publicKeyHex);
+add('chain-timestamp-invalid', onlyStepFails('chain-timestamp-invalid',
+  build(ED, { receiptOver: (i) => (i === 0 ? { timestamp: '2026-02-30T00:00:00.000Z' } : {}) }), 'chain_and_ordering'), ED.publicKeyHex);
+// A malformed pin under a format version this verifier does not implement: step 1 decides before
+// step 2, so a verifier without the pin's form check returns UNSUPPORTED_PROFILE. pin-uppercase and
+// pin-noncanonical-y cannot show that: there such a verifier fails the key match with the same exit.
+add('pin-uppercase-schema-unknown',
+  inLibrary('pin-uppercase-schema-unknown', { ...clone(s1), schema_version: '9.0' }, upper, 'FAILED', 'malformed'), upper);
+add('pin-noncanonical-y-schema-unknown',
+  inLibrary('pin-noncanonical-y-schema-unknown', { ...clone(s1), schema_version: '9.0' }, 'f'.repeat(64), 'FAILED', 'malformed'), 'f'.repeat(64));
+// Numbers JavaScript holds exactly, 2^53 and 1.5, each written as RFC 8785 writes it: a JavaScript
+// verifier reads back the bytes that were signed and hashed, so only the number floor (and the
+// request_id type) refuse them, where num-request-id-2pow53-plus-1 and num-request-id-fraction also
+// fail its signature check. Checked: the leaf of receipt 0 as JavaScript reads it is receipt 1's link.
+for (const [id, literal] of [['num-request-id-2pow53', '9007199254740992'], ['num-request-id-fraction-canonical', '1.5']]) {
+  const text = withNumberLiteral(literal);
+  const parsed = JSON.parse(text);
+  if (leafHash(parsed.receipts[0]) !== parsed.receipts[1].previous_receipt_hash) throw new Error(`${id}: JavaScript does not read back the hashed bytes`);
+  failsInLibrary(id, parsed);
+  add(id, text, ED.publicKeyHex);
 }
 
 // Every corpus id is generated, and nothing else.

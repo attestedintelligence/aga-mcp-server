@@ -353,7 +353,7 @@
       "rule": "section 4, step 4 (CANONICAL_CONSTRUCTION_v2 signature check)",
       "fails_at": "step 4",
       "source": "T1.1 list: non-canonical Ed25519 encodings",
-      "construction": "The two-receipt S1 bundle with the first receipt's signature scalar S replaced by S + L, the same value modulo the group order.",
+      "construction": "The two-receipt S1 bundle with the first receipt's signature scalar S replaced by S + L, the same value modulo the group order. Since 2026-12-05 the chain, the tree and the checkpoint are built over the changed signature, so the S < L check alone refuses it; before, they were built over the original and failed as well.",
       "predicted": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",
@@ -662,7 +662,7 @@
       "rule": "section 2 (S2 construction)",
       "fails_at": "step 4",
       "source": "T1.1 list: stripped components; audit F8",
-      "construction": "The S2 bundle with the ML-DSA-65 component of every signature replaced by an empty one (length 0); the Ed25519 component is kept.",
+      "construction": "The S2 bundle with the ML-DSA-65 component of the first receipt's signature replaced by an empty one (length 0); the Ed25519 component is kept. Since 2026-12-05 the chain, the tree and the checkpoint are built over that signature, so the signature check alone refuses it; before, every signature was changed after they were built, and they failed as well.",
       "predicted": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",
@@ -687,7 +687,7 @@
       "rule": "section 2 (S2 construction)",
       "fails_at": "step 4",
       "source": "T1.1 list: swapped components; audit F8",
-      "construction": "The S2 bundle with the two components of every signature in the opposite order.",
+      "construction": "The S2 bundle with the two components of the first receipt's signature in the opposite order. Since 2026-12-05 the chain, the tree and the checkpoint are built over that signature, so the signature check alone refuses it; before, every signature was changed after they were built, and they failed as well.",
       "predicted": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",
@@ -712,7 +712,7 @@
       "rule": "section 2 (stripping)",
       "fails_at": "step 4",
       "source": "T1.1 list: stripped components; audit F8, F9",
-      "construction": "A one-receipt S2 bundle relabelled as S1: the Ed25519 component of the key and of each signature replace the composite ones, and the unsigned tree and envelope are rebuilt to match. Pinned with that Ed25519 key.",
+      "construction": "A one-receipt S2 bundle relabelled as S1: the Ed25519 component of the key and of the receipt's signature replace the composite ones, and the unsigned tree and envelope are rebuilt to match. Pinned with that Ed25519 key. Since 2026-12-05 the checkpoint is signed afresh by that key (the public test seed 0x0d), so only the receipt's signature check refuses it; s2-relabel-s1-ed-half-checkpoint is the mirror. Before, both signatures were relabelled and both checks failed.",
       "predicted": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",
@@ -928,7 +928,7 @@
       "rule": "section 4, reading the text (unpaired surrogate)",
       "fails_at": "reading",
       "source": "Section 8 read of 2026-12-04, finding F3",
-      "construction": "A valid S1 bundle with two added envelope members named by the lone escapes \\ud800 and \\udbff, which Go decodes to one name.",
+      "construction": "A valid S1 bundle at format version 1.0 whose optional identity_metadata object holds two members named by the lone escapes \\ud800 and \\udbff, which Go decodes to one name. Nothing signs or checks identity_metadata, so a reader that let the names through would find a valid bundle. Until 2026-12-05 they were added envelope members, which step 4 also refuses.",
       "expected": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",
@@ -1000,17 +1000,16 @@
     {
       "id": "depth-1024-accepted",
       "added": "2026-12-04, section 8 read",
-      "rule": "section 4, reading the text (nesting)",
+      "rule": "control; section 4, reading the text (nesting)",
       "source": "Section 8 read of 2026-12-04, finding F8",
-      "construction": "A valid S1 bundle with an added envelope member holding 1024 nested arrays: the innermost is at level 1024, which reading allows. Since 2026-12-05 the envelope may have only its twelve required members and three named optional ones, so the added member is FAILED at step 4; the vector still shows that 1024 levels are read, where depth-1025 is refused while reading.",
+      "construction": "A valid S1 bundle at format version 1.0 whose optional identity_metadata object holds 1023 nested arrays: the innermost is at level 1024, which reading allows, and nothing signs or checks identity_metadata, so the bundle verifies. Until 2026-12-05 the arrays sat in an added envelope member, which step 4 refuses, so a reader that refused 1024 levels also returned FAILED; the expected cells were FAILED/1 then.",
       "expected": {
-        "runtime": "FAILED/1",
-        "aga-verify": "FAILED/1",
-        "js-reference": "FAILED/1",
-        "go-reference": "FAILED/1",
-        "go-v2": "FAILED/1"
-      },
-      "fails_at": "step 4"
+        "runtime": "VERIFIED/0",
+        "aga-verify": "VERIFIED/0",
+        "js-reference": "VERIFIED/0",
+        "go-reference": "VERIFIED/0",
+        "go-v2": "VERIFIED/0"
+      }
     },
     {
       "id": "depth-1025",
@@ -1018,7 +1017,7 @@
       "rule": "section 4, reading the text (nesting)",
       "fails_at": "reading",
       "source": "Section 8 read of 2026-12-04, finding F8",
-      "construction": "The same with 1025 nested arrays: the innermost is at level 1025.",
+      "construction": "The same with 1024 nested arrays in identity_metadata: the innermost is at level 1025, and the bundle is otherwise valid. Until 2026-12-05 the arrays sat in an added envelope member, which step 4 also refuses.",
       "expected": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",
@@ -1772,7 +1771,7 @@
       "rule": "CANONICAL_CONSTRUCTION_v2.md section 6.2; section 4, step 4",
       "fails_at": "step 4",
       "source": "Cryptographic read of 2026-12-04, finding F-09 (the bundle the usage vectors below are run on)",
-      "construction": "A valid two-receipt S1 bundle with the last hex digit of receipt 0's signature changed.",
+      "construction": "A two-receipt S1 bundle with the last hex digit of receipt 0's signature changed. Since 2026-12-05 the chain, the tree and the checkpoint are built over the changed signature, so the signature check alone refuses it; before, they were built over the original and failed as well.",
       "expected": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",
@@ -2136,6 +2135,141 @@
       "fails_at": "step 4",
       "source": "Compatibility review of 2026-12-05",
       "construction": "As envelope-python-optional-members-valid, with roughtime_attestations the string \"none\".",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "s2-relabel-s1-ed-half-checkpoint",
+      "added": "2026-12-05, vector audit",
+      "rule": "section 2 (stripping)",
+      "fails_at": "step 4",
+      "source": "Vector audit of 2026-12-05 (the checkpoint half of s2-relabel-s1-ed-half)",
+      "construction": "The mirror of s2-relabel-s1-ed-half: the receipt is signed afresh by the Ed25519 half of the composite key (the public test seed 0x0d), and the checkpoint carries the Ed25519 component of its S2 signature, relabelled S1. Pinned with that Ed25519 key.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "receipt-extra-member",
+      "added": "2026-12-05, vector audit",
+      "rule": "VERIFICATION_RULE.md section 3 (the receipt's members); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Vector audit of 2026-12-05: canon-nonascii-member-names also fails the signature in a verifier that orders member names by code point",
+      "construction": "A two-receipt S1 bundle whose first receipt has a sixteenth member, \"surprise\", signed, with the chain and the tree built over it.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "chain-previous-hash-wrong",
+      "added": "2026-12-05, vector audit",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 6.3 (the chain); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Vector audit of 2026-12-05: no vector refused by the chain check alone",
+      "construction": "A two-receipt S1 bundle whose second receipt's previous_receipt_hash is the SHA-256 of other text, signed, with the tree and the checkpoint built over it.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "chain-timestamp-decreasing",
+      "added": "2026-12-05, vector audit",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 6.3 (ordering); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Vector audit of 2026-12-05: no vector refused by the chain check alone",
+      "construction": "A two-receipt S1 bundle whose second receipt's timestamp, 2026-12-03T23:59:59.000Z, is earlier than the first's, signed, with the tree and the checkpoint built over it.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "chain-timestamp-invalid",
+      "added": "2026-12-05, vector audit",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 6.3 (the timestamp form); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Vector audit of 2026-12-05: no vector refused by the chain check alone",
+      "construction": "A two-receipt S1 bundle whose first receipt's timestamp is 2026-02-30T00:00:00.000Z, of the right form but a day that does not exist, signed, with the tree and the checkpoint built over it.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "pin-uppercase-schema-unknown",
+      "added": "2026-12-05, vector audit",
+      "rule": "section 4, step 1 before step 2 (a malformed pin)",
+      "fails_at": "step 1",
+      "source": "Vector audit of 2026-12-05: a verifier without the pin's form check fails pin-uppercase at the key match, with the same exit",
+      "construction": "The valid S1 bundle with format version 9.0, pinned with its key in uppercase hex.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "pin-noncanonical-y-schema-unknown",
+      "added": "2026-12-05, vector audit",
+      "rule": "section 4, step 1 before step 2 (a malformed pin)",
+      "fails_at": "step 1",
+      "source": "Vector audit of 2026-12-05: a verifier without the pin's form check fails pin-noncanonical-y at the key match, with the same exit",
+      "construction": "The valid S1 bundle with format version 9.0, pinned with 64 f characters (y = 2^255 - 1, at least p).",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "num-request-id-2pow53",
+      "added": "2026-12-05, vector audit",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 1 (numbers: JS-safe integers only); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Vector audit of 2026-12-05: in a JavaScript verifier num-request-id-2pow53-plus-1 also fails the signature, because JavaScript rounds it",
+      "construction": "As num-request-id-2pow53-plus-1, with request_id 9007199254740992 (2^53), which JavaScript holds exactly and RFC 8785 writes the same, so a JavaScript verifier reads back the signed and hashed bytes.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "num-request-id-fraction-canonical",
+      "added": "2026-12-05, vector audit",
+      "rule": "CANONICAL_CONSTRUCTION_v2.md section 1 (numbers: JS-safe integers only); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Vector audit of 2026-12-05: in a JavaScript verifier num-request-id-fraction (1.50) also fails the signature",
+      "construction": "As num-request-id-fraction, with request_id written 1.5, as RFC 8785 writes it, so a JavaScript verifier reads back the signed and hashed bytes.",
       "expected": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",

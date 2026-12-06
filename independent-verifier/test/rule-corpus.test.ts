@@ -49,7 +49,7 @@ describe('capability probe', () => {
 
 describe('aga-verify meets the rule on the negative corpus', () => {
   it('runs every vector the corpus lists, with aga-verify marked as needing ML-DSA in node:crypto', () => {
-    expect(corpus.vectors.length).toBe(118);
+    expect(corpus.vectors.length).toBe(127);
     expect(corpus.verifiers.find((x) => x.id === 'aga-verify')?.needs).toBe('node-mldsa');
   });
   for (const v of corpus.vectors) {
