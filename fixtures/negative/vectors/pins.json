@@ -116,5 +116,14 @@
   "s2-degenerate-mldsa-key": null,
   "envelope-python-optional-members-valid": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
   "envelope-python-optional-members-filled-valid": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
-  "envelope-optional-member-wrong-type": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+  "envelope-optional-member-wrong-type": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "s2-relabel-s1-ed-half-checkpoint": "91a28a0b74381593a4d9469579208926afc8ad82c8839b7644359b9eba9a4b3a",
+  "receipt-extra-member": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "chain-previous-hash-wrong": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "chain-timestamp-decreasing": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "chain-timestamp-invalid": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "pin-uppercase-schema-unknown": "EA4A6C63E29C520ABEF5507B132EC5F9954776AEBEBE7B92421EEA691446D22C",
+  "pin-noncanonical-y-schema-unknown": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "num-request-id-2pow53": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "num-request-id-fraction-canonical": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
 }
