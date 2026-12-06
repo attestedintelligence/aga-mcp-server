@@ -458,6 +458,8 @@ export class GovernanceProxy extends EventEmitter {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body,
+        // Never follow a redirect: the governed call goes to the configured upstream or nowhere (PF-17 f).
+        redirect: 'error',
         signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
       });
       if (notification) { await resp.body?.cancel(); return; }
@@ -486,7 +488,14 @@ export class GovernanceProxy extends EventEmitter {
 
   private respond(socket: net.Socket, msg: Record<string, unknown>): void {
     if (socket.destroyed) return;
-    const ok = socket.write(JSON.stringify(msg) + '\n');
+    // A reply is one line of at most MAX_MESSAGE_BYTES, newline included. An upstream reply that was
+    // accepted at the limit, or that grows when re-serialised (1e20 is written out in full), would
+    // otherwise trip the slow-reader cap below and drop the connection with no answer (PF-17 f).
+    let line = JSON.stringify(msg) + '\n';
+    if (Buffer.byteLength(line, 'utf8') > MAX_MESSAGE_BYTES) {
+      line = JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: 'Response exceeds the proxy byte limit' }, id: msg.id ?? null }) + '\n';
+    }
+    const ok = socket.write(line);
     // Backpressure: a client that does not read its responses must not grow the outbound buffer without
     // bound (slow-reader memory-exhaustion DoS). If the socket's write buffer is backed up past the cap,
     // drop the connection rather than accumulate.

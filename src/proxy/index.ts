@@ -23,6 +23,7 @@ import { GovernanceProxy } from './server.js';
 import { parseUnambiguousJson } from './strict-json.js';
 import { PROFILES, resolveProfile, auditOnlyWarningBanner } from './profiles.js';
 import type { ToolPolicy } from './types.js';
+import { parsePidFile } from './pid.js';
 import {
   ProxyControlServer, DEFAULT_CONTROL_PORT,
   writeControlFile, removeControlFile, exportBundleToFile, ExportUnavailableError,
@@ -56,7 +57,7 @@ program
   .option('-p, --port <port>', 'Proxy port', '18800')
   .option('--host <host>', 'Listener address; non-loopback exposure requires separate access controls', '127.0.0.1')
   .option('--control-port <port>', 'Loopback-only control port for out-of-process export/status (127.0.0.1)', String(DEFAULT_CONTROL_PORT))
-  .option('--upstream <command>', 'Downstream MCP server command (stdio)')
+  .option('--upstream <command>', 'Downstream MCP server command (stdio); split on whitespace, with no quoting, so no argument may contain a space')
   .option('--upstream-url <url>', 'Downstream MCP server URL (HTTP)')
   .option('--profile <name>', 'Policy profile: permissive, standard, restrictive', 'permissive')
   .option('--policy <path>', 'Custom policy JSON file')
@@ -180,7 +181,7 @@ program
   .option('-p, --port <port>', 'Proxy port', '18800')
   .option('--host <host>', 'Listener address; non-loopback exposure requires separate access controls', '127.0.0.1')
   .option('--control-port <port>', 'Loopback-only control port (127.0.0.1)', String(DEFAULT_CONTROL_PORT))
-  .option('--upstream <command>', 'Downstream MCP server command (stdio)')
+  .option('--upstream <command>', 'Downstream MCP server command (stdio); split on whitespace, with no quoting, so no argument may contain a space')
   .option('--upstream-url <url>', 'Downstream MCP server URL (HTTP)')
   .option('--profile <name>', 'Policy profile', 'permissive')
   .option('--policy <path>', 'Custom policy JSON file')
@@ -201,7 +202,12 @@ program
       console.log('No running proxy found');
       return;
     }
-    const pid = parseInt(fs.readFileSync(pidFile, 'utf-8').trim(), 10);
+    const pid = parsePidFile(fs.readFileSync(pidFile, 'utf-8'));
+    if (pid === null) {
+      console.log('The PID file does not hold a valid process id; nothing was signalled. Remove it by hand: ' + pidFile);
+      process.exitCode = 1;
+      return;
+    }
     try {
       process.kill(pid, 'SIGTERM');
       console.log(`Sent SIGTERM to proxy (PID ${pid})`);
@@ -223,8 +229,9 @@ program
     } else {
       const pidFile = getPidFile();
       if (fs.existsSync(pidFile)) {
-        const pid = parseInt(fs.readFileSync(pidFile, 'utf-8').trim(), 10);
+        const pid = parsePidFile(fs.readFileSync(pidFile, 'utf-8'));
         try {
+          if (pid === null) throw new Error('invalid pid file');
           process.kill(pid, 0); // Check if alive
           console.log(JSON.stringify({ running: true, pid }, null, 2));
         } catch {
