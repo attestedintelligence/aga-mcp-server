@@ -24,8 +24,10 @@
  *   - verdict line: exactly one ("OVERALL: <verdict>", or for aga-proxy verify a line that begins with
  *     the verdict), naming the verdict its exit code means; after a usage error, no line says VERIFIED;
  *   - failing steps: on VERIFIED no FAIL line and at least one PASS line; on exit 3 FAIL lines only for
- *     suite_support or format_version_support; on exit 4 only for allow_list; on exit 1 at least one FAIL
- *     line and every one a step of the rule step the vector's "fails_at" names (reading, step 1, step 4);
+ *     suite_support or format_version_support; on exit 4 only for allow_list or, for a pin of another
+ *     suite, gateway_key_match; on exit 1 at least one FAIL
+ *     line and every one a step of the rule step the vector's "fails_at" names (reading, step 1, step 4),
+ *     never verifier_exception, which names no check, only that step 4 threw;
  *   - metadata line: exactly one "suite class: ...; key trust: ...; time evidence: ...; continuity: ...";
  *     on VERIFIED the suite class is that of the bundle's suite (corpus.json "suite_classes") and the key
  *     trust is pinned exactly when a pin was given; on any other verdict the key trust is none.
@@ -49,7 +51,7 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createPublicKey } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -79,7 +81,7 @@ for (const name of ['--vectors', '--results', '--only', '--runtime-cli', '--aga-
 const MLDSA65_SPKI_PREFIX = Buffer.from('308207b2300b0609608648016503040312038207a100', 'hex');
 const NODE_HAS_MLDSA = (() => {
   try {
-    const k = createPublicKey({ key: Buffer.concat([MLDSA65_SPKI_PREFIX, Buffer.alloc(1952)]), format: 'der', type: 'spki' });
+    const k = createPublicKey({ key: Buffer.concat([MLDSA65_SPKI_PREFIX, Buffer.alloc(1952, 1)]), format: 'der', type: 'spki' });
     return k.asymmetricKeyType === 'ml-dsa-65';
   } catch { return false; }
 })();
@@ -107,16 +109,20 @@ for (const v of corpus.vectors) {
   }
 }
 // The output contract (see the header). A vector with a FAILED/1 cell names the rule step that
-// decides it; the step names each verifier prints for that rule step are these.
+// decides it; the step names each verifier prints for that rule step are these. verifier_exception
+// is not one: it is what a verifier prints when step 4 threw, whatever threw, so a crash for another
+// reason would read as the expected refusal. A held verifier that prints it differs from the rule.
 const STEP_SETS = {
   reading: ['unambiguous_json'],
   'step 1': ['suite_identifier', 'format_version', 'gateway_key_match'],
   'step 4': ['structural', 'envelope_consistency', 'one_suite', 'proof_shape', 'receipt_signatures',
-    'chain_and_ordering', 'merkle_and_bijection', 'signed_checkpoint', 'gateway_key_match', 'verifier_exception'],
+    'chain_and_ordering', 'merkle_and_bijection', 'signed_checkpoint', 'gateway_key_match'],
 };
 // At step 1 on a malformed pin, a verifier may also print its structural diagnostic of the bundle.
 const STEP1_DIAGNOSTIC = 'structural';
-const EXIT_STEPS = { 3: ['suite_support', 'format_version_support'], 4: ['allow_list'] };
+// Exit 4 has two causes (VERIFICATION_RULE.md section 6): a suite outside the allow-list, failed at
+// allow_list, and a pin that is a key of another suite, failed where the pin is judged.
+const EXIT_STEPS = { 3: ['suite_support', 'format_version_support'], 4: ['allow_list', 'gateway_key_match'] };
 const VERDICT_WORD = { 0: 'VERIFIED', 1: 'FAILED', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
 const TIME_EVIDENCE = ['signer clock', 'service-asserted', 'third-party'];
 const SUITE_CLASSES = corpus.suite_classes;
@@ -132,6 +138,12 @@ for (const v of corpus.vectors) {
     process.exit(1);
   }
 }
+// Every vector the corpus lists has its file, checked before anything is built or run. A missing file
+// would reach each verifier as a path it cannot read, which some report as FAILED/1, the expected cell
+// of most vectors.
+const isFile = (p) => { try { return statSync(p).isFile(); } catch { return false; } };
+const absent = corpus.vectors.map((v) => v.id).filter((id) => !isFile(join(VECTORS, `${id}.json`)));
+if (absent.length) { console.error(`vectors: no file for ${absent.join(', ')}`); process.exit(1); }
 // Tracked output gaps: key "verifier|vector|kind"; "needed" is set when the output shows the gap.
 const GAP_KINDS = ['verdict', 'step', 'metadata'];
 const GAPS = new Map();
@@ -161,6 +173,8 @@ const expectedFor = (v, id) => {
 };
 const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8'));
 const work = mkdtempSync(join(tmpdir(), 'aga-negative-run-'));
+// The built Go verifiers live here only for this run (the mutation job runs this script once per patch).
+process.on('exit', () => rmSync(work, { recursive: true, force: true }));
 
 const selected = (id) => !ONLY || ONLY.includes(id);
 const goReference = join(work, 'verify-go');

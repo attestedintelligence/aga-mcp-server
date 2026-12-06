@@ -4,11 +4,12 @@
  * with a control that verifies, so a check cannot pass by rejecting everything.
  * The cross-verifier vectors for the same cases are in fixtures/negative/.
  */
+import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { SepGateway } from '../../src/sep/bundle.js';
 import { signerFromSeed, type SepSigner } from '../../src/sep/crypto.js';
-import { hybridSignerFromSeeds } from '../../src/sep/hybrid.js';
-import { ALG_ED25519, ALG_HYBRID } from '../../src/sep/profiles.js';
+import { hybridSignerFromSeeds, encodeComposite, verifyHybrid } from '../../src/sep/hybrid.js';
+import { ALG_ED25519, ALG_HYBRID, validPublicKeyForProfile, verifyForProfile } from '../../src/sep/profiles.js';
 import { verifySepBundle, verifySepBundleText, parseAllowList, ALLOW_LISTS } from '../../src/sep/verify.js';
 import { parseUnambiguousJson } from '../../src/sep/strict-json.js';
 import { parseUnambiguousJson as proxyParse } from '../../src/proxy/strict-json.js';
@@ -33,8 +34,16 @@ describe('controls', () => {
     expect(v1).toMatchObject({ verdict: 'VERIFIED', suiteClass: 'classical', keyTrust: 'pinned', timeEvidence: 'signer-clock', continuity: 'not-applicable' });
     expect(v1.reason).toBeUndefined();
     const v2 = verifySepBundle(build(HY), HY.publicKeyHex);
-    expect(v2).toMatchObject({ verdict: 'VERIFIED', suiteClass: 'post-quantum', keyTrust: 'pinned' });
+    expect(v2).toMatchObject({ verdict: 'VERIFIED', suiteClass: 'hybrid', keyTrust: 'pinned' });
     expect(verifySepBundle(build(ED)).keyTrust).toBe('none');
+  });
+  it('issuerVerified is true only on a VERIFIED verdict, even when the envelope key equals the pin', () => {
+    expect(verifySepBundle(build(ED), ED.publicKeyHex).issuerVerified).toBe(true);
+    const b = build(ED);
+    const s: string = b.receipts[0].signature;
+    b.receipts[0].signature = s.slice(0, -1) + (s.endsWith('0') ? '1' : '0');
+    const r = verifySepBundle(b, ED.publicKeyHex);
+    expect(r).toMatchObject({ verdict: 'FAILED', issuerVerified: false, keyTrust: 'none' });
   });
 });
 
@@ -62,9 +71,9 @@ describe('format versions (rule section 3)', () => {
 
 describe('the allow-list (rule section 4, step 3)', () => {
   it('an implemented suite outside it is FAILED with reason policy', () => {
-    const r = verifySepBundle(build(ED), undefined, { allow: ALLOW_LISTS['post-quantum'] });
+    const r = verifySepBundle(build(ED), undefined, { allow: ALLOW_LISTS['hybrid-only'] });
     expect(r).toMatchObject({ verdict: 'FAILED', reason: 'policy' });
-    expect(verifySepBundle(build(HY), undefined, { allow: ALLOW_LISTS['post-quantum'] }).verdict).toBe('VERIFIED');
+    expect(verifySepBundle(build(HY), undefined, { allow: ALLOW_LISTS['hybrid-only'] }).verdict).toBe('VERIFIED');
   });
   it('does not turn an unimplemented suite into a policy failure, nor admit it', () => {
     const b = build(ED); b.algorithm = 'X-Unregistered-SHA256-JCS';
@@ -72,9 +81,19 @@ describe('the allow-list (rule section 4, step 3)', () => {
     expect(verifySepBundle(build(HY), undefined, { supportedProfiles: [ALG_ED25519], allow: [ALG_ED25519] }).verdict)
       .toBe('UNSUPPORTED_PROFILE');
   });
+  it('a suite list that is not an array of strings is a usage error, never a substring match', () => {
+    expect(verifySepBundle(build(ED), ED.publicKeyHex, { allow: [ALG_ED25519] }).verdict).toBe('VERIFIED');
+    // The S2 identifier contains the S1 identifier, so a string would admit S1 through `includes`.
+    expect(() => verifySepBundle(build(ED), ED.publicKeyHex, { allow: ALG_HYBRID as any })).toThrow(TypeError);
+    expect(() => verifySepBundle(build(ED), ED.publicKeyHex, { supportedProfiles: ALG_HYBRID as any })).toThrow(TypeError);
+    expect(() => verifySepBundle(build(ED), ED.publicKeyHex, { allow: [42] as any })).toThrow(TypeError);
+  });
   it('parses the shorthands and explicit lists, and refuses malformed ones', () => {
     expect(parseAllowList('legacy-ok')).toEqual([ALG_ED25519, ALG_HYBRID]);
-    expect(parseAllowList('post-quantum')).toEqual([ALG_HYBRID]);
+    expect(parseAllowList('hybrid-only')).toEqual([ALG_HYBRID]);
+    // The shorthand before version 2 of the rule is refused, though it has the form of a suite identifier.
+    expect(parseAllowList('post-quantum')).toBeNull();
+    expect(parseAllowList('post-quantum-x')).toEqual(['post-quantum-x']);
     expect(parseAllowList(`${ALG_ED25519},${ALG_HYBRID}`)).toEqual([ALG_ED25519, ALG_HYBRID]);
     for (const bad of ['', 'legacy ok', `${ALG_ED25519},`, ',x']) expect(parseAllowList(bad)).toBeNull();
   });
@@ -108,10 +127,18 @@ describe('proof shapes (step 4)', () => {
 
 describe('pins (rule section 5)', () => {
   it('a pin that is not a well-formed key of the suite is FAILED before anything is verified', () => {
-    for (const [signer, pin] of [[ED, 'not-a-key'], [ED, ED.publicKeyHex.toUpperCase()], [HY, ED.publicKeyHex]] as const) {
+    for (const [signer, pin] of [[ED, 'not-a-key'], [ED, ED.publicKeyHex.toUpperCase()], [HY, ED.publicKeyHex.slice(0, 63)]] as const) {
       const r = verifySepBundle(build(signer), pin);
       expect(r).toMatchObject({ verdict: 'FAILED', reason: 'malformed', issuerVerified: false });
       expect(r.summary).toContain('invalid');
+    }
+  });
+
+  it('a pin that is a well-formed key of the other suite is a policy failure, exit 4', () => {
+    for (const [signer, pin] of [[HY, ED.publicKeyHex], [ED, HY.publicKeyHex]] as const) {
+      const r = verifySepBundle(build(signer), pin);
+      expect(r).toMatchObject({ verdict: 'FAILED', reason: 'policy', issuerVerified: false });
+      expect(r.summary).toContain('not of the bundle');
     }
   });
   it('a well-formed pin of another key is FAILED at gateway_key_match', () => {
@@ -160,5 +187,35 @@ describe('the unambiguous parser', () => {
     // A lone surrogate in a signed value is refused before step 1, whatever the signature covers.
     const text = JSON.stringify(build(ED)).replace('"reason":"', '"reason":"\\ud800');
     expect(verifySepBundleText(text)).toMatchObject({ verdict: 'FAILED', reason: 'malformed' });
+  });
+});
+
+describe('degenerate ML-DSA-65 keys (rule section 5)', () => {
+  // The composite key's hex: 8 length characters, then the ML-DSA-65 key (64 of rho, 3840 of t1),
+  // then 8 length characters and the Ed25519 key.
+  const withT1 = (t1: string) => HY.publicKeyHex.slice(0, 72) + t1 + HY.publicKeyHex.slice(3912);
+  it('a key whose t1 is all zero is not well-formed; one non-zero t1 byte is', () => {
+    expect(validPublicKeyForProfile(ALG_HYBRID, HY.publicKeyHex)).toBe(true);
+    expect(validPublicKeyForProfile(ALG_HYBRID, withT1('0'.repeat(3840)))).toBe(false);
+    expect(validPublicKeyForProfile(ALG_HYBRID, withT1('0'.repeat(3838) + '01'))).toBe(true);
+  });
+
+  it('the signature check refuses that key too; the composite primitive alone accepts the forgery', () => {
+    // FIPS 204 Algorithm 8 with z = 0 and h = 0, built as fixtures/negative/generate.mjs builds it.
+    const shake = (d: Uint8Array, n: number) => createHash('shake256', { outputLength: n }).update(d).digest();
+    const msg = '{"decision":"PERMITTED"}';
+    const ml = Buffer.concat([Buffer.alloc(32, 0x0b), Buffer.alloc(1920)]);
+    const mu = shake(Buffer.concat([shake(ml, 64), Buffer.from([0, 0]), Buffer.from(msg, 'utf8')]), 64);
+    const z = Buffer.concat(Array.from({ length: 640 }, () => Buffer.from([0x00, 0x00, 0x08, 0x00, 0x80])));
+    const forged = Buffer.concat([shake(Buffer.concat([mu, Buffer.alloc(768)]), 48), z, Buffer.alloc(61)]);
+    const ed = signerFromSeed(new Uint8Array(32).fill(0x0d));
+    const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
+    const pub = hex(encodeComposite(ml, Buffer.from(ed.publicKeyHex, 'hex')));
+    const sig = hex(encodeComposite(forged, Buffer.from(ed.sign(msg), 'hex')));
+    // Control: the primitive, which does not look at the key's form, accepts it.
+    expect(verifyHybrid(pub, msg, sig)).toBe(true);
+    expect(verifyForProfile(ALG_HYBRID, pub, msg, sig)).toBe(false);
+    // Control: a real key and its signature pass the same check.
+    expect(verifyForProfile(ALG_HYBRID, HY.publicKeyHex, msg, HY.sign(msg))).toBe(true);
   });
 });

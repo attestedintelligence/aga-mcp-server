@@ -741,7 +741,7 @@ describe('Group 6: Policy-Gated Disclosure', () => {
         { claim_id: 'data.moderate', sensitivity: 'S2_MODERATE' as const, substitutes: ['data.low'], inference_risks: [], permitted_modes: ['REVEAL_MIN' as const, 'REVEAL_FULL' as const] },
         { claim_id: 'data.high', sensitivity: 'S3_HIGH' as const, substitutes: ['data.moderate', 'data.low'], inference_risks: [], permitted_modes: [] },
         { claim_id: 'data.critical', sensitivity: 'S4_CRITICAL' as const, substitutes: ['data.moderate', 'data.low'], inference_risks: [], permitted_modes: [] },
-        { claim_id: 'data.inferred', sensitivity: 'S2_MODERATE' as const, substitutes: [], inference_risks: ['data.critical'], permitted_modes: ['REVEAL_FULL'] },
+        { claim_id: 'data.inferred', sensitivity: 'S2_MODERATE' as const, substitutes: [], inference_risks: ['data.critical'], permitted_modes: ['REVEAL_FULL' as const] },
       ],
       substitution_rules: [],
     };

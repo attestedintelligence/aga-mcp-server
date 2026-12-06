@@ -265,9 +265,10 @@ program
 /** Commander option parser for verify's --pin and --allow. Commander would take the next argument as
  *  the value even when it is another option, and would let a later value replace an earlier one; both
  *  are usage errors (exit 2) under VERIFICATION_RULE.md section 6, as in the other verifiers' CLIs.
- *  No pin and no allow-list can begin with "--", so refusing that prefix loses nothing. */
+ *  An argument that begins with "-" is an option, and no pin and no allow-list begins with "-", so
+ *  refusing that prefix loses nothing. */
 function onlyOnce(value: string, previous: string | undefined): string {
-  if (value.startsWith('--')) throw new InvalidArgumentError('needs a value');
+  if (value.startsWith('-')) throw new InvalidArgumentError('needs a value');
   if (previous !== undefined) throw new InvalidArgumentError('given more than once');
   return value;
 }
@@ -276,7 +277,7 @@ program
   .command('verify <bundle>')
   .description('Verify an SEP evidence bundle offline under VERIFICATION_RULE.md (suites Ed25519-SHA256-JCS and ML-DSA-65+Ed25519-SHA256-JCS). Pass --pin <key> to also prove provenance against a key obtained independently.')
   .option('--pin <hex>', "expected signing key, obtained independently: the suite's full public key in lowercase hex (64 characters for Ed25519-SHA256-JCS, 3984 for ML-DSA-65+Ed25519-SHA256-JCS)", onlyOnce)
-  .option('--allow <list>', 'accepted suites: legacy-ok (both, the default), post-quantum, or comma-separated suite identifiers', onlyOnce)
+  .option('--allow <list>', 'accepted suites: legacy-ok (both, the default), hybrid-only, or comma-separated suite identifiers', onlyOnce)
   // VERIFICATION_RULE.md section 6: a usage error (no bundle, an unknown option, an option without
   // its value or given twice, a malformed --allow) is exit 2.
   .exitOverride((err) => { process.exit(err.exitCode === 0 ? 0 : 2); })
@@ -289,14 +290,27 @@ program
     const { verifySepBundleText, parseAllowList } = await import('../sep/index.js');
     const allow = parseAllowList(opts.allow ?? 'legacy-ok');
     if (allow === null) {
-      console.error('Usage error: --allow must be legacy-ok, post-quantum, or comma-separated suite identifiers');
+      console.error('Usage error: --allow must be legacy-ok, hybrid-only, or comma-separated suite identifiers');
       process.exit(2);
+    }
+    // Every FAILED verdict carries the metadata line (VERIFICATION_RULE.md section 6), an unreadable
+    // file's too. Bytes that are not UTF-8 fail the reading clause (section 4), whose step is unambiguous_json.
+    const noTrust = 'suite class: unknown; key trust: none; time evidence: signer clock; continuity: not applicable (the present format does not link checkpoints)';
+    let bytes: Buffer;
+    try {
+      bytes = fs.readFileSync(bundlePath);
+    } catch (e) {
+      console.log(`FAILED: could not read the bundle (${e instanceof Error ? e.message : String(e)})`);
+      console.log(noTrust);
+      process.exit(1);
     }
     let raw: string;
     try {
-      raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(bundlePath));
-    } catch (e) {
-      console.error(`Could not read the bundle as UTF-8: ${e}`);
+      raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      console.log('FAIL  unambiguous_json');
+      console.log('\nFAILED: the bundle is not UTF-8');
+      console.log(noTrust);
       process.exit(1);
     }
     const result = verifySepBundleText(raw, opts.pin, { allow });
@@ -359,9 +373,58 @@ export { evaluate, resetRateLimits } from './evaluator.js';
 export { PROFILES, PERMISSIVE, STANDARD, RESTRICTIVE } from './profiles.js';
 export type { ToolPolicy, ToolConstraint, ToolCallDecision, ProxyConfig } from './types.js';
 
+/** VERIFICATION_RULE.md section 6 for `aga-proxy verify`, applied to the raw arguments before
+ *  commander reads them, with the same contract as aga-verify, the JavaScript reference and both Go
+ *  verifiers. Commander alone would differ: it treats --version and -V as program options anywhere,
+ *  splits a cluster such as -hh into two flags, takes --allow=x, and reads a lone "-" as a path; help
+ *  or the version would then print and exit 0 with a bundle given. Here:
+ *  - no option comes before `verify`;
+ *  - before "--", the only options are --pin <key>, --allow <list>, and --help, -h or --version, the
+ *    last three only when they are the one argument; anything else that begins with "-" (-V, a
+ *    cluster such as -hh, a lone "-") is an unknown option;
+ *  - no option value begins with "-";
+ *  - after "--" every argument is a bundle path.
+ *  The equals forms --pin=<key> and --allow=<list> stay accepted, as in earlier releases of this
+ *  command (the other four verifiers do not take them; that is a usage error there, never exit 0).
+ *  Every refusal is a usage error, exit 2. Returns the refusal's message, or null; exported for tests. */
+export function verifyArgumentsRefusal(argv: readonly string[]): string | null {
+  const at = argv.findIndex((a) => !a.startsWith('-'));
+  if (at === -1 || argv[at] !== 'verify') return null;
+  if (at > 0) return `${argv[0]} before verify: options go after the command`;
+  const rest = argv.slice(1);
+  const end = rest.indexOf('--');
+  const options = end === -1 ? rest : rest.slice(0, end);
+  for (let i = 0; i < options.length; i++) {
+    const a = options[i];
+    if (!a.startsWith('-')) continue;
+    if (a === '--pin' || a === '--allow') {
+      const value = options[++i];
+      if (value === undefined) return `${a} needs a value`;
+      if (value.startsWith('-')) return `${a} needs a value, and no option value begins with "-"`;
+      continue;
+    }
+    const eq = /^(--pin|--allow)=(.*)$/s.exec(a);
+    if (eq) {
+      if (eq[2].startsWith('-')) return `${eq[1]} needs a value, and no option value begins with "-"`;
+      continue;
+    }
+    if (a === '--help' || a === '-h' || a === '--version') {
+      if (rest.length !== 1) return `${a} stands alone: with a bundle or another option it is a usage error`;
+      continue;
+    }
+    return `unknown option: ${a}`;
+  }
+  return null;
+}
+
 // Only parse CLI if run directly
 const isDirectRun = process.argv[1]?.includes('proxy') || process.argv[1]?.includes('aga-proxy');
 if (isDirectRun) {
+  const refusal = verifyArgumentsRefusal(process.argv.slice(2));
+  if (refusal !== null) {
+    console.error(`error: ${refusal}`);
+    process.exit(2);
+  }
   program.parseAsync().catch((err) => {
     console.error(err);
     process.exit(1);

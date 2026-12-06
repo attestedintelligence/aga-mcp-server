@@ -119,7 +119,7 @@ The MCP tool exports a canonical SEP bundle. Acquire the pinned verifier while o
 # Published verifier CLI. Obtain and authenticate the expected key outside the bundle before running.
 npx -y @attested-intelligence/aga-verify@2.2.3 evidence-bundle.json --pubkey <gateway-public-key>
 
-# Or, from a clone of this repo, the zero-dependency reference verifier, which applies VERIFICATION_RULE.md (Node 18+; a post-quantum bundle needs Node 24.6.0+ and is UNSUPPORTED_PROFILE, exit 3, below it):
+# Or, from a clone of this repo, the zero-dependency reference verifier, which applies VERIFICATION_RULE.md (Node 18+; a hybrid ML-DSA-65+Ed25519 bundle needs Node 24.6.0+ and is UNSUPPORTED_PROFILE, exit 3, below it):
 node aga-receipt-spec/verify/verify-sep.mjs evidence-bundle.json --pubkey <gateway-public-key>
 ```
 
@@ -214,7 +214,7 @@ Because the default (`permissive`) is audit-only, starting with an `audit_only` 
 
 ## Verification _(canonical SEP 3.0; normative §6 algorithm in `aga-receipt-spec/verify/verify-sep.mjs`)_
 
-`VERIFICATION_RULE.md` fixes what a verifier decides around these steps. The JavaScript and Go reference verifiers in this repository apply it, and the runtime and `aga-verify` do from their first releases after 3.6.7 and 2.2.3. The bundle is read as strict UTF-8 JSON in which no object repeats a member name. A malformed suite identifier, an absent or malformed `schema_version`, or a pin that is not a well-formed key of the bundle's suite is FAILED (exit 1). A well-formed suite or format version the verifier does not implement is UNSUPPORTED_PROFILE (exit 3). A suite outside the relying party's allow-list (`--allow`: `legacy-ok`, the default, accepts both suites; `post-quantum` accepts only the composite) is FAILED for policy (exit 4). Then the six steps run, with every receipt and the checkpoint in the envelope's suite and every Merkle proof carrying exactly its five members:
+`VERIFICATION_RULE.md` fixes what a verifier decides around these steps. The JavaScript and Go reference verifiers in this repository apply it, and the runtime and `aga-verify` do from their first releases after 3.6.7 and 2.2.3. The bundle is read as strict UTF-8 JSON in which no object repeats a member name. A malformed suite identifier, an absent or malformed `schema_version`, or a pin that is not a well-formed key of the bundle's suite is FAILED (exit 1). A well-formed suite or format version the verifier does not implement is UNSUPPORTED_PROFILE (exit 3). A suite outside the relying party's allow-list (`--allow`: `legacy-ok`, the default, accepts both suites; `hybrid-only` accepts only the composite; `post-quantum` is a usage error) is FAILED for policy (exit 4). Then the six steps run, with every receipt and the checkpoint in the envelope's suite and every Merkle proof carrying exactly its five members:
 
 1. **Structural floor** - Bundle declares a suite the verifier implements (Ed25519-SHA256-JCS or ML-DSA-65+Ed25519-SHA256-JCS), public key well-formed for it (for Ed25519, all small-order encodings + non-canonical `y ≥ p` rejected; for the composite, the length-prefixed ML-DSA-65 and Ed25519 keys, the Ed25519 one held to the same test), `receipts.length > 0`, proof count = receipt count
 2. **Receipt Signatures** - Ed25519, or both components of the composite, over JCS-profile canonical JSON, sorted-key (signature field excluded)

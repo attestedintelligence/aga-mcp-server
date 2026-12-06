@@ -10,9 +10,11 @@
  *   5. one output gap listed that the output does not show (no metadata line on s1-valid-pinned),
  *      gated: must exit 1 and report the gap as no longer applying.
  * Then aga-verify's column (`npm run build` in independent-verifier/ first) as built, which must pass,
- * and three runs through a wrapper that keeps its exit code but changes its output, gated, each of
+ * and four runs through a wrapper that keeps its exit code but changes its output, gated, each of
  * which must exit 1 and report cells that differ: 6. the metadata line removed; 7. "OVERALL: VERIFIED"
- * printed as "OVERALL: FAILED"; 8. trailing text after each FAIL step name.
+ * printed as "OVERALL: FAILED"; 8. trailing text after each FAIL step name; 9. "FAIL verifier_exception"
+ * (what a verifier prints when step 4 threw) in place of "FAIL structural", which must be reported on
+ * each of the five number vectors, so a crash cannot pass as their refusal.
  *
  *   node fixtures/negative/gate-control.mjs --vectors <dir>
  */
@@ -119,7 +121,16 @@ if (!existsSync(AGA_VERIFY_CLI)) {
     wrapper('suffixed-step-line', "(s, NL) => s.split(NL).map((l) => (l.trim().startsWith('FAIL ') ? `${l} (detail)` : l)).join(NL)")]);
   check('aga-verify printing a FAIL line with trailing text fails the gate', suffixed.status === 1 && differing(suffixed) >= 1
     && /step line not of the form/.test(suffixed.stdout), `exit ${suffixed.status}; ${differing(suffixed)} cells differ`);
+  // What a crash in step 4 prints, in place of the structural refusal of the number vectors: the gate
+  // must not read it as their refusal.
+  const crashed = run('crashed-step-4', null, ['--only', 'aga-verify', '--aga-verify-cli',
+    wrapper('crashed-step-4', "(s, NL) => s.split(NL).map((l) => l.replace(/^(\\s*FAIL\\s+)structural$/, '$1verifier_exception')).join(NL)")]);
+  const numberVectors = committed.vectors.filter((v) => v.id.startsWith('num-') && v.fails_at === 'step 4').map((v) => v.id);
+  const unreported = numberVectors.filter((id) => !crashed.stdout.includes(`\`${id}\`, aga-verify: FAIL step verifier_exception is not a step of step 4`));
+  check('aga-verify printing FAIL verifier_exception (step 4 threw) fails the gate on each number vector', crashed.status === 1
+    && numberVectors.length === 5 && unreported.length === 0,
+  `exit ${crashed.status}; ${differing(crashed)} cells differ; ${numberVectors.length} number vectors, unreported: ${unreported.join(', ') || 'none'}`);
 }
 
 if (bad > 0) { console.error(`gate control: ${bad} check(s) do not hold`); process.exit(1); }
-console.log('gate control: the gate passes the committed corpus and fails a changed or deleted cell, a wrong rule step, a stale output gap, a missing metadata line and a verdict line that contradicts the exit code');
+console.log('gate control: the gate passes the committed corpus and fails a changed or deleted cell, a wrong rule step, a stale output gap, a missing metadata line, a verdict line that contradicts the exit code, a step line with trailing text and a refusal read from a caught exception');

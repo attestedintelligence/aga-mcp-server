@@ -53,20 +53,23 @@
 // unreadable bundle to a FAILED line and exit 1 (D8). Exit codes: 0 VERIFIED,
 // 1 FAILED, 2 usage error, 3 UNSUPPORTED_PROFILE, 4 FAILED for policy.
 //
-// Canonicalization is byte-identical to the engine `canonicalize`: objects emit
-// {"key":value,...} with keys sorted lexicographically; arrays preserve order;
-// scalars use JSON encoding without HTML-escaping; an INTEGRAL number is emitted
-// as its shortest integer form (JCS/RFC 8785, T2: "2", never "2.0"/"2e0"),
-// matching JS JSON.stringify for the all-integer SEP numeric fields, while a
-// non-integral number keeps its source literal. It is DEPTH-BOUNDED at
-// MAX_CANON_DEPTH=100: input nested
-// deeper trips a controlled panic that D6 turns into FAILED (anti-DoS).
+// Canonicalization is byte-identical to the engine `canonicalize` (RFC 8785): objects
+// emit {"key":value,...} with keys sorted by UTF-16 code units; arrays preserve order;
+// strings are written by encodeJSONString as JSON.stringify writes them; a number must be
+// a JS-safe integer and is emitted in its shortest integer form ("2", never "2.0" or
+// "2e0"), and any other number panics, which D6 turns into FAILED. It is DEPTH-BOUNDED
+// at MAX_CANON_DEPTH=100: input nested deeper trips a controlled panic that D6 turns
+// into FAILED (anti-DoS). Signed bodies are flat, so a valid bundle never nears it.
 //
-// Library:  result := VerifySepBundle(bundle, &pinnedHex)            (allow-list legacy-ok)
-//           result := VerifyWithRule(bundle, &pinnedHex, allowList)
-// CLI:      go run verify.go <bundle.json> [--pubkey <key>] [--allow <list>]
-//           prints PASS/FAIL per step, "OVERALL: <verdict>", the suite class, key
-//           trust, time evidence and continuity, and exits 0|1|3|4 (2 on usage).
+// Library, with the allow-list legacy-ok or a given one:
+//
+//	result := VerifySepBundle(bundle, &pinnedHex)
+//	result := VerifyWithRule(bundle, &pinnedHex, allowList)
+//
+// Command line, which prints PASS or FAIL per step, "OVERALL: <verdict>", the suite
+// class, key trust, time evidence and continuity, and exits 0, 1, 3 or 4 (2 on usage):
+//
+//	go run verify.go <bundle.json> [--pubkey <key>] [--allow <list>]
 package main
 
 import (
@@ -79,12 +82,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"os"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -95,12 +100,12 @@ const (
 )
 
 // suiteClass reports each implemented suite's class (rule section 6).
-var suiteClass = map[string]string{suiteS1: "classical", suiteS2: "post-quantum"}
+var suiteClass = map[string]string{suiteS1: "classical", suiteS2: "hybrid"}
 
 // allowLists are the named allow-lists of rule section 4; legacy-ok is the default.
 var allowLists = map[string][]string{
-	"legacy-ok":    {suiteS1, suiteS2},
-	"post-quantum": {suiteS2},
+	"legacy-ok":   {suiteS1, suiteS2},
+	"hybrid-only": {suiteS2},
 }
 
 // formatVersions are the registered format versions (rule section 3).
@@ -119,9 +124,14 @@ func isWellFormedFormatVersion(v interface{}) bool {
 	return ok && len(s) <= 16 && formatVersionRe.MatchString(s)
 }
 
-// parseAllowList reads legacy-ok, post-quantum, or comma-separated well-formed suite
+// parseAllowList reads legacy-ok, hybrid-only, or comma-separated well-formed suite
 // identifiers; ok is false when the list is malformed.
 func parseAllowList(spec string) ([]string, bool) {
+	// post-quantum was the S2 shorthand before version 2 of the rule; it is now a usage error
+	// (section 4), not a suite identifier, so no option calls the hybrid post-quantum.
+	if spec == "post-quantum" {
+		return nil, false
+	}
 	if l, named := allowLists[spec]; named {
 		return l, true
 	}
@@ -226,7 +236,7 @@ func canonRec(v interface{}, depth int) string {
 		for k := range t {
 			keys = append(keys, k)
 		}
-		sort.Strings(keys) // lexicographic, matching Object.keys().sort()
+		sort.Slice(keys, func(i, j int) bool { return lessUTF16(keys[i], keys[j]) }) // as Object.keys().sort()
 		parts := make([]string, len(keys))
 		for i, k := range keys {
 			parts[i] = encodeJSONString(k) + ":" + canonRec(t[k], depth+1)
@@ -240,11 +250,39 @@ func canonRec(v interface{}, depth int) string {
 	}
 }
 
+// lessUTF16 orders two strings by their UTF-16 code units, as JavaScript's sort does and RFC 8785
+// section 3.2.3 requires. Byte order (sort.Strings) differs for a character above U+FFFF against
+// one from U+E000 to U+FFFF: "\U0001F600" (UTF-16 D83D DE00) sorts before "ﬁ" here.
+func lessUTF16(a, b string) bool {
+	ua, ub := utf16.Encode([]rune(a)), utf16.Encode([]rune(b))
+	for i := 0; i < len(ua) && i < len(ub); i++ {
+		if ua[i] != ub[i] {
+			return ua[i] < ub[i]
+		}
+	}
+	return len(ua) < len(ub)
+}
+
 // maxSafeInteger is Number.MAX_SAFE_INTEGER = 2^53 - 1. A JS-safe integer is an
 // integer whose absolute value does not exceed this: the exact set JS's
 // Number.isSafeInteger accepts and the exact set that round-trips identically
 // through JSON.parse (IEEE-754 double) on every stack.
 const maxSafeInteger = 9007199254740991 // 2^53 - 1
+
+// numberFloorPanic is the floor's panic value, so verifyBundle's recover can tell it from any other
+// panic: the structural check's type table refuses the same number first, and that failure is
+// reported; any other panic is reported as verifier_exception.
+type numberFloorPanic string
+
+// structuralFailed reports whether the structural check ran and failed.
+func structuralFailed(steps []Step) bool {
+	for _, s := range steps {
+		if s.Name == "structural" && !s.OK {
+			return true
+		}
+	}
+	return false
+}
 
 // normalizeNumber implements the T2 (JCS / RFC 8785) integral-number rule for a
 // json.Number's source literal AND the R3 safe-integer floor. If the value is a
@@ -259,7 +297,7 @@ func normalizeNumber(lit string) string {
 	// safe-integer range on the exact integer value (no float rounding on this path).
 	if i, err := strconv.ParseInt(lit, 10, 64); err == nil {
 		if i > maxSafeInteger || i < -maxSafeInteger {
-			panic("canon: integer literal exceeds Number.MAX_SAFE_INTEGER")
+			panic(numberFloorPanic("canon: integer literal exceeds Number.MAX_SAFE_INTEGER"))
 		}
 		return strconv.FormatInt(i, 10)
 	}
@@ -270,7 +308,7 @@ func normalizeNumber(lit string) string {
 	// ErrRange) fails closed, matching JS Infinity/isSafeInteger rejection.
 	f, err := strconv.ParseFloat(lit, 64)
 	if err != nil {
-		panic("canon: number literal is non-finite or unparseable as a float64")
+		panic(numberFloorPanic("canon: number literal is non-finite or unparseable as a float64"))
 	}
 	return safeIntegerFormat(f)
 }
@@ -283,36 +321,54 @@ func normalizeNumber(lit string) string {
 // runs before the int64 conversion, int64(f) is always well-defined here.
 func safeIntegerFormat(f float64) string {
 	if f > maxSafeInteger || f < -maxSafeInteger {
-		panic("canon: number is not a JS-safe integer (out of range or non-finite)")
+		panic(numberFloorPanic("canon: number is not a JS-safe integer (out of range or non-finite)"))
 	}
 	if f != float64(int64(f)) {
-		panic("canon: number is not a JS-safe integer (non-integral)")
+		panic(numberFloorPanic("canon: number is not a JS-safe integer (non-integral)"))
 	}
 	return strconv.FormatInt(int64(f), 10)
 }
 
-// encodeJSONString emits a JSON string literal WITHOUT HTML escaping, matching
-// JS JSON.stringify for the ASCII SEP fields and preserving raw UTF-8 for
-// unicode (the engine relies on JS JSON.stringify, which does not escape
-// <, >, & and emits non-ASCII verbatim).
+// encodeJSONString writes a JSON string as RFC 8785 section 3.2.2.2 does, which is
+// what JS JSON.stringify writes for a well-formed string: the quotation mark and the
+// backslash escaped, the five control characters with a short escape written that way
+// (\b \f \n \r \t), every other character below U+0020 as \u00xx in lowercase hex,
+// and every other character as its UTF-8 bytes (so <, >, &, U+2028 and U+2029 are
+// written as they are). The string comes from the strict UTF-8 reader, so it holds
+// no invalid UTF-8 and no unpaired surrogate.
 func encodeJSONString(s string) string {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	// Encode appends a trailing newline; trim it.
-	_ = enc.Encode(s)
-	out := buf.Bytes()
-	if n := len(out); n > 0 && out[n-1] == '\n' {
-		out = out[:n-1]
+	const hexDigits = "0123456789abcdef"
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 {
+				b.WriteString(`\u00`)
+				b.WriteByte(hexDigits[r>>4])
+				b.WriteByte(hexDigits[r&0xf])
+			} else {
+				b.WriteRune(r)
+			}
+		}
 	}
-	// Go's encoding/json ALWAYS escapes U+2028/U+2029 (LINE/PARAGRAPH SEPARATOR) even with
-	// SetEscapeHTML(false) (no flag disables it); JS JSON.stringify and Python json.dumps emit them
-	// verbatim per RFC 8785/JCS. Un-escape the 6-byte ASCII escape sequence (0x5c is the ASCII
-	// backslash, then u 2 0 2 8/9) back to the raw 3-byte UTF-8 char so the canon is byte-identical
-	// across stacks. A literal backslash in data is emitted doubled, so only genuine separators match.
-	out = bytes.ReplaceAll(out, []byte{0x5c, 'u', '2', '0', '2', '8'}, []byte{0xe2, 0x80, 0xa8})
-	out = bytes.ReplaceAll(out, []byte{0x5c, 'u', '2', '0', '2', '9'}, []byte{0xe2, 0x80, 0xa9})
-	return string(out)
+	b.WriteByte('"')
+	return b.String()
 }
 
 // ---------------------------------------------------------------------------
@@ -338,6 +394,61 @@ func nodeHash(leftHex, rightHex string) string {
 		return ""
 	}
 	return shaHex(append(append([]byte{}, l...), r...))
+}
+
+// canonicalTree is the tree of §5 over the recomputed leaves (an odd node is promoted, never
+// duplicated): its root and, for each index, the siblings and directions of that leaf's canonical
+// proof. A bundle's proofs must equal these: a proof that walks to some other root its checkpoint
+// signs (padding, a hidden subtree, a duplicated odd node, a reversed orientation) is not the
+// bundle's tree.
+func canonicalTree(leaves []string) (string, [][]string, [][]string) {
+	if len(leaves) == 0 {
+		return "", nil, nil
+	}
+	levels := [][]string{leaves}
+	for len(levels[len(levels)-1]) > 1 {
+		level := levels[len(levels)-1]
+		next := make([]string, 0, (len(level)+1)/2)
+		for i := 0; i < len(level); i += 2 {
+			if i+1 < len(level) {
+				next = append(next, nodeHash(level[i], level[i+1]))
+			} else {
+				next = append(next, level[i]) // promote odd
+			}
+		}
+		levels = append(levels, next)
+	}
+	sibs := make([][]string, len(leaves))
+	dirs := make([][]string, len(leaves))
+	for leafIndex := range leaves {
+		sibs[leafIndex], dirs[leafIndex] = []string{}, []string{}
+		index := leafIndex
+		for depth := 0; depth < len(levels)-1; depth++ {
+			level := levels[depth]
+			if index%2 == 1 {
+				sibs[leafIndex] = append(sibs[leafIndex], level[index-1])
+				dirs[leafIndex] = append(dirs[leafIndex], "left")
+			} else if index+1 < len(level) {
+				sibs[leafIndex] = append(sibs[leafIndex], level[index+1])
+				dirs[leafIndex] = append(dirs[leafIndex], "right")
+			}
+			index /= 2
+		}
+	}
+	return levels[len(levels)-1][0], sibs, dirs
+}
+
+// sameStrings reports whether list is exactly want: the same length, each element the same string.
+func sameStrings(list []interface{}, want []string) bool {
+	if len(list) != len(want) {
+		return false
+	}
+	for i, v := range list {
+		if s, ok := v.(string); !ok || s != want[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // strip returns a shallow copy of m without field f (mirrors engine `strip`).
@@ -505,10 +616,19 @@ func splitCompositeKey(h string) (mlHex, edHex string, ok bool) {
 }
 
 // wellFormedCompositeKey: the composite key of rule section 2 in lowercase hex, whose
-// Ed25519 component meets the Ed25519 condition (rule section 5).
+// Ed25519 component meets the Ed25519 condition (rule section 5) and whose ML-DSA-65
+// component is not degenerate.
 func wellFormedCompositeKey(h string) bool {
-	_, ed, ok := splitCompositeKey(h)
-	return ok && wellFormedKey(ed)
+	ml, ed, ok := splitCompositeKey(h)
+	return ok && !degenerateMLDSAKey(ml) && wellFormedKey(ed)
+}
+
+// degenerateMLDSAKey reports whether an ML-DSA-65 public key (hex) has t1 all zero. The key is
+// rho (32 bytes) then t1 (1920 bytes); with t1 = 0, z = 0 and h = 0 give a signature on any
+// message computable from the key alone (FIPS 204, Algorithm 8), so that one encoding is
+// refused. It is not a strength test (rule section 5): other t1 values admit the same signature.
+func degenerateMLDSAKey(mlHex string) bool {
+	return strings.Trim(mlHex[64:], "0") == ""
 }
 
 // compositeSigOk verifies a composite signature: the ML-DSA-65 component (pure ML-DSA,
@@ -516,7 +636,7 @@ func wellFormedCompositeKey(h string) bool {
 func compositeSigOk(pubHex, msg, sigHex string) bool {
 	const s = 2 * mldsa.MLDSA65SignatureSize
 	mlKeyHex, edKeyHex, ok := splitCompositeKey(pubHex)
-	if !ok || !wellFormedKey(edKeyHex) {
+	if !ok || degenerateMLDSAKey(mlKeyHex) || !wellFormedKey(edKeyHex) {
 		return false
 	}
 	if !isHex(sigHex, compositeSigHexLen) || sigHex[0:8] != sigMLDSALen || sigHex[8+s:16+s] != sigEdLen {
@@ -714,7 +834,7 @@ type Result struct {
 	Note           string // why a step 1 to 3 verdict was reached
 	IssuerVerified bool
 	Pinned         bool
-	SuiteClass     string // "classical", "post-quantum", or "" for a suite this verifier does not know
+	SuiteClass     string // "classical", "hybrid", or "" for a suite this verifier does not know
 	KeyTrust       string // "pinned" only for a VERIFIED bundle whose key equals the pin; else "none"
 	Steps          []Step
 }
@@ -763,12 +883,128 @@ func structuralOK(bundle map[string]interface{}, s suite) bool {
 	pub, _ := asString(bundle["public_key"])
 	receipts, _ := asSlice(bundle["receipts"])
 	proofs, _ := asSlice(bundle["merkle_proofs"])
-	if !s.keyOK(pub) || len(receipts) == 0 || len(proofs) != len(receipts) {
+	if !s.keyOK(pub) || !envelopeMembersOK(bundle) || len(receipts) == 0 || len(proofs) != len(receipts) {
 		return false
 	}
 	for _, r := range receipts {
 		m, _ := asMap(r)
-		if !hasExactKeys(m, sepReceiptFields) {
+		if !hasExactKeys(m, sepReceiptFields) || !flatMembers(m) || !typedMembers(m, receiptTypes) {
+			return false
+		}
+	}
+	return true
+}
+
+// sepEnvelopeFields is the envelope's required member set (VERIFICATION_RULE.md section 3). The
+// members are checked at step 4 only, so a bundle of a format version this verifier does not
+// implement still gets UNSUPPORTED_PROFILE.
+var sepEnvelopeFields = []string{
+	"schema_version", "bundle_id", "algorithm", "generated_at", "gateway_id", "public_key", "policy_reference",
+	"receipts", "merkle_root", "merkle_proofs", "checkpoint", "offline_capable",
+}
+
+// envelopeMembersOK reports whether the envelope has every required member and, besides them, only
+// the three optional members the published Python emitter writes, each of the type it writes:
+// roughtime_attestations an array, batch_metadata and identity_metadata an object or null. None of
+// them is signed or read.
+func envelopeMembersOK(m map[string]interface{}) bool {
+	required := make(map[string]bool, len(sepEnvelopeFields))
+	for _, k := range sepEnvelopeFields {
+		if _, ok := m[k]; !ok {
+			return false
+		}
+		required[k] = true
+	}
+	for k, v := range m {
+		if required[k] {
+			continue
+		}
+		switch k {
+		case "roughtime_attestations":
+			if _, ok := v.([]interface{}); !ok {
+				return false
+			}
+		case "batch_metadata", "identity_metadata":
+			if _, ok := v.(map[string]interface{}); !ok && v != nil {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// isSafeIntegerValue reports whether v is a number whose value is an integer of magnitude at most
+// 2^53 - 1, as Number.isSafeInteger does after JSON.parse. It does not depend on the width of int.
+func isSafeIntegerValue(v interface{}) bool {
+	var f float64
+	switch t := v.(type) {
+	case json.Number:
+		if i, err := t.Int64(); err == nil {
+			return i <= maxSafeInteger && i >= -maxSafeInteger
+		}
+		g, err := t.Float64()
+		if err != nil {
+			return false
+		}
+		f = g
+	case float64:
+		f = t
+	default:
+		return false
+	}
+	return f >= -maxSafeInteger && f <= maxSafeInteger && f == math.Trunc(f) // NaN fails the first test
+}
+
+func isStringValue(v interface{}) bool { _, ok := v.(string); return ok }
+
+func isHex64OrEmpty(v interface{}) bool {
+	s, ok := v.(string)
+	return ok && (s == "" || isHex(s, 64))
+}
+
+func isHex64Value(v interface{}) bool {
+	s, ok := v.(string)
+	return ok && isHex(s, 64)
+}
+
+// receiptTypes and checkpointTypes give the exact type of each signed member (VERIFICATION_RULE.md
+// section 3), as the emitter writes it. request_id may also be a safe integer. The receipt
+// timestamp's grammar is checked with the chain.
+var receiptTypes = map[string]func(interface{}) bool{
+	"receipt_id": isStringValue, "receipt_version": func(v interface{}) bool { s, ok := v.(string); return ok && s == "1.0" },
+	"algorithm": isStringValue, "timestamp": isStringValue,
+	"request_id": func(v interface{}) bool { return v == nil || isStringValue(v) || isSafeIntegerValue(v) },
+	"method":     isStringValue, "tool_name": isStringValue,
+	"decision": func(v interface{}) bool { s, ok := v.(string); return ok && (s == "PERMITTED" || s == "DENIED") },
+	"reason":   isStringValue, "policy_reference": isStringValue, "arguments_hash": isHex64OrEmpty,
+	"previous_receipt_hash": isHex64OrEmpty, "gateway_id": isStringValue, "public_key": isStringValue,
+	"signature": isStringValue,
+}
+
+var checkpointTypes = map[string]func(interface{}) bool{
+	"algorithm": isStringValue, "gateway_id": isStringValue, "generated_at": validTimestamp,
+	"head_leaf_hash": isHex64Value, "leaf_count": isSafeIntegerValue, "merkle_root": isHex64Value,
+	"signature": isStringValue,
+}
+
+func typedMembers(m map[string]interface{}, types map[string]func(interface{}) bool) bool {
+	for k, ok := range types {
+		if !ok(m[k]) {
+			return false
+		}
+	}
+	return true
+}
+
+// flatMembers reports whether no member of a signed body (a receipt, the checkpoint) is an object
+// or an array. A nested value would be canonicalized by key order, where implementations have
+// differed, and no member of the format holds one.
+func flatMembers(m map[string]interface{}) bool {
+	for _, v := range m {
+		switch v.(type) {
+		case map[string]interface{}, []interface{}:
 			return false
 		}
 	}
@@ -803,7 +1039,15 @@ func VerifyWithRule(v interface{}, expectedPublicKey *string, allow []string) Re
 	}
 	s, implemented := suites[alg]
 	if implemented && pinned && !s.keyOK(*expectedPublicKey) {
+		// A well-formed key of another registered suite is not malformed: the relying party pinned a
+		// key of a suite the bundle is not signed under, a policy failure (exit 4).
 		r := decided("FAILED", "malformed", "gateway_key_match", fmt.Sprintf("the pin is invalid: not a well-formed public key of suite %q", alg))
+		for _, other := range []string{suiteS1, suiteS2} {
+			if other != alg && suites[other].keyOK(*expectedPublicKey) {
+				r = decided("FAILED", "policy", "gateway_key_match", fmt.Sprintf("the pin is a public key of suite %q, not of the bundle's suite %q", other, alg))
+				break
+			}
+		}
 		r.Steps = []Step{{Name: "structural", OK: structuralOK(bundle, s)}, {Name: "gateway_key_match", OK: false}}
 		return r
 	}
@@ -915,9 +1159,21 @@ func validTimestamp(v interface{}) bool {
 // depth-bounded canon tripping on a depth-bomb, D7) is recovered and mapped to
 // a FAILED verdict, never propagated to the caller.
 func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, expectedPublicKey *string) (res Result) {
-	// D6/D7: catch ALL panics and return FAILED instead of crashing.
+	var steps []Step
+	add := func(name string, ok bool) bool {
+		steps = append(steps, Step{Name: name, OK: ok})
+		return ok
+	}
+
+	// D6/D7: catch ALL panics and return FAILED instead of crashing. The floor's panic on a number
+	// the structural check had already refused is reported as that check's failure; any other
+	// panic is reported as verifier_exception.
 	defer func() {
 		if r := recover(); r != nil {
+			reported := []Step{{Name: "verifier_exception", OK: false}}
+			if _, floor := r.(numberFloorPanic); floor && structuralFailed(steps) {
+				reported = steps
+			}
 			res = Result{
 				Verdict:        "FAILED",
 				Reason:         "verification",
@@ -925,16 +1181,10 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 				Pinned:         expectedPublicKey != nil,
 				SuiteClass:     suiteClass[bundleAlgo],
 				KeyTrust:       "none",
-				Steps:          []Step{{Name: "verifier_exception", OK: false}},
+				Steps:          reported,
 			}
 		}
 	}()
-
-	var steps []Step
-	add := func(name string, ok bool) bool {
-		steps = append(steps, Step{Name: name, OK: ok})
-		return ok
-	}
 
 	// Extract receipts / proofs / public key with engine-faithful coercion.
 	var receipts []map[string]interface{}
@@ -959,8 +1209,11 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 			}
 		}
 	}
-	pub, _ := asString(bundle["public_key"])
-	bundleGatewayID, _ := asString(bundle["gateway_id"])
+	// Every member read below as a string is read with its type checked: a member of another type,
+	// or a missing one, fails the step that reads it. It never reads as "" (which would equal
+	// another missing member, or the first receipt's empty previous_receipt_hash).
+	pub, pubOK := asString(bundle["public_key"])
+	bundleGatewayID, bundleGatewayIDOK := asString(bundle["gateway_id"])
 	cp, cpIsMap := asMap(bundle["checkpoint"])
 
 	// §6.1 structural floor, incl. STRICT receipt schema (D1): every receipt must
@@ -980,24 +1233,24 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 	// One suite: every receipt and the checkpoint name the envelope's suite.
 	oneSuite := len(receipts) > 0 && cpIsMap
 	for _, r := range receipts {
-		if ra, _ := asString(r["algorithm"]); r == nil || ra != bundleAlgo {
+		if ra, raOK := asString(r["algorithm"]); r == nil || !raOK || ra != bundleAlgo {
 			oneSuite = false
 		}
 	}
-	if ca, _ := asString(cp["algorithm"]); ca != bundleAlgo {
+	if ca, caOK := asString(cp["algorithm"]); !caOK || ca != bundleAlgo {
 		oneSuite = false
 	}
 	add("one_suite", oneSuite)
 
 	// §6.2 receipt signatures
-	recSigs := len(receipts) > 0
+	recSigs := len(receipts) > 0 && pubOK
 	for _, r := range receipts {
 		if r == nil {
 			recSigs = false
 			continue
 		}
-		sig, _ := asString(r["signature"])
-		if !su.sigOK(pub, canon(strip(r, "signature")), sig) {
+		sig, sigOK := asString(r["signature"])
+		if !sigOK || !su.sigOK(pub, canon(strip(r, "signature")), sig) {
 			recSigs = false
 		}
 	}
@@ -1032,8 +1285,10 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 		if i > 0 {
 			expectPrev = leaves[i-1]
 		}
-		prev, _ := asString(r["previous_receipt_hash"]) // missing -> "" (|| '' in engine)
-		if prev != expectPrev {
+		// The first receipt's previous_receipt_hash is the empty STRING: null, false, 0 or a missing
+		// member is not.
+		prev, prevOK := asString(r["previous_receipt_hash"])
+		if !prevOK || prev != expectPrev {
 			chain = false
 		}
 		if !validTimestamp(r["timestamp"]) {
@@ -1041,8 +1296,8 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 			havePrev = false // no usable anchor for the next receipt's ordering
 			continue
 		}
-		tsStr, _ := asString(r["timestamp"]) // validTimestamp guarantees string
-		if havePrev && tsStr < prevTs {      // lexicographic; EQUAL allowed
+		tsStr := r["timestamp"].(string) // validTimestamp has checked that it is a string
+		if havePrev && tsStr < prevTs {  // lexicographic; EQUAL allowed
 			chain = false
 		}
 		prevTs = tsStr
@@ -1055,6 +1310,20 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 	root := ""
 	rootSet := false
 	merkle := len(proofs) == len(receipts) && len(proofs) > 0
+	// The canonical tree over the recomputed leaves, built only when every receipt is present.
+	allReceipts := len(receipts) > 0
+	for _, r := range receipts {
+		if r == nil {
+			allReceipts = false
+		}
+	}
+	var treeRoot string
+	var treeSibs, treeDirs [][]string
+	if allReceipts {
+		treeRoot, treeSibs, treeDirs = canonicalTree(leaves)
+	} else {
+		merkle = false
+	}
 	seen := map[int]struct{}{}
 	for _, p := range proofs {
 		if p == nil {
@@ -1076,13 +1345,16 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 			recomputed = "" // null in engine
 			merkle = false
 		}
-		leafHashField, _ := asString(p["leaf_hash"])
-		if recomputed == "" || recomputed != leafHashField {
+		leafHashField, leafHashOK := asString(p["leaf_hash"])
+		if !leafHashOK || recomputed == "" || recomputed != leafHashField {
 			merkle = false
 		}
 		// walk siblings/directions
 		cur := leafHashField
-		sibs, _ := asSlice(p["siblings"])
+		sibs, sibsIsArr := asSlice(p["siblings"])
+		if !sibsIsArr {
+			merkle = false
+		}
 		dirs, dirsIsArr := asSlice(p["directions"])
 		// C1 MERKLE DIRECTIONS STRICTNESS: directions is UNSIGNED, so a rewritten
 		// token like "right"->"RIGHT" must not silently walk to the correct root via
@@ -1115,6 +1387,12 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 		if !dirsWellFormed || !sibsWellFormed {
 			merkle = false
 		}
+		// The proof is the canonical proof for its index: its siblings and directions, in order.
+		if idx < 0 || idx >= len(treeSibs) || !sameStrings(sibs, treeSibs[idx]) || !sameStrings(dirs, treeDirs[idx]) {
+			merkle = false
+		}
+		// The walk reads siblings and directions unchecked: when any is not a string,
+		// sibsWellFormed or dirsWellFormed above has already failed this step.
 		for j := 0; j < len(sibs); j++ {
 			sib, _ := asString(sibs[j])
 			dir := ""
@@ -1128,8 +1406,8 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 			}
 		}
 		// D4: the proof's own claimed merkle_root must equal what it walks to.
-		claimedRoot, _ := asString(p["merkle_root"])
-		if claimedRoot != cur {
+		claimedRoot, claimedRootOK := asString(p["merkle_root"])
+		if !claimedRootOK || claimedRoot != cur {
 			merkle = false
 		}
 		if !rootSet {
@@ -1140,6 +1418,9 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 		}
 	}
 	// bijection: seen covers exactly 0..N-1
+	if !rootSet || root != treeRoot { // the one root is the canonical tree's root
+		merkle = false
+	}
 	bijection := len(seen) == len(receipts)
 	for n := range seen {
 		if !(n >= 0 && n < len(receipts)) {
@@ -1152,17 +1433,18 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 	// fields AND algorithm == the envelope's suite, then signature + root/count/head
 	// binding.
 	cpOK := false
-	if cpIsMap && hasExactKeys(cp, sepCheckpointFields) {
-		cpAlgo, _ := asString(cp["algorithm"])
-		sig, _ := asString(cp["signature"])
-		mr, _ := asString(cp["merkle_root"])
-		hlh, _ := asString(cp["head_leaf_hash"])
+	if cpIsMap && hasExactKeys(cp, sepCheckpointFields) && flatMembers(cp) && typedMembers(cp, checkpointTypes) {
+		cpAlgo, cpAlgoOK := asString(cp["algorithm"])
+		sig, sigOK := asString(cp["signature"])
+		mr, mrOK := asString(cp["merkle_root"])
+		hlh, hlhOK := asString(cp["head_leaf_hash"])
 		lc, lcOK := numToInt(cp["leaf_count"])
 		lastLeaf := ""
 		if len(leaves) > 0 {
 			lastLeaf = leaves[len(leaves)-1]
 		}
-		cpOK = cpAlgo == bundleAlgo &&
+		cpOK = cpAlgoOK && sigOK && mrOK && hlhOK && pubOK &&
+			cpAlgo == bundleAlgo &&
 			su.sigOK(pub, canon(strip(cp, "signature")), sig) &&
 			rootSet && mr == root &&
 			lcOK && lc == len(receipts) &&
@@ -1173,28 +1455,29 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 	// §6.5b envelope consistency (D5): per-receipt identity + the UNSIGNED envelope
 	// must agree with the signed/recomputed values, so nothing outside the signed
 	// objects can mislead a consumer that reads the envelope.
-	envelopeOK := len(receipts) > 0
+	envelopeOK := len(receipts) > 0 && pubOK && bundleGatewayIDOK
 	for _, r := range receipts {
 		if r == nil {
 			envelopeOK = false
 			continue
 		}
-		rPub, _ := asString(r["public_key"])
-		if rPub != pub { // every receipt signed under the bundle key
+		rPub, rPubOK := asString(r["public_key"])
+		if !rPubOK || rPub != pub { // every receipt signed under the bundle key
 			envelopeOK = false
 		}
-		rGw, _ := asString(r["gateway_id"])
-		if rGw != bundleGatewayID { // receipts <-> envelope gateway_id
+		rGw, rGwOK := asString(r["gateway_id"])
+		if !rGwOK || rGw != bundleGatewayID { // receipts <-> envelope gateway_id
 			envelopeOK = false
 		}
 	}
-	cpGatewayID := ""
-	cpGeneratedAt := ""
+	cpGatewayID, cpGatewayIDOK := "", false
+	cpGeneratedAt, cpGeneratedAtOK := "", false
 	if cpIsMap {
-		cpGatewayID, _ = asString(cp["gateway_id"])
-		cpGeneratedAt, _ = asString(cp["generated_at"])
-	} else {
-		envelopeOK = false // no checkpoint object => cannot agree with envelope
+		cpGatewayID, cpGatewayIDOK = asString(cp["gateway_id"])
+		cpGeneratedAt, cpGeneratedAtOK = asString(cp["generated_at"])
+	}
+	if !cpGatewayIDOK || !cpGeneratedAtOK { // no checkpoint object, or a member that is not a string
+		envelopeOK = false
 	}
 	if cpGatewayID != bundleGatewayID { // checkpoint <-> envelope gateway_id
 		envelopeOK = false
@@ -1203,12 +1486,12 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 	// (equal by construction). This closes an unsigned-envelope generated_at lie.
 	// bundle_id / schema_version / policy_reference / offline_capable are NOT bound
 	// (no signed counterpart; documented residual).
-	bundleGeneratedAt, _ := asString(bundle["generated_at"])
-	if bundleGeneratedAt != cpGeneratedAt {
+	bundleGeneratedAt, bundleGeneratedAtOK := asString(bundle["generated_at"])
+	if !bundleGeneratedAtOK || bundleGeneratedAt != cpGeneratedAt {
 		envelopeOK = false
 	}
-	bundleMerkleRoot, _ := asString(bundle["merkle_root"])
-	if !rootSet || bundleMerkleRoot != root { // envelope merkle_root <-> recomputed
+	bundleMerkleRoot, bundleMerkleRootOK := asString(bundle["merkle_root"])
+	if !bundleMerkleRootOK || !rootSet || bundleMerkleRoot != root { // envelope merkle_root <-> recomputed
 		envelopeOK = false
 	}
 	add("envelope_consistency", envelopeOK)
@@ -1230,97 +1513,156 @@ func verifyBundle(bundle map[string]interface{}, bundleAlgo string, su suite, ex
 	if verdict == "VERIFIED" && issuerVerified {
 		keyTrust = "pinned"
 	}
-	return Result{Verdict: verdict, Reason: reason, IssuerVerified: issuerVerified, Pinned: pinned,
+	// The issuer is verified only by a VERIFIED bundle: a matching key on a bundle that fails proves nothing.
+	return Result{Verdict: verdict, Reason: reason, IssuerVerified: verdict == "VERIFIED" && issuerVerified, Pinned: pinned,
 		SuiteClass: suiteClass[bundleAlgo], KeyTrust: keyTrust, Steps: steps}
 }
 
-// numToInt converts a json.Number (or rare float64) to an int, requiring an
-// integral value. Mirrors the engine's strict === against an integer count.
+// numToInt converts a json.Number (or rare float64) to an int. It requires an integral value that
+// is a JS-safe integer, as the engine's strict === against an integer count does, and that this
+// build's int can hold: on a 32-bit build int has 32 bits, and a value it cannot hold is refused,
+// never truncated (4294967296 would otherwise read as 0). A float is range-checked before any
+// conversion, so the conversion is always defined. "3.0" reads as 3, as JSON.parse reads it.
 func numToInt(v interface{}) (int, bool) {
+	var f float64
 	switch t := v.(type) {
 	case json.Number:
-		i, err := t.Int64()
-		if err != nil {
-			// Could be a float literal like "3.0"; reject (engine uses === on int).
-			f, ferr := t.Float64()
-			if ferr != nil || f != float64(int64(f)) {
+		if i, err := t.Int64(); err == nil {
+			if i > maxSafeInteger || i < -maxSafeInteger || i > math.MaxInt || i < math.MinInt {
 				return 0, false
 			}
-			return int(int64(f)), true
+			return int(i), true
 		}
-		return int(i), true
-	case float64:
-		if t != float64(int64(t)) {
+		g, err := t.Float64()
+		if err != nil {
 			return 0, false
 		}
-		return int(int64(t)), true
+		f = g
+	case float64:
+		f = t
 	default:
 		return 0, false
 	}
+	if !(f >= -maxSafeInteger && f <= maxSafeInteger) || f != math.Trunc(f) { // NaN fails the first test
+		return 0, false
+	}
+	i := int64(f)
+	if i > math.MaxInt || i < math.MinInt {
+		return 0, false
+	}
+	return int(i), true
 }
 
 // ---------------------------------------------------------------------------
 // CLI (VERIFICATION_RULE.md section 6)
 // ---------------------------------------------------------------------------
 
-const usageLine = "usage: verify-sep <bundle.json> [--pubkey <key>] [--allow legacy-ok|post-quantum|<suite>[,<suite>]]"
+const usageLine = "usage: verify-sep <bundle.json> [--pubkey <key>] [--allow legacy-ok|hybrid-only|<suite>[,<suite>]]\n" +
+	"       verify-sep [--pubkey <key>] [--allow <list>] -- <bundle.json>\n" +
+	"       verify-sep --help | --version"
+
+const helpText = usageLine + "\n\n" +
+	"--  ends the options: the next argument is the bundle path even if it begins with \"-\".\n\n" +
+	"Exit codes (VERIFICATION_RULE.md section 6): 0 VERIFIED; 1 FAILED; 2 usage error (--help, -h or\n" +
+	"--version with any other argument is one); 3 UNSUPPORTED_PROFILE; 4 FAILED because the suite is\n" +
+	"not in --allow, or because the pin is a key of another suite than the bundle's. --help, -h or\n" +
+	"--version alone exits 0."
 
 func usage(msg string) {
 	fmt.Fprintf(os.Stderr, "error: %s\n%s\n", msg, usageLine)
 	os.Exit(2)
 }
 
-// A usage error (exit 2) is no bundle, an unknown option, an option without its value or
-// given twice, a malformed --allow, or a second bundle. Everything on the read/parse/verify
-// path ends in a verdict (D8): an unreadable or malformed bundle and a malformed pin are
-// FAILED (exit 1), never a silent downgrade to an integrity-only check.
-func main() {
-	args := os.Args[1:]
-	var file string
-	var pubkey, allowSpec *string
+// cliArgs is what the command line asks for.
+type cliArgs struct {
+	file      string
+	pubkey    *string
+	allowSpec *string
+	help      bool
+	version   bool
+}
+
+// parseArgs reads the command line. Its error is a usage error (exit 2): --help, -h or --version
+// given with any other argument (alone, each prints and exits 0, so exit 0 after a bundle means
+// VERIFIED and nothing else); an unknown option, which is any other argument that begins with "-"
+// before "--"; an option without its value (no value begins with "-") or given twice; no bundle,
+// or a second one. "--" ends the options: an argument after it is a bundle path, even "--version".
+func parseArgs(args []string) (cliArgs, error) {
+	var c cliArgs
+	haveFile := false
+	options := true
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
+		case !options || !strings.HasPrefix(a, "-"):
+			if haveFile {
+				return c, errors.New("expected one bundle file")
+			}
+			c.file, haveFile = a, true
+		case a == "--":
+			options = false
+		case a == "--help" || a == "-h" || a == "--version":
+			if len(args) != 1 {
+				return c, errors.New(a + " stands alone: with a bundle or another option it is a usage error")
+			}
+			c.version = a == "--version"
+			c.help = !c.version
 		case a == "--pubkey" || a == "--allow":
-			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
-				usage(a + " needs a value")
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return c, errors.New(a + " needs a value")
 			}
 			v := args[i+1]
 			i++
 			if a == "--pubkey" {
-				if pubkey != nil {
-					usage("--pubkey given twice")
+				if c.pubkey != nil {
+					return c, errors.New("--pubkey given twice")
 				}
-				pubkey = &v
+				c.pubkey = &v
 			} else {
-				if allowSpec != nil {
-					usage("--allow given twice")
+				if c.allowSpec != nil {
+					return c, errors.New("--allow given twice")
 				}
-				allowSpec = &v
+				c.allowSpec = &v
 			}
-		case strings.HasPrefix(a, "--"):
-			usage("unknown option " + a)
 		default:
-			if file != "" {
-				usage("expected one bundle file")
-			}
-			file = a
+			return c, errors.New("unknown option " + a)
 		}
 	}
-	if file == "" {
-		usage("no bundle given")
+	if !c.help && !c.version && c.file == "" {
+		return c, errors.New("no bundle given")
 	}
+	return c, nil
+}
+
+// A usage error (exit 2) is what parseArgs refuses, or a malformed --allow. Everything on the
+// read/parse/verify path ends in a verdict (D8): an unreadable or malformed bundle and a
+// malformed pin are FAILED (exit 1), never a silent downgrade to an integrity-only check.
+func main() {
+	c, err := parseArgs(os.Args[1:])
+	if err != nil {
+		usage(err.Error())
+	}
+	if c.help {
+		fmt.Println(helpText)
+		os.Exit(0)
+	}
+	if c.version {
+		fmt.Println("verify.go, the Go reference verifier of aga-receipt-spec; it has no release version of its own")
+		os.Exit(0)
+	}
+	file, pubkey, allowSpec := c.file, c.pubkey, c.allowSpec
 	spec := "legacy-ok"
 	if allowSpec != nil {
 		spec = *allowSpec
 	}
 	allow, ok := parseAllowList(spec)
 	if !ok {
-		usage("--allow must be legacy-ok, post-quantum, or comma-separated suite identifiers")
+		usage("--allow must be legacy-ok, hybrid-only, or comma-separated suite identifiers")
 	}
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		fmt.Printf("OVERALL: FAILED (could not read bundle: %v)\n", err)
+		fmt.Println("suite class: unknown; key trust: none; time evidence: signer clock; continuity: not applicable")
 		os.Exit(1)
 	}
 	bundle, err := parseBundleText(raw)

@@ -1,0 +1,137 @@
+name: known-answer-tests
+# Known-answer tests (T1-C) of the libraries the verifiers rely on: ML-DSA-65 in node:crypto,
+# @noble/post-quantum, CIRCL and Go's crypto/mldsa, and Ed25519 in node:crypto and Go's
+# crypto/ed25519, on NIST ACVP
+# and Wycheproof vectors fetched at pinned commits and checked by SHA-256 (fixtures/kat/). These
+# test the libraries; the composite ML-DSA-65+Ed25519 framing has no third-party vectors.
+# Two controls must fail on every run: a changed vector file is refused, and a planted wrong
+# answer fails each implementation's signature-verification groups. See fixtures/kat/README.md.
+on:
+  pull_request:
+    paths:
+      - 'fixtures/kat/**'
+      - 'src/sep/hybrid.ts'
+      - 'aga-receipt-spec/verify/**'
+      - 'independent-verifier/verify.ts'
+      - 'package-lock.json'
+      - '.github/workflows/kat.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'fixtures/kat/**'
+      - 'src/sep/hybrid.ts'
+      - 'aga-receipt-spec/verify/**'
+      - 'independent-verifier/verify.ts'
+      - 'package-lock.json'
+      - '.github/workflows/kat.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # Node.js 24: node:crypto has ML-DSA from 24.6.0.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@3041bf56c941b39c61721a86cd11f3bb1338122a
+        with:
+          go-version: '1.27'
+          cache: false
+      - name: Install the locked dependencies
+        run: npm ci
+      - name: Fetch the vectors at their pinned commits and check each SHA-256
+        run: node fixtures/kat/fetch.mjs --dir "$RUNNER_TEMP/kat"
+      # Twice: one byte appended (the size refuses it) and one byte changed in place (the same size,
+      # so only the SHA-256 can refuse it). Each run must exit 1, refusing that file and no other.
+      - name: Control 1, a changed vector file is refused
+        run: |
+          # A run: block is bash -e here, so each exit expected to be nonzero is read with || rc=$?.
+          set -uo pipefail
+          n="$(node -p "require('./fixtures/kat/SOURCES.json').files.length")"
+          for how in append change; do
+            d="$RUNNER_TEMP/kat-$how"
+            mkdir "$d"
+            cp "$RUNNER_TEMP"/kat/*.json "$d/"
+            f="$(ls "$d" | head -1)"
+            if [ "$how" = append ]; then printf ' ' >> "$d/$f"
+            else node -e "const fs=require('fs');const b=fs.readFileSync(process.argv[1]);b[0]^=1;fs.writeFileSync(process.argv[1],b)" "$d/$f"; fi
+            rc=0
+            node fixtures/kat/fetch.mjs --dir "$d" --verify-only > "$d.log" 2>&1 || rc=$?
+            refused="$(grep -c '^REFUSED ' "$d.log" || true)"
+            ok="$(grep -c '^ok ' "$d.log" || true)"
+            if [ "$rc" != 1 ] || [ "$refused" != 1 ] || [ "$ok" != "$((n - 1))" ]; then
+              echo "::error::control 1 ($how): exit $rc, refused $refused, ok $ok (want 1, 1, $((n - 1)))"; cat "$d.log"; exit 1
+            fi
+            echo "control 1 ($how) holds: $f was refused, the other $((n - 1)) files were not"
+          done
+      - name: The Go runner's CIRCL is the v2 verifier's
+        run: |
+          set -euo pipefail
+          # The version, only if exactly one non-comment line names CIRCL and it is a one-line require;
+          # a second requirement (in a block, which Go would resolve to the higher version) prints nothing.
+          circl() { awk '/^[[:space:]]*\/\// { next } /github\.com\/cloudflare\/circl/ { n++; if ($1 == "require" && $2 == "github.com/cloudflare/circl" && NF >= 3) v = $3; else bad = 1 } END { if (n == 1 && !bad) print v }' "$1"; }
+          a="$(circl fixtures/kat/go/go.mod)"
+          b="$(circl aga-receipt-spec/verify/v2/go.mod)"
+          if [ -z "$a" ] || [ "$a" != "$b" ]; then echo "::error::CIRCL: runner '$a', v2 verifier '$b'"; exit 1; fi
+          # A replace directive would build either module against other code than the version it names.
+          replaces() { grep -Ec '^[[:space:]]*replace([[:space:](]|$)' "$1" || true; }
+          for m in fixtures/kat/go/go.mod aga-receipt-spec/verify/v2/go.mod; do
+            if [ "$(replaces "$m")" != 0 ]; then echo "::error::$m has a replace directive"; exit 1; fi
+          done
+          # Control: a planted replace, of either form, is seen.
+          printf 'replace github.com/cloudflare/circl => ../circl\n' | cat fixtures/kat/go/go.mod - > "$RUNNER_TEMP/go.mod.replaced"
+          printf 'replace (\n\tgithub.com/cloudflare/circl v1.6.3 => ../circl\n)\n' | cat fixtures/kat/go/go.mod - > "$RUNNER_TEMP/go.mod.replaced2"
+          if [ "$(replaces "$RUNNER_TEMP/go.mod.replaced")" != 1 ] || [ "$(replaces "$RUNNER_TEMP/go.mod.replaced2")" != 1 ]; then echo "::error::the replace check's control did not see the planted directive"; exit 1; fi
+          # Control: the same reading tells a changed version apart.
+          sed 's#^require github.com/cloudflare/circl .*#require github.com/cloudflare/circl v0.0.0#' fixtures/kat/go/go.mod > "$RUNNER_TEMP/go.mod.changed"
+          c="$(circl "$RUNNER_TEMP/go.mod.changed")"
+          if [ "$c" != v0.0.0 ] || [ "$c" = "$b" ]; then echo "::error::the CIRCL check's control did not see the change"; exit 1; fi
+          # Control: a second requirement of CIRCL, in a block, makes the reading empty.
+          printf 'require (\n\tgithub.com/cloudflare/circl v1.7.0\n)\n' | cat fixtures/kat/go/go.mod - > "$RUNNER_TEMP/go.mod.twice"
+          if [ -n "$(circl "$RUNNER_TEMP/go.mod.twice")" ]; then echo "::error::the CIRCL check read a version from a go.mod that requires CIRCL twice"; exit 1; fi
+          echo "CIRCL $a in both, no replace directive; all three controls were told apart"
+      - name: Known-answer tests, JavaScript (node:crypto, @noble/post-quantum)
+        run: |
+          set -euo pipefail
+          node fixtures/kat/kat.mjs --dir "$RUNNER_TEMP/kat" | tee "$RUNNER_TEMP/kat-js.txt"
+      - name: Known-answer tests, Go (CIRCL mldsa65, crypto/mldsa, crypto/ed25519)
+        run: |
+          set -euo pipefail
+          go -C fixtures/kat/go run . -dir "$RUNNER_TEMP/kat" -spec "$GITHUB_WORKSPACE/fixtures/kat" | tee "$RUNNER_TEMP/kat-go.txt"
+      - name: Control 2, a planted wrong answer fails each signature-verification group over Wycheproof
+        run: |
+          # A run: block is bash -e here, so each exit expected to be nonzero is read with || x=$?.
+          set -uo pipefail
+          js=0
+          go=0
+          node fixtures/kat/kat.mjs --dir "$RUNNER_TEMP/kat" --plant flip > "$RUNNER_TEMP/plant-js.txt" || js=$?
+          go -C fixtures/kat/go run . -dir "$RUNNER_TEMP/kat" -spec "$GITHUB_WORKSPACE/fixtures/kat" -plant flip > "$RUNNER_TEMP/plant-go.txt" || go=$?
+          # Six groups take the planted case, three in each runner. Each runner's mismatch lines must be
+          # exactly its three planted cases, and no floor line may fail.
+          want_js="$(printf '%s\n' 'MISMATCH node-crypto ed25519.sigVer.wycheproof planted' 'MISMATCH node-crypto mldsa65.sigVer.wycheproof planted' 'MISMATCH noble-post-quantum mldsa65.sigVer.wycheproof planted' | LC_ALL=C sort)"
+          want_go="$(printf '%s\n' 'MISMATCH circl-mldsa65 mldsa65.sigVer.wycheproof planted' 'MISMATCH go-ed25519 ed25519.sigVer.wycheproof planted' 'MISMATCH go-mldsa65 mldsa65.sigVer.wycheproof planted' | LC_ALL=C sort)"
+          got_js="$(grep '^MISMATCH ' "$RUNNER_TEMP/plant-js.txt" | LC_ALL=C sort || true)"
+          got_go="$(grep '^MISMATCH ' "$RUNNER_TEMP/plant-go.txt" | LC_ALL=C sort || true)"
+          floors="$(cat "$RUNNER_TEMP/plant-js.txt" "$RUNNER_TEMP/plant-go.txt" | grep -c 'BELOW FLOOR\|NO FLOOR' || true)"
+          if [ "$js" != 1 ] || [ "$go" != 1 ] || [ "$got_js" != "$want_js" ] || [ "$got_go" != "$want_go" ] || [ "$floors" != 0 ]; then
+            echo "::error::control 2: exits js $js, go $go (want 1, 1); floor lines $floors (want 0); mismatch lines below"
+            printf 'js:\n%s\ngo:\n%s\n' "$got_js" "$got_go"
+            exit 1
+          fi
+          echo "control 2 holds: both runs failed, each naming exactly its three planted cases, every floor met"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '## Known-answer tests'
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/kat-js.txt" "$RUNNER_TEMP/kat-go.txt" 2>/dev/null | grep -E '^(KAT|MISMATCH|  |Node)' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

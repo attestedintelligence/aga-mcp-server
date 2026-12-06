@@ -76,7 +76,9 @@ const rawCases = [
   { name: 'duplicate-decision-changed-last', bytes: Buffer.from(source.replace(/"decision"\s*:\s*"(?:PERMITTED|DENIED)"/, match => `${match},"decision":"${otherDecision}"`)), expectedExit: 1 },
   { name: 'leaf-index-decimal-spelling', bytes: Buffer.from(source.replace(/("leaf_index"\s*:\s*)0\b/, '$10.0')) },
   { name: 'leaf-index-exponent-spelling', bytes: Buffer.from(source.replace(/("leaf_index"\s*:\s*)0\b/, '$10e0')) },
-  { name: 'unsigned-unicode-field', bytes: inject('{"compatibility_note":"synthetic \\uD83D\\uDD0E",'), expectedExit: 0 },
+  // Under the rule the envelope has exactly its twelve members (VERIFICATION_RULE.md section 3).
+  // Envelope members are not signed, so an extra one could carry any claim beside a bundle that verifies.
+  { name: 'unsigned-unicode-field', bytes: inject('{"compatibility_note":"synthetic \\uD83D\\uDD0E",'), expectedExit: 0, npmUnderRule: 1 },
   { name: 'invalid-utf8-unsigned-field', bytes: Buffer.concat([Buffer.from('{"compatibility_note":"'), Buffer.from([0xff]), Buffer.from('",'), genuine.subarray(genuine.indexOf(123) + 1)]) },
   { name: 'utf8-byte-order-mark', bytes: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), genuine]) },
   { name: 'changed-signed-decision-bytes', bytes: Buffer.from(source.replace(/"decision"\s*:\s*"(?:PERMITTED|DENIED)"/, `"decision":"${otherDecision}"`)), expectedExit: 1 },

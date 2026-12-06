@@ -4,7 +4,7 @@ All notable changes to `@attested-intelligence/aga-verify` are recorded here, ne
 
 ## Unreleased
 
-Applies `VERIFICATION_RULE.md` and verifies the post-quantum suite. Verdict changes, all toward FAILED or
+Applies `VERIFICATION_RULE.md` and verifies the hybrid suite. Verdict changes, all toward FAILED or
 UNSUPPORTED_PROFILE except the first:
 
 - `ML-DSA-65+Ed25519-SHA256-JCS` bundles are verified through `node:crypto` on Node.js 24.6.0 or later, still
@@ -20,9 +20,44 @@ UNSUPPORTED_PROFILE except the first:
 - A malformed `--pubkey` is judged against the bundle's suite after the bundle is read and is FAILED, exit 1
   (it was a usage error, exit 2, before reading, which left an S2 key impossible to pin). It never downgrades
   to an integrity-only check.
-- `--allow legacy-ok|post-quantum|<suites>` sets the accepted suites (default `legacy-ok`, both); a suite
+- `--allow legacy-ok|hybrid-only|<suites>` sets the accepted suites (default `legacy-ok`, both); a suite
   outside it is FAILED with reason policy, exit 4.
 - Results also report suite class, key trust, time evidence and continuity.
+- Each Merkle proof must be the canonical tree's proof for its index (odd nodes promoted, never duplicated), and
+  the root that tree's root. A checkpoint signed over a padded tree, a tree with leaves outside the bundle, a
+  duplicated odd node or reversed children verified before.
+- Every signed member has one type: in a receipt, `receipt_version` "1.0", `decision` PERMITTED or DENIED,
+  `request_id` a string, a safe integer or null, `arguments_hash` and `previous_receipt_hash` 64 lowercase hex
+  characters or empty, the rest strings; in the checkpoint, `head_leaf_hash` and `merkle_root` 64 lowercase hex
+  characters, `leaf_count` a safe integer, `generated_at` a timestamp of the receipts' form, the rest strings.
+  An object or array as a member's value is FAILED. A first receipt's `previous_receipt_hash` of null, false or
+  0 is FAILED (it read as empty).
+- The envelope has its twelve required members and may have `roughtime_attestations` (an array) and
+  `batch_metadata` and `identity_metadata` (each an object or null), as the Python emitter writes them; any
+  other member is FAILED.
+- A `--pubkey` that is a well-formed key of the other suite is FAILED with reason policy, exit 4 (it was FAILED,
+  exit 1).
+- An ML-DSA-65 key whose `t1` is all zero is refused as not well-formed, because a signature on any message can
+  be computed from it. This refuses one evident encoding and is not a test of a key's strength; a pin is trusted
+  because of where it was obtained (`VERIFICATION_RULE.md` section 5).
+- Exit codes: `--help`, `-h` or `--version` with a bundle or any other argument is a usage error, exit 2; it
+  printed and exited 0 whatever the bundle. Any other argument that begins with `-` (`-V`, `-hh`, a lone `-`) is
+  an option, an unknown one is a usage error, no option value begins with `-`, and `--` ends the options, so a
+  caller passing a path it does not control writes `-- <path>`.
+- Breaking: the suite class of ML-DSA-65+Ed25519-SHA256-JCS prints as `hybrid` (it was `post-quantum`), and
+  its allow-list shorthand is `hybrid-only`; `--allow post-quantum` is a usage error, exit 2.
+- Output only: an unreadable bundle file prints the metadata line after its verdict, and bytes that are not
+  UTF-8 print `FAIL  unambiguous_json` as well. `verifyEvidenceBundle` returns the step `unambiguous_json`
+  (not an empty step list) for any text the rule's reading clause refuses, so the command line names it.
+- A member name with an unpaired surrogate in an object passed to `verifySepBundle` already parsed is refused
+  in canonicalization, as such a string value was; the text path already refused both.
+- Output only: a number that is not a JS-safe integer in a signed receipt prints `FAIL  structural`, the check
+  that refuses it, with the floor's message among the errors. It printed `FAIL  verifier_exception` alone, the line for any
+  error thrown during the checks, because the safe-integer floor threw after the structural check and the
+  steps recorded before it were dropped. Any other error thrown there still prints `FAIL  verifier_exception`.
+- The library returns `issuerVerified` true only with VERIFIED; throws a TypeError unless the allow-list is an
+  array of strings (a string matched as a substring); and reads a suite's class only from its own table, so a
+  suite named `constructor` is UNSUPPORTED_PROFILE with class unknown.
 
 ## 2.2.3 · 2026-09-30
 

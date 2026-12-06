@@ -2,7 +2,7 @@
  * Reference verifier for the canonical AGA SEP Evidence Bundle.
  * Normative implementation of CANONICAL_CONSTRUCTION_v2.md §6 over §1-5, under the rule of
  * VERIFICATION_RULE.md (suites, format versions, the order of verdicts, pins, exit codes).
- * Zero external deps: Node's crypto only. Ed25519-SHA256-JCS needs Node 18+; the post-quantum
+ * Zero external deps: Node's crypto only. Ed25519-SHA256-JCS needs Node 18+; the hybrid
  * suite ML-DSA-65+Ed25519-SHA256-JCS needs ML-DSA in node:crypto (Node 24.6.0 or later), and
  * where it is missing a bundle of that suite is UNSUPPORTED_PROFILE, never FAILED or VERIFIED.
  *
@@ -11,6 +11,9 @@
  *           exit 0 VERIFIED, 1 FAILED, 2 usage error, 3 UNSUPPORTED_PROFILE, 4 FAILED (policy)
  */
 import { createHash, createPublicKey, verify as cryptoVerify } from 'node:crypto';
+import { readFileSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const S1 = 'Ed25519-SHA256-JCS';
 const S2 = 'ML-DSA-65+Ed25519-SHA256-JCS';
@@ -22,16 +25,19 @@ const MLDSA65_PUBLIC_KEY_BYTES = 1952;
 const MLDSA65_SIGNATURE_BYTES = 3309;
 
 // The rule's registry, allow-lists and format versions (VERIFICATION_RULE.md sections 2 to 4).
-export const SUITE_CLASS = Object.freeze({ [S1]: 'classical', [S2]: 'post-quantum' });
-export const ALLOW_LISTS = Object.freeze({ 'legacy-ok': Object.freeze([S1, S2]), 'post-quantum': Object.freeze([S2]) });
+export const SUITE_CLASS = Object.freeze({ [S1]: 'classical', [S2]: 'hybrid' });
+export const ALLOW_LISTS = Object.freeze({ 'legacy-ok': Object.freeze([S1, S2]), 'hybrid-only': Object.freeze([S2]) });
 export const FORMAT_VERSIONS = Object.freeze(['1.0', '2.0']);
 const SUITE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9+._-]{0,127}$/;
 const FORMAT_VERSION_RE = /^[0-9]+\.[0-9]+$/;
 export const isWellFormedSuiteId = (v) => typeof v === 'string' && SUITE_ID_RE.test(v);
 export const isWellFormedFormatVersion = (v) => typeof v === 'string' && v.length <= 16 && FORMAT_VERSION_RE.test(v);
-/** `legacy-ok`, `post-quantum`, or comma-separated well-formed suite identifiers; null if malformed. */
+/** `legacy-ok`, `hybrid-only`, or comma-separated well-formed suite identifiers; null if malformed. */
 export function parseAllowList(spec) {
-  if (spec === 'legacy-ok' || spec === 'post-quantum') return [...ALLOW_LISTS[spec]];
+  if (spec === 'legacy-ok' || spec === 'hybrid-only') return [...ALLOW_LISTS[spec]];
+  // `post-quantum` was the S2 shorthand before version 2 of the rule; it is now a usage error
+  // (section 4), not a suite identifier, so no option calls the hybrid post-quantum.
+  if (spec === 'post-quantum') return null;
   const ids = String(spec).split(',');
   return ids.every(isWellFormedSuiteId) ? ids : null;
 }
@@ -68,14 +74,21 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 // split on a validly-signed bundle. Throwing here (caught by verifySepBundle's try/catch -> FAILED)
 // makes all six stacks reject it identically. The ONLY signed numerics in a conformant bundle are
 // the small integers leaf_count / leaf_index, so this rejects only non-conformant bundles. [R3]
+// The floor's refusal is its own class, so step 4 can tell it from any other error: the structural
+// check's type table refuses the same number first, and step 4 reports that failure; anything else
+// thrown in step 4 is reported as verifier_exception.
+class NumberFloorError extends Error {}
 const canon = (o) => {
   const rec = (v, depth) => {
     if (depth > MAX_CANON_DEPTH) throw new Error(`canon: input nesting exceeds ${MAX_CANON_DEPTH} levels`);
     if (typeof v === 'string' && LONE_SURROGATE.test(v)) throw new Error('canonicalize: lone surrogate');
-    if (typeof v === 'number' && !Number.isSafeInteger(v)) throw new Error('canonicalize: number is not a JS-safe integer');
+    if (typeof v === 'number' && !Number.isSafeInteger(v)) throw new NumberFloorError('canonicalize: number is not a JS-safe integer');
     if (v === null || typeof v !== 'object') return JSON.stringify(v);
     if (Array.isArray(v)) return '[' + v.map((e) => rec(e, depth + 1)).join(',') + ']';
-    return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + rec(v[k], depth + 1)).join(',') + '}';
+    return '{' + Object.keys(v).sort().map((k) => {
+      if (LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');
+      return JSON.stringify(k) + ':' + rec(v[k], depth + 1);
+    }).join(',') + '}';
   };
   return rec(o, 0);
 };
@@ -86,6 +99,32 @@ const node = (l, r) => sha(Buffer.concat([Buffer.from(l, 'hex'), Buffer.from(r, 
 const strip = (o, f) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== f));
 const isHex = (h, n) => typeof h === 'string' && new RegExp(`^[0-9a-f]{${n}}$`).test(h);
 const isObject = (o) => o !== null && typeof o === 'object' && !Array.isArray(o);
+// The canonical tree of §5 over the recomputed leaves (an odd node is promoted, never duplicated):
+// its root and, for each index, the siblings and directions of that leaf's canonical proof. A proof
+// that walks to another root its checkpoint signs (padding, a hidden subtree, a duplicated odd node,
+// a reversed orientation) is not the bundle's tree.
+const canonicalTree = (leaves) => {
+  const levels = [[...leaves]];
+  while (levels[levels.length - 1].length > 1) {
+    const level = levels[levels.length - 1];
+    const next = [];
+    for (let i = 0; i < level.length; i += 2) next.push(i + 1 < level.length ? node(level[i], level[i + 1]) : level[i]);
+    levels.push(next);
+  }
+  const proofs = leaves.map((_, leafIndex) => {
+    const siblings = [], directions = [];
+    let index = leafIndex;
+    for (let depth = 0; depth < levels.length - 1; depth++) {
+      const level = levels[depth];
+      if (index % 2 === 1) { siblings.push(level[index - 1]); directions.push('left'); }
+      else if (index + 1 < level.length) { siblings.push(level[index + 1]); directions.push('right'); }
+      index = Math.floor(index / 2);
+    }
+    return { siblings, directions };
+  });
+  return { root: levels[levels.length - 1][0], proofs };
+};
+const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 // Canonical SEP timestamp validation (T1): NO native date parsing (Date.parse/etc diverge across
 // stacks). A timestamp is VALID iff it matches the exact fixed-width UTC .sssZ form AND its calendar
@@ -164,20 +203,25 @@ const splitComposite = (buf, aLen, bLen) => {
 };
 let mlDsaSupport;
 /** True iff this Node runtime's node:crypto implements ML-DSA-65 (Node 24.6.0 or later). Any 1952
- *  bytes are a valid ML-DSA-65 public key encoding, so importing one fails only for lack of support. */
+ *  bytes are a valid ML-DSA-65 public key encoding, so importing one fails only for lack of support.
+ *  The probe key has a non-zero t1, so it is not the degenerate key refused below. */
 export function nodeHasMlDsa65() {
   if (mlDsaSupport === undefined) {
     try {
-      const k = createPublicKey({ key: Buffer.concat([MLDSA65_SPKI, Buffer.alloc(MLDSA65_PUBLIC_KEY_BYTES)]), format: 'der', type: 'spki' });
+      const k = createPublicKey({ key: Buffer.concat([MLDSA65_SPKI, Buffer.alloc(MLDSA65_PUBLIC_KEY_BYTES, 1)]), format: 'der', type: 'spki' });
       mlDsaSupport = k.asymmetricKeyType === 'ml-dsa-65';
     } catch { mlDsaSupport = false; }
   }
   return mlDsaSupport;
 }
+// The composite key of rule section 2, whose Ed25519 component meets section 5 and whose ML-DSA-65
+// component is not degenerate: that key is rho (32 bytes) then t1 (1920 bytes), and with t1 all
+// zero, z = 0 and h = 0 give a signature on any message computable from the key alone. That one
+// encoding is refused; it is not a strength test (rule section 5: other t1 values admit the same).
 function wellFormedCompositeKey(hex) {
-  if (!isHex(hex, 2 * (8 + MLDSA65_PUBLIC_KEY_BYTES + 32)) || /^0+$/.test(hex)) return false;
+  if (!isHex(hex, 2 * (8 + MLDSA65_PUBLIC_KEY_BYTES + 32))) return false;
   const parts = splitComposite(Buffer.from(hex, 'hex'), MLDSA65_PUBLIC_KEY_BYTES, 32);
-  return parts !== null && wellFormedKey(parts[1].toString('hex'));
+  return parts !== null && parts[0].subarray(32).some((b) => b !== 0) && wellFormedKey(parts[1].toString('hex'));
 }
 function compositeSigOk(pubHex, msg, sigHex) {
   if (!wellFormedCompositeKey(pubHex) || !isHex(sigHex, 2 * (8 + MLDSA65_SIGNATURE_BYTES + 64))) return false;
@@ -197,11 +241,47 @@ const SUITES = {
   [S2]: { keyOk: wellFormedCompositeKey, sigOk: compositeSigOk, available: nodeHasMlDsa65 },
 };
 
+// No member of a signed body (a receipt, the checkpoint) is an object or an array. A nested value
+// would be canonicalized by key order, where implementations have differed (UTF-16 code units in
+// JavaScript, bytes in Go), and no member of the format holds one.
+const flatMembers = (o) => Object.values(o).every((v) => v === null || typeof v !== 'object');
+
+// VERIFICATION_RULE.md section 3: the exact type of each signed member. request_id may be a
+// string, a safe integer or null. The receipt timestamp's grammar is checked with the chain.
+const isString = (v) => typeof v === 'string';
+const isHexOrEmpty = (v) => v === '' || isHex(v, 64);
+const RECEIPT_TYPES = {
+  receipt_id: isString, receipt_version: (v) => v === '1.0', algorithm: isString, timestamp: isString,
+  request_id: (v) => v === null || typeof v === 'string' || Number.isSafeInteger(v),
+  method: isString, tool_name: isString, decision: (v) => v === 'PERMITTED' || v === 'DENIED',
+  reason: isString, policy_reference: isString, arguments_hash: isHexOrEmpty, previous_receipt_hash: isHexOrEmpty,
+  gateway_id: isString, public_key: isString, signature: isString,
+};
+const CHECKPOINT_TYPES = {
+  algorithm: isString, gateway_id: isString, generated_at: isValidTimestamp, head_leaf_hash: (v) => isHex(v, 64),
+  leaf_count: (v) => Number.isSafeInteger(v), merkle_root: (v) => isHex(v, 64), signature: isString,
+};
+const typedMembers = (o, types) => Object.entries(types).every(([k, ok]) => ok(o[k]));
+// The envelope's members, checked at step 4 only, so a bundle of a format version this verifier
+// does not implement still gets UNSUPPORTED_PROFILE: these twelve, and of the optional ones only the
+// three the published Python emitter writes, each of the type it writes. None is signed or read.
+const ENVELOPE_FIELDS = [
+  'schema_version', 'bundle_id', 'algorithm', 'generated_at', 'gateway_id', 'public_key', 'policy_reference',
+  'receipts', 'merkle_root', 'merkle_proofs', 'checkpoint', 'offline_capable',
+];
+const objectOrNull = (v) => v === null || (typeof v === 'object' && !Array.isArray(v));
+const ENVELOPE_OPTIONAL = { roughtime_attestations: Array.isArray, batch_metadata: objectOrNull, identity_metadata: objectOrNull };
+const envelopeMembersOk = (env) =>
+  ENVELOPE_FIELDS.every((k) => Object.prototype.hasOwnProperty.call(env, k))
+  && Object.keys(env).every((k) => ENVELOPE_FIELDS.includes(k)
+    || (Object.prototype.hasOwnProperty.call(ENVELOPE_OPTIONAL, k) && ENVELOPE_OPTIONAL[k](env[k])));
+
 const structuralOk = (env, suite) => {
   const receipts = Array.isArray(env.receipts) ? env.receipts : [];
   const proofs = Array.isArray(env.merkle_proofs) ? env.merkle_proofs : [];
-  return suite.keyOk(env.public_key) && receipts.length > 0 && proofs.length === receipts.length
-    && receipts.every((r) => hasExactKeys(r, RECEIPT_FIELDS));
+  return suite.keyOk(env.public_key) && envelopeMembersOk(env)
+    && receipts.length > 0 && proofs.length === receipts.length
+    && receipts.every((r) => hasExactKeys(r, RECEIPT_FIELDS) && flatMembers(r) && typedMembers(r, RECEIPT_TYPES));
 };
 
 /**
@@ -210,8 +290,17 @@ const structuralOk = (env, suite) => {
  * timeEvidence, continuity, steps:{name,ok}[] }. A repeated member name cannot be seen in a parsed
  * value: use verifySepBundleText when the bytes are available.
  */
+// A caller's allow-list must be an array of strings. A string would pass `includes` by substring
+// ('ML-DSA-65+Ed25519-SHA256-JCS'.includes('Ed25519-SHA256-JCS') is true), so it is a usage error.
+function suiteList(v, name) {
+  if (!Array.isArray(v) || !v.every((s) => typeof s === 'string')) {
+    throw new TypeError(`verifySepBundle: opts.${name} must be an array of suite identifier strings`);
+  }
+  return v;
+}
+
 export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
-  const allow = opts.allow ?? ALLOW_LISTS['legacy-ok'];
+  const allow = suiteList(opts.allow ?? ALLOW_LISTS['legacy-ok'], 'allow');
   // Only an omitted pin (undefined) means "no pin". Any other value, null included, is a pin and is
   // judged at step 1, as in src/sep/verify.ts and aga-verify, so a caller's failed key lookup can
   // never turn into an integrity-only check.
@@ -219,7 +308,10 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
   const env = isObject(bundle) ? bundle : {};
   const alg = env.algorithm;
   const fv = env.schema_version;
-  const suiteClass = SUITE_CLASS[alg] ?? null;
+  // A string and an own member only. An object as the key would be turned into a string, and one
+  // that cannot be (no toString or valueOf) would throw here, before any step; an array would read
+  // as its text; "constructor" or "toString" would read Object.prototype.
+  const suiteClass = typeof alg === 'string' && Object.prototype.hasOwnProperty.call(SUITE_CLASS, alg) ? SUITE_CLASS[alg] : null;
   const decided = (verdict, reason, step, note) => ({
     verdict, ...(reason ? { reason } : {}), ...(note ? { note } : {}), issuerVerified: false, pinned, suiteClass,
     keyTrust: 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable', steps: [{ name: step, ok: false }],
@@ -230,7 +322,12 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
   if (!isWellFormedFormatVersion(fv)) return decided('FAILED', 'malformed', 'format_version', 'schema_version is absent or malformed');
   const suite = Object.prototype.hasOwnProperty.call(SUITES, alg) && SUITES[alg].available() ? SUITES[alg] : null;
   if (suite && pinned && !suite.keyOk(expectedPublicKey)) {
-    return { ...decided('FAILED', 'malformed', 'gateway_key_match', `the pin is invalid: not a well-formed public key of suite '${alg}'`),
+    // A well-formed key of another registered suite is not malformed: the relying party pinned a key
+    // of a suite the bundle is not signed under, a policy failure (exit 4).
+    const pinSuite = Object.keys(SUITES).find((s) => s !== alg && SUITES[s].keyOk(expectedPublicKey));
+    return { ...(pinSuite !== undefined
+      ? decided('FAILED', 'policy', 'gateway_key_match', `the pin is a public key of suite '${pinSuite}', not of the bundle's suite '${alg}'`)
+      : decided('FAILED', 'malformed', 'gateway_key_match', `the pin is invalid: not a well-formed public key of suite '${alg}'`)),
       steps: [{ name: 'structural', ok: structuralOk(env, suite) }, { name: 'gateway_key_match', ok: false }] };
   }
   // Step 2: a well-formed suite or format version this verifier does not implement.
@@ -246,9 +343,9 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
   // Step 4. Robust contract (D6): a malformed/hostile bundle (depth bomb, type confusion, missing
   // structure, non-string where string expected) yields a FAILED verdict, NEVER a thrown
   // exception / crash / stack overflow.
+  const steps = [];
+  const add = (name, ok) => { steps.push({ name, ok }); return ok; };
   try {
-    const steps = [];
-    const add = (name, ok) => { steps.push({ name, ok }); return ok; };
     const receipts = Array.isArray(env.receipts) ? env.receipts : [];
     const proofs = Array.isArray(env.merkle_proofs) ? env.merkle_proofs : [];
     const pub = env.public_key;
@@ -272,7 +369,8 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
     let prevTs = null;
     for (let i = 0; i < receipts.length; i++) {
       const expectPrev = i === 0 ? '' : leaves[i - 1];
-      if ((receipts[i].previous_receipt_hash || '') !== expectPrev) chain = false;
+      // Compared as it is: the first receipt's value is the empty string, and null, false or 0 is not.
+      if (receipts[i].previous_receipt_hash !== expectPrev) chain = false;
       // Ordering is enforced cryptographically by the chain linkage above. request_id is the
       // upstream request id (string|number|null), informational, NOT a sequence counter.
       // Canonical timestamps: a ts that fails the regex or calendar-range check is a failure, and
@@ -291,6 +389,7 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
     // and require each proof's OWN claimed merkle_root to equal what it walks to. [D4]
     let root = null, merkle = proofs.length === receipts.length && proofs.length > 0;
     const seen = new Set();
+    const tree = canonicalTree(leaves);
     for (let i = 0; i < proofs.length; i++) {
       const p = proofs[i]; seen.add(p?.leaf_index);
       const recomputed = receipts[p?.leaf_index] !== undefined ? leaves[p.leaf_index] : null;
@@ -304,17 +403,22 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
       const sib = Array.isArray(p?.siblings) ? p.siblings : [];
       const dir = Array.isArray(p?.directions) ? p.directions : [];
       if (dir.length !== sib.length || !dir.every((d) => d === 'left' || d === 'right') || !sib.every((s) => isHex(s, 64))) merkle = false;
+      // The proof is the canonical proof for its index: its siblings and directions, in order.
+      const idx = p?.leaf_index;
+      const canonical = Number.isInteger(idx) && idx >= 0 && idx < leaves.length ? tree.proofs[idx] : null;
+      if (canonical === null || !sameList(sib, canonical.siblings) || !sameList(dir, canonical.directions)) merkle = false;
       for (let j = 0; j < sib.length; j++) cur = dir[j] === 'left' ? node(sib[j], cur) : node(cur, sib[j]);
       if (p?.merkle_root !== cur) merkle = false;          // the proof's own claimed root must match what it walks to (L-7)
       if (root === null) root = cur; else if (root !== cur) merkle = false;
     }
+    if (root !== tree.root) merkle = false;                // the one root is the canonical tree's root
     const bijection = seen.size === receipts.length && [...seen].every((n) => Number.isInteger(n) && n >= 0 && n < receipts.length);
     add('merkle_and_bijection', merkle && bijection);
 
     // §6.5 mandatory signed checkpoint: STRICT schema (exactly the 7 canonical fields) + the
     // bound algorithm value, then signature + root/count/head binding. [D2]
     let cpOk = false;
-    if (hasExactKeys(cp, CHECKPOINT_FIELDS)) {
+    if (hasExactKeys(cp, CHECKPOINT_FIELDS) && flatMembers(cp) && typedMembers(cp, CHECKPOINT_TYPES)) {
       cpOk = cp.algorithm === alg
         && suite.sigOk(pub, canon(strip(cp, 'signature')), cp.signature)
         && root !== null && cp.merkle_root === root
@@ -342,10 +446,16 @@ export function verifySepBundle(bundle, expectedPublicKey, opts = {}) {
 
     const verdict = steps.every((s) => s.ok) ? 'VERIFIED' : 'FAILED';
     return {
-      verdict, ...(verdict === 'FAILED' ? { reason: 'verification' } : {}), issuerVerified, pinned, suiteClass,
+      // The issuer is verified only by a VERIFIED bundle: a matching key on a bundle that fails proves nothing.
+      verdict, ...(verdict === 'FAILED' ? { reason: 'verification' } : {}), issuerVerified: verdict === 'VERIFIED' && issuerVerified, pinned, suiteClass,
       keyTrust: verdict === 'VERIFIED' && issuerVerified ? 'pinned' : 'none', timeEvidence: 'signer-clock', continuity: 'not-applicable', steps,
     };
-  } catch {
+  } catch (e) {
+    // The floor refused a number that the structural check had already refused: that is the failure.
+    if (e instanceof NumberFloorError && steps.some((s) => s.name === 'structural' && !s.ok)) {
+      return { verdict: 'FAILED', reason: 'verification', issuerVerified: false, pinned, suiteClass, keyTrust: 'none',
+        timeEvidence: 'signer-clock', continuity: 'not-applicable', steps };
+    }
     return { verdict: 'FAILED', reason: 'verification', issuerVerified: false, pinned, suiteClass, keyTrust: 'none',
       timeEvidence: 'signer-clock', continuity: 'not-applicable', steps: [{ name: 'verifier_exception', ok: false }] };
   }
@@ -420,34 +530,84 @@ export const exitCodeFor = (r) => (r.verdict === 'VERIFIED' ? 0 : r.verdict === 
 // without its value, a malformed --allow) is exit 2. Everything on the read/parse/verify path ends
 // in a verdict: an unreadable or malformed bundle, and a malformed pin, are FAILED (exit 1), never a
 // silent downgrade to an integrity-only check. [D8]
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('verify-sep.mjs')) {
-  const USAGE = 'usage: node verify/verify-sep.mjs <bundle.json> [--pubkey <key>] [--allow legacy-ok|post-quantum|<suite>[,<suite>]]';
-  const usage = (msg) => { console.error(`error: ${msg}\n${USAGE}`); process.exit(2); };
-  const args = process.argv.slice(2);
-  let file, pk, allowSpec;
+// The command line's arguments. Throws an Error for a usage error (exit 2): --help, -h or --version
+// given with any other argument (alone, each prints and exits 0, so exit 0 after a bundle means
+// VERIFIED and nothing else); an unknown option, which is any other argument that begins with "-"
+// before "--"; an option without its value (no value begins with "-") or given twice; no bundle, or
+// a second one. "--" ends the options: an argument after it is a bundle path, even "--version".
+export function parseCliArgs(args) {
+  let file, pk, allowSpec, help = false, version = false, options = true;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === '--pubkey' || a === '--allow') {
+    if (!options || !a.startsWith('-')) {
+      if (file !== undefined) throw new Error('expected one bundle file');
+      file = a;
+    } else if (a === '--') options = false;
+    else if (a === '--help' || a === '-h' || a === '--version') {
+      if (args.length !== 1) throw new Error(`${a} stands alone: with a bundle or another option it is a usage error`);
+      if (a === '--version') version = true; else help = true;
+    } else if (a === '--pubkey' || a === '--allow') {
       const v = args[++i];
-      if (v === undefined || v.startsWith('--')) usage(`${a} needs a value`);
-      if (a === '--pubkey') { if (pk !== undefined) usage('--pubkey given twice'); pk = v; }
-      else { if (allowSpec !== undefined) usage('--allow given twice'); allowSpec = v; }
-    } else if (a.startsWith('--')) usage(`unknown option ${a}`);
-    else if (file !== undefined) usage('expected one bundle file');
-    else file = a;
+      if (v === undefined || v.startsWith('-')) throw new Error(`${a} needs a value`);
+      if (a === '--pubkey') { if (pk !== undefined) throw new Error('--pubkey given twice'); pk = v; }
+      else { if (allowSpec !== undefined) throw new Error('--allow given twice'); allowSpec = v; }
+    } else throw new Error(`unknown option ${a}`);
   }
-  if (!file) usage('no bundle given');
-  const allow = parseAllowList(allowSpec ?? 'legacy-ok');
-  if (allow === null) usage('--allow must be legacy-ok, post-quantum, or comma-separated suite identifiers');
-  let r;
+  if (!help && !version && !file) throw new Error('no bundle given');
+  return { file, pk, allowSpec, help, version };
+}
+
+// The command line runs only when this file is the script node was told to run: the resolved,
+// realpath'd argv[1] equals this module's own path (case-folded on Windows), as aga-verify decides
+// it. The previous test, argv[1] ending in "verify-sep.mjs", also fired for an importing script
+// whose name ends that way, which then had its stdout taken over and was exited.
+const isCliEntry = () => {
+  if (typeof process === 'undefined' || !process.argv?.[1]) return false;
   try {
-    const { readFileSync } = await import('node:fs');
-    const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(file));
-    r = verifySepBundleText(raw, pk, { allow });
-  } catch {
-    console.log('OVERALL: FAILED (could not read the bundle as UTF-8)');
+    let self = fileURLToPath(import.meta.url);
+    let entry = resolve(process.argv[1]);
+    try { self = realpathSync(self); } catch { /* keep the unresolved path */ }
+    try { entry = realpathSync(entry); } catch { /* keep the resolved path */ }
+    if (process.platform === 'win32') { self = self.toLowerCase(); entry = entry.toLowerCase(); }
+    return self === entry;
+  } catch { return false; }
+};
+
+if (isCliEntry()) {
+  const USAGE = 'usage: node verify/verify-sep.mjs <bundle.json> [--pubkey <key>] [--allow legacy-ok|hybrid-only|<suite>[,<suite>]]\n'
+    + '       node verify/verify-sep.mjs [--pubkey <key>] [--allow <list>] -- <bundle.json>\n'
+    + '       node verify/verify-sep.mjs --help | --version';
+  const HELP = `${USAGE}\n\n`
+    + '--  ends the options: the next argument is the bundle path even if it begins with "-".\n\n'
+    + 'Exit codes (VERIFICATION_RULE.md section 6): 0 VERIFIED; 1 FAILED; 2 usage error (--help, -h or\n'
+    + '--version with any other argument is one); 3 UNSUPPORTED_PROFILE; 4 FAILED because the suite is\n'
+    + 'not in --allow, or because the pin is a key of another suite than the bundle\'s. --help, -h or\n'
+    + '--version alone exits 0.';
+  const usage = (msg) => { console.error(`error: ${msg}\n${USAGE}`); process.exit(2); };
+  let cli;
+  try { cli = parseCliArgs(process.argv.slice(2)); } catch (e) { usage(e.message); }
+  if (cli.help) { console.log(HELP); process.exit(0); }
+  if (cli.version) { console.log('verify-sep.mjs, the JavaScript reference verifier of aga-receipt-spec; it has no release version of its own'); process.exit(0); }
+  const { file, pk, allowSpec } = cli;
+  const allow = parseAllowList(allowSpec ?? 'legacy-ok');
+  if (allow === null) usage('--allow must be legacy-ok, hybrid-only, or comma-separated suite identifiers');
+  // Every FAILED verdict carries the metadata line (VERIFICATION_RULE.md section 6), an unreadable
+  // file's too. Bytes that are not UTF-8 fail the reading clause (section 4), whose step is unambiguous_json.
+  const noTrust = 'suite class: unknown; key trust: none; time evidence: signer clock; continuity: not applicable';
+  let bytes;
+  try { bytes = readFileSync(file); } catch (e) {
+    console.log(`OVERALL: FAILED (could not read the bundle: ${e.message})`);
+    console.log(noTrust);
     process.exit(1);
   }
+  let raw;
+  try { raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch {
+    console.log('  FAIL  unambiguous_json');
+    console.log('OVERALL: FAILED (the bundle is not UTF-8)');
+    console.log(noTrust);
+    process.exit(1);
+  }
+  const r = verifySepBundleText(raw, pk, { allow });
   for (const s of r.steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'}  ${s.name}`);
   // Suffix reflects the VERDICT: only a VERIFIED bundle gets a provenance/integrity tag; a FAILED
   // bundle prints its reason, never "FAILED (provenance verified)".

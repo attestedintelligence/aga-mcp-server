@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseVerifyArgs } from '../verify';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VERIFY_TS = join(ROOT, 'verify.ts');
@@ -50,6 +51,19 @@ describe('CLI --pubkey malformation guard', () => {
     expect(r.stdout).not.toContain('VERIFIED');
   });
 
+  it('a file that cannot be read, and bytes that are not UTF-8, print the verdict and metadata lines', () => {
+    const missing = runNode(['--import', 'tsx', VERIFY_TS, join(ROOT, 'no-such-bundle.json')]);
+    expect(missing.status).toBe(1);
+    expect(missing.stdout).toContain('OVERALL: FAILED (could not read the bundle file)');
+    expect(missing.stdout).toContain('suite class: unknown; key trust: none;');
+    expect(missing.stdout).not.toMatch(/^\s*(PASS|FAIL) /m);
+    const notUtf8 = runNode(['--import', 'tsx', VERIFY_TS, join(ROOT, '..', 'fixtures', 'negative', 'vectors', 'invalid-utf8.json')]);
+    expect(notUtf8.status).toBe(1);
+    expect(notUtf8.stdout).toContain('FAIL  unambiguous_json');
+    expect(notUtf8.stdout).toContain('OVERALL: FAILED (the bundle file is not UTF-8)');
+    expect(notUtf8.stdout).toContain('suite class: unknown; key trust: none;');
+  });
+
   it('a well-formed but wrong --pubkey runs the check and FAILS provenance', () => {
     const r = runNode(['--import', 'tsx', VERIFY_TS, '--sample', '--pubkey', OTHER_KEY]);
     expect(r.status).toBe(1);
@@ -81,7 +95,8 @@ describe('CLI --pubkey malformation guard', () => {
     ['--sample', 'example-bundle.json'],
     ['--sample', '--allow'],
     ['--sample', '--allow', 'has space'],
-    ['--sample', '--allow', 'legacy-ok', '--allow', 'post-quantum'],
+    ['--sample', '--allow', 'legacy-ok', '--allow', 'hybrid-only'],
+    ['--sample', '--allow', 'post-quantum'],
   ])('invalid option input %j fails as usage before verification', (...args) => {
     const r = runNode(['--import', 'tsx', VERIFY_TS, ...args]);
     expect(r.status).toBe(2);
@@ -97,8 +112,8 @@ describe('CLI --pubkey malformation guard', () => {
 });
 
 describe('CLI --allow and exit codes 3 and 4', () => {
-  it('--allow post-quantum refuses the classical sample: FAILED (policy), exit 4', () => {
-    const r = runNode(['--import', 'tsx', VERIFY_TS, '--sample', '--allow', 'post-quantum']);
+  it('--allow hybrid-only refuses the classical sample: FAILED (policy), exit 4', () => {
+    const r = runNode(['--import', 'tsx', VERIFY_TS, '--sample', '--allow', 'hybrid-only']);
     expect(r.status).toBe(4);
     expect(r.stdout).toContain('OVERALL: FAILED (policy)');
     expect(r.stdout).not.toContain('VERIFIED');
@@ -115,5 +130,39 @@ describe('CLI --allow and exit codes 3 and 4', () => {
     const r = runNode(['--import', 'tsx', VERIFY_TS, vector, '--pubkey', SAMPLE_KEY]);
     expect(r.status).toBe(3);
     expect(r.stdout).toContain('OVERALL: UNSUPPORTED_PROFILE');
+  });
+});
+
+// VERIFICATION_RULE.md section 6: exit 0 after a bundle means VERIFIED and nothing else.
+describe('CLI --help, --version and --', () => {
+  const run = (...args: string[]) => runNode(['--import', 'tsx', VERIFY_TS, ...args]);
+
+  it('--help, -h or --version alone prints and exits 0', () => {
+    for (const flag of ['--help', '-h', '--version']) expect(run(flag).status).toBe(0);
+  });
+
+  it.each([['--help'], ['-h'], ['--version'], ['-V'], ['-x']])('after a bundle, %s is a usage error, never exit 0', (flag) => {
+    const r = run('example-bundle.json', flag);
+    expect(r.status).toBe(2);
+    expect(r.stdout).not.toContain('VERIFIED');
+  });
+
+  it('--help twice, --version with --sample, -x alone and a value that begins with "-" are usage errors', () => {
+    expect(run('--help', '--help').status).toBe(2);
+    expect(run('--sample', '--version').status).toBe(2);
+    expect(run('-x').status).toBe(2);
+    expect(run('example-bundle.json', '--pubkey', '-h').status).toBe(2);
+  });
+
+  it('-- ends the options: the bundle path after it is verified (control)', () => {
+    const r = run('--pubkey', SAMPLE_KEY, '--', 'example-bundle.json');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('OVERALL: VERIFIED');
+  });
+
+  it('an argument after -- is a bundle path even when it reads as an option', () => {
+    expect(parseVerifyArgs(['--', '--version'])).toMatchObject({ file: '--version', help: false, version: false });
+    expect(parseVerifyArgs(['--', '-x'])).toMatchObject({ file: '-x' });
+    expect(() => parseVerifyArgs(['--version', '--', 'example-bundle.json'])).toThrow();
   });
 });

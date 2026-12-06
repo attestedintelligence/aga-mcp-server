@@ -8,13 +8,14 @@
 // Node.js that has ML-DSA, so a broken probe cannot pass as "no ML-DSA". CI runs this on Node.js
 // 22 (without ML-DSA), 24 and 26.
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  verifySepBundle, verifySepBundleText, exitCodeFor, nodeHasMlDsa65, parseAllowList,
-} from '../../aga-receipt-spec/verify/verify-sep.mjs';
+// @ts-expect-error The JavaScript reference ships no type declarations; its exports are used untyped.
+import { verifySepBundle, verifySepBundleText, exitCodeFor, nodeHasMlDsa65, parseAllowList, parseCliArgs } from '../../aga-receipt-spec/verify/verify-sep.mjs';
 
 const S2 = 'ML-DSA-65+Ed25519-SHA256-JCS';
 const VERIFY_SEP = fileURLToPath(new URL('../../aga-receipt-spec/verify/verify-sep.mjs', import.meta.url));
@@ -26,14 +27,41 @@ const corpus = JSON.parse(readFileSync(join(VECTORS, '..', 'corpus.json'), 'utf8
 const pins = JSON.parse(readFileSync(join(VECTORS, 'pins.json'), 'utf8')) as Record<string, string | null>;
 const NAMES: Record<number, string> = { 0: 'VERIFIED', 1: 'FAILED', 2: 'USAGE', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
 const cell = (r: unknown) => { const c = exitCodeFor(r); return `${NAMES[c]}/${c}`; };
-const read = (id: string) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(join(VECTORS, `${id}.json`)));
-const isUtf8 = (id: string) => { try { read(id); return true; } catch { return false; } };
+// A vector's bytes must be those vectors.sha256 lists (the list CI holds to the generator's own
+// output), so an emptied or truncated file fails the vector's test instead of reaching a verifier,
+// which would refuse it and so pass every vector whose expected cell is a refusal.
+const DIGESTS = new Map(readFileSync(join(VECTORS, 'vectors.sha256'), 'utf8').split('\n').filter((l) => l.trim())
+  .map((l) => { const [h, f] = l.trim().split(/\s+/); return [f, h] as [string, string]; }));
+const checkedBytes = (file: string, name: string) => {
+  const b = readFileSync(file);
+  const got = createHash('sha256').update(b).digest('hex');
+  if (DIGESTS.get(name) !== got) throw new Error(`${name}: its bytes are not those vectors.sha256 lists (sha256 ${got})`);
+  return b;
+};
+const bytesOf = (id: string) => checkedBytes(join(VECTORS, `${id}.json`), `${id}.json`);
+checkedBytes(join(VECTORS, 'pins.json'), 'pins.json'); // the pins read above are the listed ones
+const read = (id: string) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytesOf(id));
+// Only a decoding error means "not UTF-8". A missing or unreadable file throws here, so it fails
+// the vector's test instead of reaching the command line, which reports an unreadable file as
+// FAILED/1 and would pass every vector whose expected cell is FAILED/1.
+const isUtf8 = (id: string) => { const b = bytesOf(id); try { new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(b); return true; } catch { return false; } };
+// A command line's exit code counts as its verdict only beside exactly one verdict line that says
+// the same (section 6), so a crash, which Node.js ends with exit 1 and no such line, is not FAILED/1.
+const VERDICT_OF: Record<number, string> = { 0: 'VERIFIED', 1: 'FAILED', 3: 'UNSUPPORTED_PROFILE', 4: 'FAILED' };
+const classify = (p: SpawnSyncReturns<string>) => {
+  if (p.error || p.status === null || !(p.status in NAMES)) return `ERROR/${p.status ?? p.signal}`;
+  const verdicts = (p.stdout ?? '').split(/\r?\n/)
+    .map((l) => /^OVERALL: (VERIFIED|FAILED|UNSUPPORTED_PROFILE)\b/.exec(l.trim())?.[1]).filter((x) => x !== undefined);
+  if (p.status === 2) return verdicts.includes('VERIFIED') ? 'ERROR/2 (a VERIFIED line)' : 'USAGE/2';
+  if (verdicts.length !== 1 || verdicts[0] !== VERDICT_OF[p.status]) return `ERROR/${p.status} (verdict lines: ${verdicts.join(', ') || 'none'})`;
+  return `${NAMES[p.status]}/${p.status}`;
+};
 // The command line, as fixtures/negative/run.mjs runs it: the bundle, the pin, then the vector's options.
 const viaCommandLine = (id: string, args: string[]) => {
   const pin = pins[id];
-  const p = spawnSync(process.execPath, [VERIFY_SEP, join(VECTORS, `${id}.json`), ...(pin === null ? [] : ['--pubkey', pin]), ...args],
-    { encoding: 'utf8', timeout: 60000 });
-  return `${p.status !== null && p.status in NAMES ? NAMES[p.status] : 'ERROR'}/${p.status ?? p.signal}`;
+  bytesOf(id); // the file the command line reads is the listed one
+  return classify(spawnSync(process.execPath, [VERIFY_SEP, join(VECTORS, `${id}.json`), ...(pin === null ? [] : ['--pubkey', pin]), ...args],
+    { encoding: 'utf8', timeout: 60000 }));
 };
 
 function atLeast(version: string, min: [number, number, number]): boolean {
@@ -48,9 +76,27 @@ describe('JS reference: capability probe', () => {
   });
 });
 
+describe('JS reference corpus test: its own controls', () => {
+  it('a vector file whose bytes are not the listed ones, an empty one included, fails before any verifier runs', () => {
+    const f = join(mkdtempSync(join(tmpdir(), 'corpus-control-')), 'receipts-empty.json');
+    writeFileSync(f, '');
+    expect(() => checkedBytes(f, 'receipts-empty.json')).toThrow(/vectors\.sha256/);
+    expect(checkedBytes(join(VECTORS, 'receipts-empty.json'), 'receipts-empty.json').length).toBeGreaterThan(0);
+  });
+  it('an exit 1 without a verdict line (a crash) is not FAILED/1; a real refusal is', () => {
+    const crash = spawnSync(process.execPath, ['-e', 'throw new Error("planted crash")'], { encoding: 'utf8' });
+    expect(crash.status).toBe(1);
+    expect(classify(crash)).not.toBe('FAILED/1');
+    expect(viaCommandLine('pin-wrong-key', [])).toBe('FAILED/1');
+  });
+  it('the three vectors whose bytes are not UTF-8 are read as not UTF-8', () => {
+    for (const id of ['invalid-utf8', 'utf8-encoded-surrogate', 'utf8-overlong']) expect(isUtf8(id)).toBe(false);
+  });
+});
+
 describe('JS reference meets the rule on the negative corpus', () => {
   it('runs every vector the corpus lists, with the JS reference marked as needing ML-DSA in node:crypto', () => {
-    expect(corpus.vectors.length).toBe(61);
+    expect(corpus.vectors.length).toBe(152);
     expect(corpus.verifiers.find((x) => x.id === 'js-reference')?.needs).toBe('node-mldsa');
   });
   for (const v of corpus.vectors) {
@@ -59,7 +105,7 @@ describe('JS reference meets the rule on the negative corpus', () => {
       const want = unsupportedHere ? v.without_node_mldsa : v.expected['js-reference'];
       // Options (an allow-list, a usage error) and bytes that are not UTF-8 are the command line's
       // to judge; every other vector goes through the API the command line calls.
-      if (v.args !== undefined || !isUtf8(v.id)) {
+      if (!isUtf8(v.id) || v.args !== undefined) {
         expect(viaCommandLine(v.id, v.args ?? [])).toBe(want);
         return;
       }
@@ -95,14 +141,46 @@ describe('JS reference: library contract kept for its callers', () => {
 
   it('parseAllowList takes the two named lists and well-formed identifiers, and refuses anything else', () => {
     expect(parseAllowList('legacy-ok')).toEqual(['Ed25519-SHA256-JCS', S2]);
-    expect(parseAllowList('post-quantum')).toEqual([S2]);
+    expect(parseAllowList('hybrid-only')).toEqual([S2]);
+    expect(parseAllowList('post-quantum')).toBeNull();
     expect(parseAllowList('Ed25519-SHA256-JCS')).toEqual(['Ed25519-SHA256-JCS']);
     expect(parseAllowList('has space')).toBeNull();
     expect(parseAllowList('a,,b')).toBeNull();
   });
 
+  // VERIFICATION_RULE.md section 6: exit 0 after a bundle means VERIFIED and nothing else.
+  it('command line: --help, -h or --version alone exits 0; with a bundle, or any argument that begins with "-", it is exit 2', () => {
+    const status = (...args: string[]) => spawnSync(process.execPath, [VERIFY_SEP, ...args], { encoding: 'utf8', timeout: 60000 }).status;
+    const B = join(VECTORS, 's1-valid-pinned.json');
+    bytesOf('s1-valid-pinned'); // the file passed by path is the listed one
+    for (const flag of ['--help', '-h', '--version']) expect(status(flag)).toBe(0);
+    for (const flag of ['--help', '-h', '--version', '-V', '-x']) expect(status(B, '--pubkey', PIN, flag)).toBe(2);
+    expect(status('--help', '--help')).toBe(2);
+    expect(status('-x')).toBe(2);
+    expect(status(B, '--pubkey', '-h')).toBe(2);
+    expect(status('--pubkey', PIN, '--', B)).toBe(0); // control: -- ends the options
+  });
+  it('an argument after -- is a bundle path even when it reads as an option', () => {
+    expect(parseCliArgs(['--', '--version'])).toMatchObject({ file: '--version', help: false, version: false });
+    expect(parseCliArgs(['--', '-x'])).toMatchObject({ file: '-x' });
+    expect(() => parseCliArgs(['--version', '--', 'b.json'])).toThrow();
+    expect(() => parseCliArgs(['', 'b.json'])).toThrow();
+  });
+  it('issuerVerified is true only on a VERIFIED verdict, even when the envelope key equals the pin', () => {
+    expect(verifySepBundle(s1(), PIN).issuerVerified).toBe(true);
+    const b = s1();
+    const s: string = b.receipts[0].signature;
+    b.receipts[0].signature = s.slice(0, -1) + (s.endsWith('0') ? '1' : '0');
+    expect(verifySepBundle(b, PIN)).toMatchObject({ verdict: 'FAILED', issuerVerified: false, keyTrust: 'none' });
+  });
+  it('an allow-list that is not an array of strings is a usage error, never a substring match', () => {
+    expect(verifySepBundle(s1(), PIN, { allow: ['Ed25519-SHA256-JCS'] }).verdict).toBe('VERIFIED');
+    // The S2 identifier contains the S1 identifier, so a string would admit S1 through `includes`.
+    expect(() => verifySepBundle(s1(), PIN, { allow: S2 })).toThrow(TypeError);
+    expect(() => verifySepBundle(s1(), PIN, { allow: [42] })).toThrow(TypeError);
+  });
   it('the allow-list refuses a classical bundle with reason policy, exit code 4', () => {
-    const r = verifySepBundle(s1(), PIN, { allow: parseAllowList('post-quantum') });
+    const r = verifySepBundle(s1(), PIN, { allow: parseAllowList('hybrid-only') });
     expect(r.verdict).toBe('FAILED');
     expect(r.reason).toBe('policy');
     expect(exitCodeFor(r)).toBe(4);
