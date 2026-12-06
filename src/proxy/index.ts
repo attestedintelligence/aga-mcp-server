@@ -388,19 +388,20 @@ const ROOT_COMMANDS: ReadonlySet<string> = new Set(['start', 'run', 'stop', 'sta
  *  - no option value begins with "-";
  *  - after "--" every argument is a bundle path.
  *  - an empty bundle path is a usage error;
- *  - the command word is the first argument that names one of this program's commands, so any
- *    argument before "verify" is refused, an option with a value or an unknown option included
- *    (--pin <key> verify b.json, --version --pubkey <key> verify b.json).
+ *  - unless the list begins with another of this program's commands, any argument before "verify"
+ *    is refused: an option with a value, an unknown option or a command name included
+ *    (--pin <key> verify b.json, --version --pubkey <key> verify b.json, -V start verify b.json).
  *  An empty --pin value is a pin that is not a well-formed key (FAILED, exit 1, when the bundle's suite
  *  is implemented), as an empty --pubkey is in aga-verify and verify-sep.mjs; --pin= is an equals form.
  *  The equals forms --pin=<key> and --allow=<list> stay accepted, as in earlier releases of this
  *  command (the other four verifiers do not take them; that is a usage error there, never exit 0).
  *  Every refusal is a usage error, exit 2. Returns the refusal's message, or null; exported for tests. */
 export function verifyArgumentsRefusal(argv: readonly string[]): string | null {
-  // The command word is the first argument that names a command of this program. An argument after
-  // another command (export -o verify) belongs to that command.
-  const at = argv.findIndex((a) => ROOT_COMMANDS.has(a));
-  if (at === -1 || argv[at] !== 'verify') return null;
+  // A list that begins with another command of this program belongs to that command (export -o
+  // verify). Otherwise any argument before the word verify, a command name included, is refused.
+  if (argv.length === 0 || (ROOT_COMMANDS.has(argv[0]) && argv[0] !== 'verify')) return null;
+  const at = argv.indexOf('verify');
+  if (at === -1) return null;
   if (at > 0) return `${argv[0]} before verify: options go after the command`;
   const rest = argv.slice(1);
   const end = rest.indexOf('--');
