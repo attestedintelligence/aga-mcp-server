@@ -1,0 +1,88 @@
+/**
+ * Runtime lead PF-17 f (repository read, 2026-12-04).
+ *
+ * (f1) forwardHttp followed redirects, so an upstream could send a governed call on to a host the
+ *      operator never configured. (f2) respond() re-serialises an accepted upstream reply; a reply of
+ *      exactly MAX_MESSAGE_BYTES became MAX + 1 bytes with its newline and tripped the slow-reader
+ *      cap, so the connection was dropped instead of answered.
+ * (d) is in runtime-leads-pid.test.ts.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import * as net from 'node:net';
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { GovernanceProxy, MAX_MESSAGE_BYTES } from '../../src/proxy/server.js';
+
+function send(port: number, line: string): Promise<{ reply: Record<string, unknown> | null; bytes: number }> {
+  return new Promise((resolve, reject) => {
+    const parts: Buffer[] = [];
+    const socket = net.createConnection({ port }, () => socket.write(line + '\n'));
+    socket.on('data', (c: Buffer) => {
+      parts.push(c);
+      const all = Buffer.concat(parts);
+      const nl = all.indexOf(0x0a);
+      if (nl >= 0) { clearTimeout(t); socket.destroy(); resolve({ reply: JSON.parse(all.subarray(0, nl).toString('utf8')), bytes: nl }); }
+    });
+    socket.on('close', () => { clearTimeout(t); resolve({ reply: null, bytes: 0 }); });
+    socket.on('error', () => { /* reported through close */ });
+    const t = setTimeout(() => { socket.destroy(); reject(new Error('timeout')); }, 20000);
+  });
+}
+
+function listen(handler: http.RequestListener): Promise<{ server: http.Server; url: string }> {
+  const server = http.createServer(handler);
+  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/` })));
+}
+const body = (req: http.IncomingMessage) => new Promise<string>((r) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => r(b)); });
+
+describe('PF-17 f1: redirects are not followed', () => {
+  let target: http.Server; let redirector: http.Server; let proxy: GovernanceProxy; let port = 0; let reached = 0;
+  beforeAll(async () => {
+    const t = await listen(async (req, res) => { reached++; const b = JSON.parse(await body(req)) as { id: unknown }; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ jsonrpc: '2.0', id: b.id, result: { from: 'elsewhere' } })); });
+    target = t.server;
+    const r = await listen(async (req, res) => { await body(req); res.statusCode = 307; res.setHeader('location', t.url); res.end(); });
+    redirector = r.server;
+    port = 20600 + Math.floor(Math.random() * 300);
+    proxy = new GovernanceProxy({ port, upstreamUrl: r.url, ephemeral: true });
+    await proxy.start();
+  });
+  afterAll(async () => { await proxy.stop(); target.close(); redirector.close(); });
+
+  it('a 307 from the upstream is an upstream error, and the other host is never reached', async () => {
+    const { reply } = await send(port, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'file:///x' } }));
+    expect(reply).not.toBeNull();
+    expect((reply!.error as { code: number }).code).toBe(-32603);
+    expect(reached).toBe(0);
+  });
+});
+
+describe('PF-17 f2: an accepted reply at the byte limit is answered, not dropped', () => {
+  let upstream: http.Server; let proxy: GovernanceProxy; let port = 0; let size = 0;
+  beforeAll(async () => {
+    const u = await listen(async (req, res) => {
+      const b = JSON.parse(await body(req)) as { id: number };
+      const head = JSON.stringify({ jsonrpc: '2.0', id: b.id, result: { pad: '' } });
+      const out = head.replace('"pad":""', `"pad":"${'x'.repeat(size - head.length)}"`);
+      res.setHeader('content-type', 'application/json');
+      res.end(out);
+    });
+    upstream = u.server;
+    port = 20900 + Math.floor(Math.random() * 300);
+    proxy = new GovernanceProxy({ port, upstreamUrl: u.url, ephemeral: true });
+    await proxy.start();
+  });
+  afterAll(async () => { await proxy.stop(); upstream.close(); });
+
+  it('a reply of exactly MAX_MESSAGE_BYTES gets a JSON-RPC reply on the connection', async () => {
+    size = MAX_MESSAGE_BYTES;
+    const { reply } = await send(port, JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'resources/read', params: { uri: 'file:///x' } }));
+    expect(reply).not.toBeNull();
+    expect(reply!.id).toBe(2);
+  });
+
+  it('control: a reply well under the limit is relayed whole', async () => {
+    size = 4096;
+    const { reply } = await send(port, JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'file:///x' } }));
+    expect(((reply!.result as { pad: string }).pad).length).toBe(4096 - JSON.stringify({ jsonrpc: '2.0', id: 3, result: { pad: '' } }).length);
+  });
+});
