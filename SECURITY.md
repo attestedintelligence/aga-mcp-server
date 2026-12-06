@@ -68,7 +68,7 @@ We do not currently operate a bug bounty program.
 
 ## What signs what: statement of 2026-12-05
 
-This statement is kept as it was dated. It was written before aga-mcp-server 4.0.0 and aga-verify 3.0.0 were released, so it describes the releases before these: its line on the current releases (S1), its section of work not yet released (S3, and S22 to S26 in that section) and its lines that name 3.6.7 or 2.2.3. A statement re-dated for these releases, with its claims run, follows in `SECURITY.md` and `CLAIMS.md` on the main branch of https://github.com/attestedintelligence/aga-mcp-server.
+This statement is kept as it was dated, except that its line S18 was withdrawn on 2026-12-06 (see the end of this paragraph). It was written before aga-mcp-server 4.0.0 and aga-verify 3.0.0 were released, so it describes the releases before these: its line on the current releases (S1), its section of work not yet released (S3, and S22 to S26 in that section) and its lines that name 3.6.7 or 2.2.3. A statement re-dated for these releases, with its claims run, follows in `SECURITY.md` and `CLAIMS.md` on the main branch of https://github.com/attestedintelligence/aga-mcp-server. S18 named the key types of the TLS certificates of attestedintelligence.com, verifybundle.com and the reference gateway's host; the hosting providers that serve those names obtain and renew the certificates from certificate authorities, verifybundle.com was served with two certificates of different key types on 2026-12-06, and the key type of a TLS certificate plays no part in verifying an evidence bundle.
 
 <!-- statement:begin -->
 
@@ -98,7 +98,6 @@ This statement is kept as it was dated. It was written before aga-mcp-server 4.0
 - npm's registry signs the tarballs of aga-mcp-server 3.6.7 and aga-verify 2.2.3 with the ECDSA P-256 key `SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U`, and each of those signatures verifies. [S15]
 - aga-mcp-server 3.6.7 carries two npm attestations, SLSA provenance signed with the ECDSA P-256 key of a Sigstore certificate and npm's publish attestation signed with the registry key of S15, and aga-verify 2.2.3 carries none. [S16]
 - Both files of aga-governance 0.3.2 carry PyPI attestations signed with the ECDSA P-256 keys of Sigstore certificates. [S17]
-- The TLS certificates of attestedintelligence.com and verifybundle.com use RSA 2048 keys, and the reference gateway's host uses an ECDSA P-256 key. [S18]
 - The two time-stamp authorities of anchor 0001 signed its tokens with ECDSA P-384 (FreeTSA) and RSA 4096 (DigiCert), the keys of the signing certificates the tokens carry. [S19]
 
 ### What has changed

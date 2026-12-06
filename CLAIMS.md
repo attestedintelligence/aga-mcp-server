@@ -525,22 +525,6 @@ PY
 done
 ```
 
-## S18
-
-> The TLS certificates of attestedintelligence.com and verifybundle.com use RSA 2048 keys, and the reference gateway's host uses an ECDSA P-256 key.
-
-These keys change when a certificate is renewed, so this line is the most likely to go false between releases.
-
-```sh
-cert() { openssl s_client -connect "$1:443" -servername "$1" < /dev/null 2>/dev/null | openssl x509 -noout -text; }
-for h in attestedintelligence.com verifybundle.com; do
-  t="$(cert "$h")"
-  printf '%s\n' "$t" | has 'Public Key Algorithm: rsaEncryption'
-  printf '%s\n' "$t" | has 'Public-Key: (2048 bit)'
-done
-cert aga-mcp-gateway.attested-intelligence.workers.dev | has 'NIST CURVE: P-256'
-```
-
 ## S19
 
 > The two time-stamp authorities of anchor 0001 signed its tokens with ECDSA P-384 (FreeTSA) and RSA 4096 (DigiCert), the keys of the signing certificates the tokens carry.
