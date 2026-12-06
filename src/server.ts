@@ -368,7 +368,7 @@ export async function createAGAServer(): Promise<McpServer> {
   // TOOL: delegate_to_subagent (constrained sub-mandates)
   // ══════════════════════════════════════════════════════════════
   governedTool('delegate_to_subagent',
-    'Derive a constrained policy artifact for a sub-agent. Scope can only diminish, never expand.',
+    'Derive a policy artifact for a sub-agent: its enforcement triggers and measurement types must be a subset of the parent\'s, and its TTL is clamped to the parent\'s remaining TTL. A smaller set of triggers is weaker enforcement, not narrower authority.',
     {
       enforcement_triggers: z.array(z.string()).describe('Subset of parent enforcement triggers'),
       measurement_types: z.array(z.string()).describe('Subset of parent measurement types'),
