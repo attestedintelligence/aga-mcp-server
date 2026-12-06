@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import { SepGateway, signerFromSeed, verifySepBundle } from '../../src/sep/index.js';
 import { verifyEvidenceBundle } from '../../independent-verifier/verify.js';
+// @ts-expect-error The JavaScript reference ships no type declarations; its exports are used untyped.
 import { verifySepBundle as refVerify } from '../../aga-receipt-spec/verify/verify-sep.mjs';
 
 const SMALL_ORDER = [

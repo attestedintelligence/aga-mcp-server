@@ -14,9 +14,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  verifySepBundle, verifySepBundleText, exitCodeFor, nodeHasMlDsa65, parseAllowList, parseCliArgs,
-} from '../../aga-receipt-spec/verify/verify-sep.mjs';
+// @ts-expect-error The JavaScript reference ships no type declarations; its exports are used untyped.
+import { verifySepBundle, verifySepBundleText, exitCodeFor, nodeHasMlDsa65, parseAllowList, parseCliArgs } from '../../aga-receipt-spec/verify/verify-sep.mjs';
 
 const S2 = 'ML-DSA-65+Ed25519-SHA256-JCS';
 const VERIFY_SEP = fileURLToPath(new URL('../../aga-receipt-spec/verify/verify-sep.mjs', import.meta.url));
