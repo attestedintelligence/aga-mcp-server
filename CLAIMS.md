@@ -372,31 +372,37 @@ has 'if receipt.get("algorithm") != "Ed25519-SHA256-JCS":' < "$A/bundle/verify.p
 
 ## S14
 
-> This repository's JavaScript, Go and Python reference verifiers in `aga-receipt-spec/verify` report a bundle under the composite profile as unsupported, with exit code 3, and the Go verifier in `aga-receipt-spec/verify/v2` implements that profile.
+> This repository's JavaScript and Go reference verifiers in `aga-receipt-spec/verify`, and the Go verifier in `aga-receipt-spec/verify/v2`, implement the composite profile (the JavaScript one on Node.js 24.6.0 or later, whose `node:crypto` provides ML-DSA), and the Python reference verifier in `aga-receipt-spec/verify` reports a bundle under that profile as unsupported, with exit code 3.
 
-The bundle is the valid composite bundle of the pinned corpus `fixtures/cross-stack/vectors-v2.json`, whose hash the setup checks. The three v1 verifiers exit 3 on it; the v2 verifier verifies it under its pinned key and fails the corpus's first tampered copy.
+The bundle is the valid composite bundle of the pinned corpus `fixtures/cross-stack/vectors-v2.json`, whose hash the setup checks. Each of the three verifiers that implement the profile verifies it under its pinned key, reports the key as pinned, and fails the corpus's first tampered copy; the workflow runs Node.js 24, whose current release provides ML-DSA. The Python verifier exits 3 on it.
 
 ```sh
 V=aga-receipt-spec/verify
+PIN="$(cat "$W/v2.pin")"
+node "$V/verify-sep.mjs" "$W/v2.json" --pubkey "$PIN" > "$W/s14.out"
+has 'OVERALL: VERIFIED' < "$W/s14.out"
+has 'key trust: pinned' < "$W/s14.out"
 rc=0
-node "$V/verify-sep.mjs" "$W/v2.json" > "$W/s14.out" 2>&1 || rc=$?
-test "$rc" = 3
-has 'OVERALL: UNSUPPORTED_PROFILE' < "$W/s14.out"
+node "$V/verify-sep.mjs" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
+test "$rc" = 1
+go build -o "$W/verify-go" "$V/verify.go"
+"$W/verify-go" "$W/v2.json" --pubkey "$PIN" > "$W/s14.out"
+has 'OVERALL: VERIFIED' < "$W/s14.out"
+has 'key trust: pinned' < "$W/s14.out"
+rc=0
+"$W/verify-go" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
+test "$rc" = 1
+GOFLAGS=-mod=mod go -C "$V/v2" build -o "$W/verify-go-v2" .
+"$W/verify-go-v2" "$W/v2.json" --pubkey "$PIN" > "$W/s14.out"
+has 'OVERALL: VERIFIED' < "$W/s14.out"
+has 'key trust: pinned' < "$W/s14.out"
+rc=0
+"$W/verify-go-v2" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
+test "$rc" = 1
 rc=0
 python3 "$V/verify.py" "$W/v2.json" > "$W/s14.out" 2>&1 || rc=$?
 test "$rc" = 3
 has 'OVERALL: UNSUPPORTED_PROFILE' < "$W/s14.out"
-go build -o "$W/verify-go" "$V/verify.go"
-rc=0
-"$W/verify-go" "$W/v2.json" > "$W/s14.out" 2>&1 || rc=$?
-test "$rc" = 3
-has 'OVERALL: UNSUPPORTED_PROFILE' < "$W/s14.out"
-GOFLAGS=-mod=mod go -C "$V/v2" build -o "$W/verify-go-v2" .
-"$W/verify-go-v2" "$W/v2.json" --pubkey "$(cat "$W/v2.pin")" > "$W/s14.out"
-has 'OVERALL: VERIFIED' < "$W/s14.out"
-rc=0
-"$W/verify-go-v2" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
-test "$rc" = 1
 ```
 
 ## S15
@@ -582,9 +588,9 @@ grep -qxF '          ln -s /usr/bin/openssl "$RUNNER_TEMP/system-openssl/openssl
 
 ## S22
 
-> aga-verify and the JavaScript and Go reference verifiers gain the composite profile (aga-verify where the Node.js runtime provides ML-DSA), and those three and the aga-mcp-server library report a well-formed profile name or bundle `schema_version` they do not implement as unsupported, not as failed; today aga-verify 2.2.3 reports a bundle under the composite profile as failed.
+> aga-verify gains the composite profile (where the Node.js runtime provides ML-DSA), and aga-verify and the aga-mcp-server library report a well-formed profile name or bundle `schema_version` they do not implement as unsupported, not as failed; today aga-verify 2.2.3 reports a bundle under the composite profile as failed.
 
-This line describes work that is not released, so its command checks only the clause about today: aga-verify 2.2.3 fails the valid composite bundle of S14 on its `algorithm` member. When the new aga-verify is released, S1 and S12 fail until this statement is re-dated.
+This line describes work that is not released, so its command checks only the clause about today: aga-verify 2.2.3 fails the valid composite bundle of S14 on its `algorithm` member. The reference verifiers this line named until T1.2 merged are now in S14. When the new aga-verify is released, S1 and S12 fail until this statement is re-dated.
 
 ```sh
 rc=0

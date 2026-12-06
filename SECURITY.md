@@ -89,7 +89,7 @@ We do not currently operate a bug bounty program.
 
 - aga-verify 2.2.3 implements only `Ed25519-SHA256-JCS`: it verifies the reference gateway's bundle under the published key, fails a bundle whose `algorithm` member names any other profile, and fails VerifyBundle's sample record. [S12]
 - The verifier in aga-governance 0.3.2 accepts only `Ed25519-SHA256-JCS`, for the bundle and for each receipt. [S13]
-- This repository's JavaScript, Go and Python reference verifiers in `aga-receipt-spec/verify` report a bundle under the composite profile as unsupported, with exit code 3, and the Go verifier in `aga-receipt-spec/verify/v2` implements that profile. [S14]
+- This repository's JavaScript and Go reference verifiers in `aga-receipt-spec/verify`, and the Go verifier in `aga-receipt-spec/verify/v2`, implement the composite profile (the JavaScript one on Node.js 24.6.0 or later, whose `node:crypto` provides ML-DSA), and the Python reference verifier in `aga-receipt-spec/verify` reports a bundle under that profile as unsupported, with exit code 3. [S14]
 
 ### Signatures others make on what the company ships
 
@@ -109,7 +109,7 @@ We do not currently operate a bug bounty program.
 
 ### Intended work (not released)
 
-- aga-verify and the JavaScript and Go reference verifiers gain the composite profile (aga-verify where the Node.js runtime provides ML-DSA), and those three and the aga-mcp-server library report a well-formed profile name or bundle `schema_version` they do not implement as unsupported, not as failed; today aga-verify 2.2.3 reports a bundle under the composite profile as failed. [S22]
+- aga-verify gains the composite profile (where the Node.js runtime provides ML-DSA), and aga-verify and the aga-mcp-server library report a well-formed profile name or bundle `schema_version` they do not implement as unsupported, not as failed; today aga-verify 2.2.3 reports a bundle under the composite profile as failed. [S22]
 - The two commands of aga-mcp-server and the reference gateway keep their default signature until the verifiers named in S22 are released, and the verifier in aga-governance is not among those verifiers; today all three sign with `Ed25519-SHA256-JCS`. [S23]
 - Checkpoints gain the previous checkpoint's digest and a sequence number under a new value of the bundle's `schema_version`, which aga-verify 2.2.3 and aga-governance 0.3.2 will report as failed, not as unsupported; today aga-mcp-server 3.6.7 writes `2.0` and the reference gateway `1.0`, neither verifier reads the member, and both fail a checkpoint with any member beyond `algorithm`, `gateway_id`, `generated_at`, `head_leaf_hash`, `leaf_count`, `merkle_root` and `signature`. [S24]
 - `aga-proxy` gains a command that attaches an RFC 3161 token and an OpenTimestamps proof to a checkpoint, with no default authority; today aga-mcp-server 3.6.7 contains no RFC 3161 or OpenTimestamps code. [S25]
