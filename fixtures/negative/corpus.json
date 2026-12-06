@@ -2085,6 +2085,36 @@
       "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
     },
     {
+      "id": "s1-bundle-s2-pin-length-prefix",
+      "added": "2026-12-06, mutation survivors on Node.js 22",
+      "rule": "section 2 (the composite length prefixes are exact) and section 5; section 4, step 1 (a malformed pin)",
+      "fails_at": "step 1",
+      "source": "A second reader's review of the survivors' vectors, 2026-12-06, finding 2: in js-reference and aga-verify, which take ML-DSA from node:crypto, the S2 vectors that kill this check are unsupported on Node.js 22, and the pin path still reaches it",
+      "construction": "The valid S1 bundle pinned with the well-formed S2 composite key of s1-bundle-s2-pin, its first length prefix changed from 1952 (000007a0) to 1953 (000007a1) and the total length unchanged.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "s1-bundle-s2-pin-degenerate",
+      "added": "2026-12-06, mutation survivors on Node.js 22",
+      "rule": "section 5 (an ML-DSA-65 key whose t1 is all zero is refused); section 4, step 1 (a malformed pin)",
+      "fails_at": "step 1",
+      "source": "A second reader's review of the survivors' vectors, 2026-12-06, finding 1: in js-reference and aga-verify, which take ML-DSA from node:crypto, the S2 vector that kills this check is unsupported on Node.js 22, and the pin path still reaches it",
+      "construction": "The valid S1 bundle pinned with the composite key of s2-degenerate-mldsa-key, whose ML-DSA-65 component has t1 all zero.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
       "id": "s2-degenerate-mldsa-key",
       "added": "2026-12-05, verifier hardening",
       "rule": "VERIFICATION_RULE.md section 5 (a degenerate ML-DSA-65 key is not well-formed); section 4, step 4",

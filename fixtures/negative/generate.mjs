@@ -716,6 +716,19 @@ function inLibrary(id, bundle, pin, verdict, reason) {
 // signed under. That is policy (exit 4), not a malformed pin.
 add('s1-bundle-s2-pin', inLibrary('s1-bundle-s2-pin', s1, HY.publicKeyHex, 'FAILED', 'policy'), HY.publicKeyHex);
 add('s2-bundle-s1-pin', inLibrary('s2-bundle-s1-pin', s2, ED.publicKeyHex, 'FAILED', 'policy'), ED.publicKeyHex);
+// s1-bundle-s2-pin's composite key with its ML-DSA length prefix reading 1953 (000007a1) for a key of
+// 1952 bytes, the total length unchanged. When the bundle's suite is implemented, step 1 tests a pin
+// that is not a key of that suite against every other registered suite's key check, whether or not
+// that suite is available in the runtime, so on Node.js 22 as on 24 the length prefixes are what
+// refuse it. In js-reference and aga-verify, which take ML-DSA from node:crypto, the S2 vectors that
+// kill this check on Node.js 24 are unsupported on 22 (a second reader's review, 2026-12-06, finding 2).
+{
+  const key = Buffer.from(fromHex(HY.publicKeyHex));
+  if (key.readUInt32BE(0) !== 1952) throw new Error('s1-bundle-s2-pin-length-prefix: the composite key does not start with 1952');
+  key.writeUInt32BE(1953, 0);
+  const pin = key.toString('hex');
+  add('s1-bundle-s2-pin-length-prefix', inLibrary('s1-bundle-s2-pin-length-prefix', s1, pin, 'FAILED', 'malformed'), pin);
+}
 
 // A degenerate ML-DSA-65 key: rho then t1, with t1 all zero. FIPS 204 Algorithm 8 computes
 // w' = A z - c t1 2^d; with t1 = 0, z = 0 and h = 0 give w1 = 0, so c~ = H(mu || w1Encode(0)) is a
@@ -748,6 +761,12 @@ add('s2-bundle-s1-pin', inLibrary('s2-bundle-s1-pin', s2, ED.publicKeyHex, 'FAIL
     throw new Error('s2-degenerate-mldsa-key: the composite primitive refused the forged signature; the construction is wrong or the library refuses the key');
   }
   add('s2-degenerate-mldsa-key', inLibrary('s2-degenerate-mldsa-key', b, null, 'FAILED', 'verification'), null);
+  // The degenerate key as a pin on the valid S1 bundle. A pin's key check does not depend on ML-DSA
+  // being available, so on Node.js 22 as on 24 only the degenerate-key check refuses it. In
+  // js-reference and aga-verify the S2 vector above is unsupported on 22 (a second reader's review,
+  // 2026-12-06, finding 1).
+  add('s1-bundle-s2-pin-degenerate',
+    inLibrary('s1-bundle-s2-pin-degenerate', s1, DEGENERATE.publicKeyHex, 'FAILED', 'malformed'), DEGENERATE.publicKeyHex);
 }
 
 // ---------------------------------------------------------------------------------------------------
