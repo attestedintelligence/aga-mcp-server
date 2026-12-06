@@ -2277,6 +2277,292 @@
         "go-reference": "FAILED/1",
         "go-v2": "FAILED/1"
       }
+    },
+    {
+      "id": "env-merkle-root-wrong",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.5b (envelope merkle_root); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check env.root alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose unsigned envelope merkle_root is the SHA-256 of another text.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "env-generated-at-wrong",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.5b (envelope generated_at); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check env.generated-at alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose unsigned envelope generated_at is a well-formed timestamp one second before the signed checkpoint's.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "env-receipt-gateway-wrong",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.5b (receipt gateway_id); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check env.receipt-gateway alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose second receipt's signed gateway_id differs from the envelope's and the checkpoint's.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "env-checkpoint-gateway-wrong",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.5b (checkpoint gateway_id); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check env.checkpoint-gateway alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose signed checkpoint gateway_id differs from the envelope's and the receipts'.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "env-receipt-key-other",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.5b (receipt public_key); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check env.receipt-key alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose second receipt names another well-formed Ed25519 key as its public_key while signed under the bundle key.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "cp-root-wrong-signed",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.5 (checkpoint merkle_root); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check cp.root alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose signed checkpoint merkle_root is well-formed but not the root; the envelope's is the root.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "cp-head-wrong-signed",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.5 (checkpoint head_leaf_hash); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check cp.head alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose signed checkpoint head_leaf_hash is well-formed but not the last leaf.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "chain-timestamp-form-space",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.3 (the timestamp form); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check chain.ts-form alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose first receipt's timestamp has a space in place of the T, every field in range.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "chain-timestamp-month-13",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.3 (month 1 to 12); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check chain.ts-month alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose second receipt's timestamp is 2026-13-04T00:00:01.000Z, after the first in string order.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "chain-timestamp-hour-24",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.3 (hour 0 to 23); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check chain.ts-hour alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose second receipt's timestamp is 2026-12-04T24:00:01.000Z, after the first in string order.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "chain-timestamp-minute-60",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.3 (minute 0 to 59); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check chain.ts-minute alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose second receipt's timestamp is 2026-12-04T00:60:01.000Z, after the first in string order.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "chain-timestamp-second-60",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.3 (second 0 to 59); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check chain.ts-second alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose second receipt's timestamp is 2026-12-04T00:00:60.000Z, after the first in string order.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "chain-timestamp-1900-02-29",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.3 (29 February only in a leap year; 1900 is not one); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check chain.ts-leap alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose first receipt's timestamp is 1900-02-29T00:00:00.000Z: divisible by 4, a century, not by 400.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "merkle-proof-root-wrong",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.4 (each proof merkle_root is what it walks to); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check merkle.proof-root alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose first inclusion proof (unsigned) claims a well-formed wrong merkle_root while its path walks to the root.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "merkle-leaf-index-repeated",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "construction 6.4 (leaf indices are each receipt once); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check merkle.bijection alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose second inclusion proof is a copy of the first: two canonical proofs of leaf 0 and none of leaf 1.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "envelope-member-missing",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "section 3 (the envelope has its twelve members); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check struct.envelope-required alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose envelope has no bundle_id, a member no other check reads.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "request-id-boolean",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "section 3 (request_id is a string, a safe integer or null); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check type.request-id alone",
+      "construction": "A two-receipt S1 bundle, signed, with the tree and the checkpoint built over it, whose first receipt's signed request_id is true.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "key-small-order-identity-forgery",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "section 5 (a key of small order is refused); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check key.small-order alone",
+      "construction": "A two-receipt S1 bundle, unpinned, whose key is the canonical encoding of the identity point (y = 1), a key of small order, and whose every signature is R = B, S = 1, which verifies for any message under that key. The forgery holds by algebra ([1]B = B + [k]A with A the identity); node:crypto on Node.js 22 accepts it, on 24 and 26 refuses it (measured 2026-12-05).",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "s2-signature-trailing-byte",
+      "added": "2026-12-05, mutation survivors",
+      "rule": "section 2 (the composite length prefixes are exact); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Mutation job of 2026-12-05: no vector refused by the check s2.length-prefixes alone",
+      "construction": "A two-receipt S2 bundle whose first receipt's composite signature has one byte appended, so its length prefixes no longer add up to its length; the chain, the tree and the checkpoint are built over it.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
     }
   ]
 }

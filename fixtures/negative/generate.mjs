@@ -785,6 +785,95 @@ for (const [id, literal] of [['num-request-id-2pow53', '9007199254740992'], ['nu
   add(id, text, ED.publicKeyHex);
 }
 
+// ---------------------------------------------------------------------------------------------------
+// Added on 2026-12-05 for the mutation job's survivors: a check the map showed no vector
+// exercises gets a vector that only that check refuses. Each is signed and rebuilt wherever the
+// changed value is signed, so the library's own verdict names exactly one failing step; the
+// identity key's names three, the steps that check a key.
+
+// Envelope consistency (construction 6.5b): one value outside or inside the signed objects disagrees
+// with the envelope, everything else is consistent.
+{
+  const b = build(ED);
+  b.merkle_root = sha256('not the root');
+  add('env-merkle-root-wrong', onlyStepFails('env-merkle-root-wrong', b, 'envelope_consistency'), ED.publicKeyHex);
+}
+{
+  const b = build(ED);
+  b.generated_at = '2026-12-04T00:00:08.000Z';
+  add('env-generated-at-wrong', onlyStepFails('env-generated-at-wrong', b, 'envelope_consistency'), ED.publicKeyHex);
+}
+add('env-receipt-gateway-wrong', onlyStepFails('env-receipt-gateway-wrong',
+  build(ED, { receiptOver: (i) => (i === 1 ? { gateway_id: 'another-gw' } : {}) }), 'envelope_consistency'), ED.publicKeyHex);
+add('env-checkpoint-gateway-wrong', onlyStepFails('env-checkpoint-gateway-wrong',
+  build(ED, { cpOver: { gateway_id: 'another-gw' } }), 'envelope_consistency'), ED.publicKeyHex);
+// Receipt 1 names another well-formed key as its public_key but is signed under the bundle key.
+add('env-receipt-key-other', onlyStepFails('env-receipt-key-other',
+  build(ED, { receiptOver: (i) => (i === 1 ? { public_key: OTHER.publicKeyHex } : {}) }), 'envelope_consistency'), ED.publicKeyHex);
+
+// The signed checkpoint (construction 6.5): a signed root or head that is well-formed but wrong.
+add('cp-root-wrong-signed', onlyStepFails('cp-root-wrong-signed',
+  build(ED, { cpOver: { merkle_root: sha256('not the root') } }), 'signed_checkpoint'), ED.publicKeyHex);
+add('cp-head-wrong-signed', onlyStepFails('cp-head-wrong-signed',
+  build(ED, { cpOver: { head_leaf_hash: sha256('not the head') } }), 'signed_checkpoint'), ED.publicKeyHex);
+
+// Timestamps (construction 6.3), one field out of range each. Ordering is a plain string compare, so
+// each bad timestamp sorts after the receipt before it (or is receipt 0's and sorts before receipt 1's):
+// a verifier without the one check then finds the chain ordered and returns VERIFIED.
+for (const [id, i, ts] of [
+  ['chain-timestamp-form-space', 0, '2026-12-04 00:00:00.000Z'],
+  ['chain-timestamp-month-13', 1, '2026-13-04T00:00:01.000Z'],
+  ['chain-timestamp-hour-24', 1, '2026-12-04T24:00:01.000Z'],
+  ['chain-timestamp-minute-60', 1, '2026-12-04T00:60:01.000Z'],
+  ['chain-timestamp-second-60', 1, '2026-12-04T00:00:60.000Z'],
+  ['chain-timestamp-1900-02-29', 0, '1900-02-29T00:00:00.000Z'],
+]) {
+  add(id, onlyStepFails(id, build(ED, { receiptOver: (k) => (k === i ? { timestamp: ts } : {}) }), 'chain_and_ordering'), ED.publicKeyHex);
+}
+
+// Merkle (construction 6.4): a proof that claims a wrong root but walks to the right one, and two proofs
+// for the same leaf (each canonical for index 0) in place of one for each receipt.
+{
+  const b = build(ED);
+  b.merkle_proofs[0].merkle_root = sha256('not the root');
+  add('merkle-proof-root-wrong', onlyStepFails('merkle-proof-root-wrong', b, 'merkle_and_bijection'), ED.publicKeyHex);
+}
+{
+  const b = build(ED);
+  b.merkle_proofs[1] = clone(b.merkle_proofs[0]);
+  add('merkle-leaf-index-repeated', onlyStepFails('merkle-leaf-index-repeated', b, 'merkle_and_bijection'), ED.publicKeyHex);
+}
+
+// Structure and types (section 3): an envelope without bundle_id, a member no other check reads; a
+// signed request_id that is a boolean, which is neither an object nor a number.
+{
+  const b = build(ED);
+  delete b.bundle_id;
+  add('envelope-member-missing', onlyStepFails('envelope-member-missing', b, 'structural'), ED.publicKeyHex);
+}
+add('request-id-boolean', onlyStepFails('request-id-boolean',
+  build(ED, { receiptOver: (i) => (i === 0 ? { request_id: true } : {}) }), 'structural'), ED.publicKeyHex);
+
+// Keys (section 5): the canonical encoding of the identity, a key of small order, with the signature
+// that verifies for any message under it. Unpinned, so a verifier without the small-order check has
+// nothing else to refuse. The forgery is algebra, not a library's answer: with A the identity, the
+// equation [S]B = R + [k]A is [1]B = R for every k, and R is B ('5866...66'), S is 1. Whether a
+// library accepts it varies: measured 2026-12-05, node:crypto on Node.js 22 accepts it and on 24 and
+// 26 refuses it. So the generator does not ask node:crypto (its output would depend on the runtime);
+// where the library accepts it, the small-order check is what stands between it and VERIFIED.
+{
+  const IDENTITY = '01' + '00'.repeat(31);
+  const b = build({ algorithm: ALG_ED25519, publicKeyHex: IDENTITY, sign: () => IDENTITY_FORGERY });
+  const r = verifySepBundle(b); // unpinned
+  if (r.verdict !== 'FAILED') throw new Error(`key-small-order-identity-forgery: the library returned ${r.verdict}`);
+  add('key-small-order-identity-forgery', b, null);
+}
+
+// The composite signature (section 2): receipt 0's S2 signature with one byte appended, so the length
+// prefixes no longer add up to the length. build() hashes the chain and the tree over it.
+add('s2-signature-trailing-byte', onlyStepFails('s2-signature-trailing-byte',
+  build(signerChanging(HY, 0, (s) => s + '00')), 'receipt_signatures'), HY.publicKeyHex);
+
 // Every corpus id is generated, and nothing else.
 const ids = corpus.vectors.map((v) => v.id);
 const missing = ids.filter((id) => !vectors.has(id));
