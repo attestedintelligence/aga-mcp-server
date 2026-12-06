@@ -130,7 +130,8 @@ for (const c of cases) {
 
 // The runtime alone has a command word; options before it are a usage error, never help or version,
 // including an option that takes a value.
-const BEFORE = [['--version'], ['-V'], ['--help'], ['-h'], ['--pin', KEY], ['--allow', 'legacy-ok']];
+const BEFORE = [['--version'], ['-V'], ['--help'], ['-h'], ['--pin', KEY], ['--allow', 'legacy-ok'],
+  ['--pubkey', KEY], ['--version', '--pubkey', KEY], ['-V', 'x']];
 for (const t of BEFORE) {
   for (const [label, b] of [['tampered', TAMPERED], ['valid', VALID]]) {
     const r = spawnSync(process.execPath, [RUNTIME_CLI, ...t, 'verify', b], { encoding: 'utf8', timeout: 60000 });

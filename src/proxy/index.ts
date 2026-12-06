@@ -373,6 +373,9 @@ export { evaluate, resetRateLimits } from './evaluator.js';
 export { PROFILES, PERMISSIVE, STANDARD, RESTRICTIVE } from './profiles.js';
 export type { ToolPolicy, ToolConstraint, ToolCallDecision, ProxyConfig } from './types.js';
 
+// The commands of this program (Commander adds "help").
+const ROOT_COMMANDS: ReadonlySet<string> = new Set(['start', 'run', 'stop', 'status', 'export', 'verify', 'policy', 'help']);
+
 /** VERIFICATION_RULE.md section 6 for `aga-proxy verify`, applied to the raw arguments before
  *  commander reads them, with the same contract as aga-verify, the JavaScript reference and both Go
  *  verifiers. Commander alone would differ: it treats --version and -V as program options anywhere,
@@ -385,23 +388,19 @@ export type { ToolPolicy, ToolConstraint, ToolCallDecision, ProxyConfig } from '
  *  - no option value begins with "-";
  *  - after "--" every argument is a bundle path.
  *  - an empty bundle path is a usage error;
- *  - an option before "verify" is refused even when it takes a value (--pin <key> verify b.json).
+ *  - the command word is the first argument that names one of this program's commands, so any
+ *    argument before "verify" is refused, an option with a value or an unknown option included
+ *    (--pin <key> verify b.json, --version --pubkey <key> verify b.json).
  *  An empty --pin value is a pin that is not a well-formed key (FAILED, exit 1, when the bundle's suite
  *  is implemented), as an empty --pubkey is in aga-verify and verify-sep.mjs; --pin= is an equals form.
  *  The equals forms --pin=<key> and --allow=<list> stay accepted, as in earlier releases of this
  *  command (the other four verifiers do not take them; that is a usage error there, never exit 0).
  *  Every refusal is a usage error, exit 2. Returns the refusal's message, or null; exported for tests. */
 export function verifyArgumentsRefusal(argv: readonly string[]): string | null {
-  // The command word is the first argument that is neither an option nor the value of --pin or
-  // --allow (the root program's own options, help and version, take no value). A value never begins
-  // with "-" and is never the word "verify".
-  let at = 0;
-  while (at < argv.length && argv[at].startsWith('-')) {
-    const value = (argv[at] === '--pin' || argv[at] === '--allow') && at + 1 < argv.length
-      && !argv[at + 1].startsWith('-') && argv[at + 1] !== 'verify';
-    at += value ? 2 : 1;
-  }
-  if (at >= argv.length || argv[at] !== 'verify') return null;
+  // The command word is the first argument that names a command of this program. An argument after
+  // another command (export -o verify) belongs to that command.
+  const at = argv.findIndex((a) => ROOT_COMMANDS.has(a));
+  if (at === -1 || argv[at] !== 'verify') return null;
   if (at > 0) return `${argv[0]} before verify: options go after the command`;
   const rest = argv.slice(1);
   const end = rest.indexOf('--');
