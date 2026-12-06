@@ -128,13 +128,14 @@ jobs:
       - name: Version coherence of the staged archives
         # Reads each staged tarball in memory: every current-version literal in its documents must
         # equal its own package.json, and references to the other package must equal this checkout's.
+        # With --release, a document that still holds the placeholder "(released YYYY-MM-DD)" fails.
         env:
           SERVER: ${{ inputs.publish_server }}
           VERIFIER: ${{ inputs.publish_verifier }}
         run: |
           set -euo pipefail
-          if [ "$SERVER" = true ]; then node scripts/check-version-coherence.mjs "$RUNNER_TEMP/publish/server.tgz" --repo .; fi
-          if [ "$VERIFIER" = true ]; then node scripts/check-version-coherence.mjs "$RUNNER_TEMP/publish/verifier.tgz" --repo .; fi
+          if [ "$SERVER" = true ]; then node scripts/check-version-coherence.mjs "$RUNNER_TEMP/publish/server.tgz" --repo . --release; fi
+          if [ "$VERIFIER" = true ]; then node scripts/check-version-coherence.mjs "$RUNNER_TEMP/publish/verifier.tgz" --repo . --release; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: publication-${{ github.sha }}

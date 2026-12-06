@@ -174,6 +174,25 @@ test('a packed tarball: clean passes, a planted literal fails, the peer is check
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a packed tarball with --release: a release-date placeholder fails, a filled date passes', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'coherence-release-'));
+  try {
+    const held = join(dir, 'held.tgz');
+    writeFileSync(held, tgz(packOf('## Notes (released YYYY-MM-DD)')));
+    let r = run(held, '--repo', ROOT, '--release');
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /held\.tgz:package\/README\.md:\d+: the release date is still the placeholder/);
+    t.diagnostic(`exit ${r.status}; ${r.out.split('\n').filter((l) => l.includes('placeholder')).join(' | ').trim()}`);
+    assert.equal(run(held, '--repo', ROOT).status, 0, 'without --release the placeholder is not checked');
+    const dated = join(dir, 'dated.tgz');
+    const filled = packOf('## Notes (released 2026-12-31)').map(([p, s]) => [p, s.replaceAll('released YYYY-MM-DD', 'released 2026-12-31')]);
+    writeFileSync(dated, tgz(filled));
+    r = run(dated, '--repo', ROOT, '--release');
+    assert.equal(r.status, 0, r.out);
+    assert.equal(run(ROOT, '--release').status, 2);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a packed tarball: a document below the top level is read, and a planted literal there fails', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'coherence-nested-'));
   const nested = (text) => [...packOf(''), ['package/docs/guide/USING.md', `# Using it\n\n${text}\n`]];

@@ -68,6 +68,8 @@ We do not currently operate a bug bounty program.
 
 ## What signs what: statement of 2026-12-05
 
+This statement is kept as it was dated and anchored. It was written before aga-mcp-server 4.0.0 and aga-verify 3.0.0 were released: its line on the current releases (S1), its lines on work not yet released (S3, S22 and S23) and its lines that name 3.6.7 or 2.2.3 describe the releases before these. A statement re-dated for these releases, with its claims run, follows in `SECURITY.md` and `CLAIMS.md` on the main branch of https://github.com/attestedintelligence/aga-mcp-server.
+
 <!-- statement:begin -->
 
 - This statement covers the current releases of aga-mcp-server (3.6.7 on npm), aga-verify (2.2.3 on npm) and aga-governance (0.3.2 on PyPI), and three services the company operates in public: the reference gateway, VerifyBundle and attestedintelligence.com; earlier releases are not covered. [S1]

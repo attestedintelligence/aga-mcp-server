@@ -104,10 +104,12 @@ jobs:
         run: |
           set -uo pipefail
           printf ' ' >> fixtures/negative/vectors/s1-valid-pinned.json
-          if npx tsx fixtures/negative/generate.mjs --check; then
+          if npx tsx fixtures/negative/generate.mjs --check > "$RUNNER_TEMP/changed-vector.log" 2>&1; then
             echo "the check passed on a changed vector"
             exit 1
           fi
+          cat "$RUNNER_TEMP/changed-vector.log"
+          grep -Fx "differs: s1-valid-pinned.json" "$RUNNER_TEMP/changed-vector.log" || { echo "the check failed, but not on the changed vector"; exit 1; }
           git checkout -- fixtures/negative/vectors/s1-valid-pinned.json
       - name: Control, the gate fails when a vector file is missing
         run: |

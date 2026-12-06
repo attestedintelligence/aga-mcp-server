@@ -35,8 +35,8 @@ UNSUPPORTED_PROFILE except the first:
 - The envelope has its twelve required members and may have `roughtime_attestations` (an array) and
   `batch_metadata` and `identity_metadata` (each an object or null), as the Python emitter writes them; any
   other member is FAILED.
-- A `--pubkey` that is a well-formed key of the other suite is FAILED with reason policy, exit 4 (it was FAILED,
-  exit 1).
+- A `--pubkey` that is a well-formed key of the other suite is FAILED with reason policy, exit 4. In 2.2.3 a
+  64-character key given for an S2 bundle was FAILED, exit 1, and a composite key was a usage error, exit 2.
 - An ML-DSA-65 key whose `t1` is all zero is refused as not well-formed, because a signature on any message can
   be computed from it. This refuses one evident encoding and is not a test of a key's strength; a pin is trusted
   because of where it was obtained (`VERIFICATION_RULE.md` section 5).
@@ -44,8 +44,8 @@ UNSUPPORTED_PROFILE except the first:
   printed and exited 0 whatever the bundle. Any other argument that begins with `-` (`-V`, `-hh`, a lone `-`) is
   an option, an unknown one is a usage error, no option value begins with `-`, and `--` ends the options, so a
   caller passing a path it does not control writes `-- <path>`.
-- Breaking: the suite class of ML-DSA-65+Ed25519-SHA256-JCS prints as `hybrid` (it was `post-quantum`), and
-  its allow-list shorthand is `hybrid-only`; `--allow post-quantum` is a usage error, exit 2.
+- The suite class of ML-DSA-65+Ed25519-SHA256-JCS prints as `hybrid`, and its allow-list shorthand is
+  `hybrid-only`; `--allow post-quantum` is a usage error, exit 2. (2.2.3 printed no suite class and had no `--allow`.)
 - Output only: an unreadable bundle file prints the metadata line after its verdict, and bytes that are not
   UTF-8 print `FAIL  unambiguous_json` as well. `verifyEvidenceBundle` returns the step `unambiguous_json`
   (not an empty step list) for any text the rule's reading clause refuses, so the command line names it.

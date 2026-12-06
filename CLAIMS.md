@@ -2,7 +2,7 @@
 
 Every line of the statement "What signs what" in [`SECURITY.md`](SECURITY.md) has a section here: the line quoted exactly, a note on what its command checks and leaves out, and one command. For a line about today, the command exits 0 only when the line is true. Lines under "Intended work" describe changes that are not released, so their commands check only the clause about today.
 
-`python3 scripts/check_claims.py` first checks that every line has its section, that each quote matches its line, that each section has one command, and that no command uses a construct that lets a failing step pass unnoticed (an `&&` list, `|| true`, a bare `!`, `set +e`). Then it runs the setup and every command with bash, under errexit, nounset, pipefail and inherit_errexit, and prints PASS or FAIL for each. Run it from the repository root. It needs bash, curl, OpenSSL 3, Node.js with npm, Go 1.25 or later (S14), and Python 3.11 or later with the OpenTimestamps library pinned in `anchors/ots-requirements.txt` (S20). The commands download the published packages, query public endpoints and parse certificates. S6, S7, S12, S14 and S22 also run the verifiers those lines name on the downloaded bundles.
+`python3 scripts/check_claims.py` first checks that every line has its section, that each quote matches its line, that each section has one command, and that no command uses a construct that lets a failing step pass unnoticed (an `&&` list, `|| true`, a bare `!`, `set +e`). Then it runs the setup and every command with bash, under errexit, nounset, pipefail and inherit_errexit, and prints PASS or FAIL for each. Run it from the repository root. It needs bash, curl, OpenSSL 3, Node.js 24.6.0 or later with npm (S14), Go 1.27 or later (S14), and Python 3.11 or later with the OpenTimestamps library pinned in `anchors/ots-requirements.txt` (S20). The commands download the published packages, query public endpoints and parse certificates. S6, S7, S12, S14 and S22 also run the verifiers those lines name on the downloaded bundles.
 
 The `claims` workflow runs this on every pull request and every push to `main` that touches these files, the anchors or the reference verifiers, and again every Monday. When a line goes false, for example after a release, the run fails until the statement is re-dated. GitHub stops scheduled runs in a repository that has had no activity for 60 days, so the weekly run is not a guarantee on its own.
 
@@ -374,7 +374,7 @@ has 'if receipt.get("algorithm") != "Ed25519-SHA256-JCS":' < "$A/bundle/verify.p
 
 > This repository's JavaScript and Go reference verifiers in `aga-receipt-spec/verify`, and the Go verifier in `aga-receipt-spec/verify/v2`, implement the composite profile (the JavaScript one on Node.js 24.6.0 or later, whose `node:crypto` provides ML-DSA), and the Python reference verifier in `aga-receipt-spec/verify` reports a bundle under that profile as unsupported, with exit code 3.
 
-The bundle is the valid composite bundle of the pinned corpus `fixtures/cross-stack/vectors-v2.json`, whose hash the setup checks. Each of the three verifiers that implement the profile verifies it under its pinned key, reports the key as pinned, and fails the corpus's first tampered copy; the workflow runs Node.js 24, whose current release provides ML-DSA. The Python verifier exits 3 on it.
+The bundle is the valid composite bundle of the pinned corpus `fixtures/cross-stack/vectors-v2.json`, whose hash the setup checks. Each of the three verifiers that implement the profile verifies it under its pinned key, reports the key as pinned, fails the corpus's first tampered copy, and fails each of the four negative-corpus vectors that change one signature component, ML-DSA-65 or Ed25519, in a receipt or in the checkpoint (each is built so that only that component's check can refuse it, so a verifier that checks one component alone does not pass); the workflow runs Node.js 24, whose current release provides ML-DSA. The Python verifier exits 3 on it.
 
 ```sh
 V=aga-receipt-spec/verify
@@ -386,6 +386,15 @@ rc=0
 node "$V/verify-sep.mjs" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
 test "$rc" = 1
 has 'OVERALL: FAILED' < "$W/s14.out"
+N=fixtures/negative/vectors
+C="s2-receipt-mldsa-flipped s2-receipt-ed25519-flipped s2-checkpoint-mldsa-flipped s2-checkpoint-ed25519-flipped"
+for c in $C; do
+  test -f "$N/$c.json"
+  rc=0
+  node "$V/verify-sep.mjs" "$N/$c.json" > "$W/s14.out" 2>&1 || rc=$?
+  test "$rc" = 1
+  has 'OVERALL: FAILED' < "$W/s14.out"
+done
 go build -o "$W/verify-go" "$V/verify.go"
 "$W/verify-go" "$W/v2.json" --pubkey "$PIN" > "$W/s14.out"
 has 'OVERALL: VERIFIED' < "$W/s14.out"
@@ -394,6 +403,12 @@ rc=0
 "$W/verify-go" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
 test "$rc" = 1
 has 'OVERALL: FAILED' < "$W/s14.out"
+for c in $C; do
+  rc=0
+  "$W/verify-go" "$N/$c.json" > "$W/s14.out" 2>&1 || rc=$?
+  test "$rc" = 1
+  has 'OVERALL: FAILED' < "$W/s14.out"
+done
 GOFLAGS=-mod=mod go -C "$V/v2" build -o "$W/verify-go-v2" .
 "$W/verify-go-v2" "$W/v2.json" --pubkey "$PIN" > "$W/s14.out"
 has 'OVERALL: VERIFIED' < "$W/s14.out"
@@ -402,6 +417,12 @@ rc=0
 "$W/verify-go-v2" "$W/v2-tampered.json" > "$W/s14.out" 2>&1 || rc=$?
 test "$rc" = 1
 has 'OVERALL: FAILED' < "$W/s14.out"
+for c in $C; do
+  rc=0
+  "$W/verify-go-v2" "$N/$c.json" > "$W/s14.out" 2>&1 || rc=$?
+  test "$rc" = 1
+  has 'OVERALL: FAILED' < "$W/s14.out"
+done
 rc=0
 python3 "$V/verify.py" "$W/v2.json" > "$W/s14.out" 2>&1 || rc=$?
 test "$rc" = 3
@@ -593,7 +614,7 @@ grep -qxF '          ln -s /usr/bin/openssl "$RUNNER_TEMP/system-openssl/openssl
 
 > aga-verify gains the composite profile (where the Node.js runtime provides ML-DSA), and aga-verify and the aga-mcp-server library report a well-formed profile name or bundle `schema_version` they do not implement as unsupported, not as failed; today aga-verify 2.2.3 reports a bundle under the composite profile as failed.
 
-This line describes work that is not released, so its command checks only the clause about today: aga-verify 2.2.3 fails the valid composite bundle of S14 on its `algorithm` member. The reference verifiers this line named until T1.2 merged are now in S14. When the new aga-verify is released, S1 and S12 fail until this statement is re-dated.
+This line describes work that is not released, so its command checks only the clause about today: aga-verify 2.2.3 fails the valid composite bundle of S14 on its `algorithm` member. The reference verifiers this line named until T1.2 merged are now in S14. When the new aga-verify is released, S1 fails until this statement is re-dated; S12's command reads aga-verify 2.2.3, so it keeps passing.
 
 ```sh
 rc=0
@@ -623,7 +644,9 @@ This line describes work that is not released, so its command checks only the cl
 has "schema_version: '2.0'," < "$W/mcp/package/dist/sep/bundle.js"
 python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["schema_version"] == "1.0"' "$W/gateway-bundle.json"
 A="$W/py/aga_governance-0.3.2/src/aga/bundle/verify.py"
-if grep -F schema_version "$AGA_VERIFY" "$A"; then false; fi
+rc=0
+grep -F schema_version "$AGA_VERIFY" "$A" || rc=$?
+test "$rc" = 1
 has 'if (hasExactKeys(cp, SEP_CHECKPOINT_FIELDS)) {' < "$AGA_VERIFY"
 python3 - "$AGA_VERIFY" <<'PY'
 import re, sys
@@ -644,7 +667,10 @@ has '"algorithm", "gateway_id", "generated_at", "head_leaf_hash", "leaf_count", 
 This line describes work that is not released, so its command checks only the clause about today: no file in the package mentions a time-stamp request or reply, RFC 3161 or OpenTimestamps.
 
 ```sh
-if grep -rliE 'timestamp-query|timestamp-reply|rfc ?3161|opentimestamps' "$W/mcp/package"; then false; fi
+test -d "$W/mcp/package"
+rc=0
+grep -rliE 'timestamp-query|timestamp-reply|rfc ?3161|opentimestamps' "$W/mcp/package" || rc=$?
+test "$rc" = 1
 ```
 
 ## S26
@@ -657,7 +683,9 @@ This line describes work that is not released, so its command checks only the cl
 printf 'Key transition: the old key and the new key of aga-demo-001\n' | grep -iE 'key transition|transition statement|old key|new key' > /dev/null
 n=0
 for s in anchors/[0-9]*/statement.txt; do
-  if grep -iE 'key transition|transition statement|old key|new key' "$s"; then false; fi
+  rc=0
+  grep -iE 'key transition|transition statement|old key|new key' "$s" || rc=$?
+  test "$rc" = 1
   n=$((n + 1))
 done
 test "$n" -ge 1

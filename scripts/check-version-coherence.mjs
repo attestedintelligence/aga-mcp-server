@@ -4,7 +4,10 @@
  * version in that package's package.json.
  *
  *   node scripts/check-version-coherence.mjs <repository root>
- *   node scripts/check-version-coherence.mjs <package.tgz> [--repo <repository root>]
+ *   node scripts/check-version-coherence.mjs <package.tgz> [--repo <repository root>] [--release]
+ *
+ * With --release (the publication workflow passes it), a document in the tarball that still holds the
+ * release-date placeholder "(released YYYY-MM-DD)" is a failure: the date is filled on the release day.
  *
  * A repository root is read as two packages: the runtime (`package.json`, documents README.md,
  * CHANGELOG.md, DEPLOYMENT.md, THREAT_BOUNDARY.md, SECURITY.md, REPRODUCIBILITY.md) and the
@@ -134,8 +137,10 @@ const args = process.argv.slice(2);
 const target = args[0];
 if (!target || target.startsWith('-')) die('usage: check-version-coherence.mjs <repository root | package.tgz> [--repo <repository root>]');
 let repo = null;
+let release = false;
 for (let i = 1; i < args.length; i++) {
   if (args[i] === '--repo' && args[i + 1] && repo === null) { repo = args[++i]; continue; }
+  if (args[i] === '--release' && !release) { release = true; continue; }
   die(`unknown or repeated option ${args[i]}`);
 }
 if (!existsSync(target)) die(`no such path: ${target}`);
@@ -163,12 +168,19 @@ if (target.endsWith('.tgz')) {
   for (const [path, buf] of files) {
     if (!/^package\/.+\.md$/i.test(path)) continue;
     read++;
-    checkDocument(`${target}:${path}`, buf.toString('utf8'), name, version, peer, problems, notes,
+    const text = buf.toString('utf8');
+    if (release) {
+      text.split('\n').forEach((l, i) => {
+        if (l.includes('released YYYY-MM-DD')) problems.push(`${target}:${path}:${i + 1}: the release date is still the placeholder "released YYYY-MM-DD"`);
+      });
+    }
+    checkDocument(`${target}:${path}`, text, name, version, peer, problems, notes,
       /^package\/changelog\.md$/i.test(path));
   }
   console.log(`${name}@${version} (${target}): ${read} documents read`);
 } else {
   if (repo) die('--repo is for a tarball; a repository root is read whole');
+  if (release) die('--release is for a tarball');
   const runtime = versionOf(join(target, 'package.json'));
   const verifier = versionOf(join(target, 'independent-verifier', 'package.json'));
   if (!runtime || !verifier) die(`${target} lacks package.json or independent-verifier/package.json`);

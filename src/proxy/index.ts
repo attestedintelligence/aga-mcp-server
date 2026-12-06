@@ -384,28 +384,41 @@ export type { ToolPolicy, ToolConstraint, ToolCallDecision, ProxyConfig } from '
  *    cluster such as -hh, a lone "-") is an unknown option;
  *  - no option value begins with "-";
  *  - after "--" every argument is a bundle path.
+ *  - an empty value (--pin "", --pin=) and an empty bundle path are usage errors;
+ *  - an option before "verify" is refused even when it takes a value (--pin <key> verify b.json).
  *  The equals forms --pin=<key> and --allow=<list> stay accepted, as in earlier releases of this
  *  command (the other four verifiers do not take them; that is a usage error there, never exit 0).
  *  Every refusal is a usage error, exit 2. Returns the refusal's message, or null; exported for tests. */
 export function verifyArgumentsRefusal(argv: readonly string[]): string | null {
   const at = argv.findIndex((a) => !a.startsWith('-'));
-  if (at === -1 || argv[at] !== 'verify') return null;
+  if (at === -1) return null;
+  if (argv[at] !== 'verify') {
+    // The first argument that does not begin with "-" may be an option's value (--pin <key> verify
+    // b.json): look for the command word itself before any "--".
+    const cut = argv.indexOf('--');
+    const word = argv.indexOf('verify');
+    if (at > 0 && word !== -1 && (cut === -1 || word < cut)) return `${argv[0]} before verify: options go after the command`;
+    return null;
+  }
   if (at > 0) return `${argv[0]} before verify: options go after the command`;
   const rest = argv.slice(1);
   const end = rest.indexOf('--');
   const options = end === -1 ? rest : rest.slice(0, end);
   for (let i = 0; i < options.length; i++) {
     const a = options[i];
-    if (!a.startsWith('-')) continue;
+    if (!a.startsWith('-')) {
+      if (a === '') return 'an empty bundle path is a usage error';
+      continue;
+    }
     if (a === '--pin' || a === '--allow') {
       const value = options[++i];
-      if (value === undefined) return `${a} needs a value`;
+      if (value === undefined || value === '') return `${a} needs a value`;
       if (value.startsWith('-')) return `${a} needs a value, and no option value begins with "-"`;
       continue;
     }
     const eq = /^(--pin|--allow)=(.*)$/s.exec(a);
     if (eq) {
-      if (eq[2].startsWith('-')) return `${eq[1]} needs a value, and no option value begins with "-"`;
+      if (eq[2] === '' || eq[2].startsWith('-')) return `${eq[1]} needs a value, and no option value begins with "-"`;
       continue;
     }
     if (a === '--help' || a === '-h' || a === '--version') {
@@ -414,6 +427,7 @@ export function verifyArgumentsRefusal(argv: readonly string[]): string | null {
     }
     return `unknown option: ${a}`;
   }
+  if (end !== -1 && rest.slice(end + 1).includes('')) return 'an empty bundle path is a usage error';
   return null;
 }
 

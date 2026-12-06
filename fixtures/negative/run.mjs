@@ -76,7 +76,7 @@ for (const name of ['--vectors', '--results', '--only', '--runtime-cli', '--aga-
   }
 }
 
-// ML-DSA-65 in node:crypto: import 1952 zero bytes (a valid ML-DSA-65 public key encoding) as SPKI
+// ML-DSA-65 in node:crypto: import 1952 bytes of value 1 (a valid ML-DSA-65 public key encoding; an all-zero key would be the degenerate t1 the rule refuses) as SPKI
 // DER under OID 2.16.840.1.101.3.4.3.18, as aga-verify and the JS reference do.
 const MLDSA65_SPKI_PREFIX = Buffer.from('308207b2300b0609608648016503040312038207a100', 'hex');
 const NODE_HAS_MLDSA = (() => {

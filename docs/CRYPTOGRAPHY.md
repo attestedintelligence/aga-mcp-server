@@ -33,7 +33,7 @@ So the two shipped commands sign with classical Ed25519 only. The composite prof
 `ML-DSA-65+Ed25519-SHA256-JCS` is made by this company. It is not a published standard and does not follow or interoperate with RFC 10073, which standardizes a labelled, pre-hashed combiner for composite ML-DSA in X.509 certificates. Its definition is in `src/sep/hybrid.ts` and `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md`:
 
 - The public key and the signature are each `len32(a) || a || len32(b) || b`, with the ML-DSA-65 part first and 4-byte big-endian lengths. Decoding rejects a short buffer, an overrunning length and trailing bytes (`encodeComposite`, `decodeComposite`).
-- Both halves sign the same message bytes. ML-DSA-65 (FIPS 204) uses its external interface with an empty context and deterministic signing, not hedged: no added randomness (`{ extraEntropy: false }`). Ed25519 (RFC 8032) signs the same bytes. Ed25519 verification is strict (`zip215: false`) and rejects small-order keys.
+- Both halves sign the same message bytes. ML-DSA-65 (FIPS 204) uses its external interface with an empty context and deterministic signing, not hedged: no added randomness (`{ extraEntropy: false }`). Ed25519 (RFC 8032) signs the same bytes. Ed25519 verification uses the cofactorless equation, through `node:crypto` (`@noble/ed25519` signs only), and rejects small-order keys.
 - A signature is accepted only when both halves verify (`verifyHybridBytes`).
 
 What this adds: a forger must forge both halves, so a composite signature stays unforgeable while at least one of ML-DSA-65 and Ed25519 holds and neither key is used anywhere else.

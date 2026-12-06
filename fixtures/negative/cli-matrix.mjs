@@ -101,6 +101,9 @@ for (const t of TOKENS) {
 const EQUALS_FORMS = new Set(['<b> --allow=legacy-ok', `<b> PIN=${KEY}`]);
 cases.push({ name: '<b> --allow=legacy-ok', build: (k, b) => [b, '--allow=legacy-ok'] });
 cases.push({ name: `<b> PIN=${KEY}`, build: (k, b) => [b, `${VERIFIERS[k].pin}=${KEY}`] });
+// An empty value in the equals form, and an empty bundle path: a usage error in all five.
+cases.push({ name: '<b> PIN=', build: (k, b) => [b, `${VERIFIERS[k].pin}=`] });
+cases.push({ name: "'' (an empty bundle path)", build: () => [''] });
 
 const failures = [];
 const rows = [];
@@ -124,12 +127,14 @@ for (const c of cases) {
   rows.push({ case: c.name, tampered, valid });
 }
 
-// The runtime alone has a command word; options before it are a usage error, never help or version.
-for (const t of ['--version', '-V', '--help', '-h']) {
+// The runtime alone has a command word; options before it are a usage error, never help or version,
+// including an option that takes a value.
+const BEFORE = [['--version'], ['-V'], ['--help'], ['-h'], ['--pin', KEY], ['--allow', 'legacy-ok']];
+for (const t of BEFORE) {
   for (const [label, b] of [['tampered', TAMPERED], ['valid', VALID]]) {
-    const r = spawnSync(process.execPath, [RUNTIME_CLI, t, 'verify', b], { encoding: 'utf8', timeout: 60000 });
-    rows.push({ case: `runtime: ${t} verify <b>`, [label]: { runtime: r.status } });
-    if (r.status !== 2) failures.push(`runtime: "${t} verify <b>" (${label} bundle) exited ${r.status}, not 2`);
+    const r = spawnSync(process.execPath, [RUNTIME_CLI, ...t, 'verify', b], { encoding: 'utf8', timeout: 60000 });
+    rows.push({ case: `runtime: ${t.join(' ')} verify <b>`, [label]: { runtime: r.status } });
+    if (r.status !== 2) failures.push(`runtime: "${t.join(' ')} verify <b>" (${label} bundle) exited ${r.status}, not 2`);
   }
 }
 
@@ -148,7 +153,7 @@ for (const k of Object.keys(VERIFIERS)) {
 const summary = [
   `# Command-line matrix (VERIFICATION_RULE.md section 6)`,
   ``,
-  `Tampered bundle: \`${tamperedVector.id}\`; valid bundle: \`s1-valid-unpinned\`. ${cases.length} argument lists per verifier per bundle, plus 8 runtime lists with an option before the command and 4 controls per verifier. Node ${process.version}.`,
+  `Tampered bundle: \`${tamperedVector.id}\`; valid bundle: \`s1-valid-unpinned\`. ${cases.length} argument lists per verifier per bundle, plus ${BEFORE.length * 2} runtime lists with an option before the command and 4 controls per verifier. Node ${process.version}.`,
   ``,
   failures.length === 0 ? `No argument list with the tampered bundle exited 0; the five agree on every list except the documented equals forms; every control passed.` : `**${failures.length} failure(s):**\n\n${failures.map((f) => `- ${f}`).join('\n')}`,
   ``,
