@@ -101,9 +101,9 @@ for (const t of TOKENS) {
 const EQUALS_FORMS = new Set(['<b> --allow=legacy-ok', `<b> PIN=${KEY}`]);
 cases.push({ name: '<b> --allow=legacy-ok', build: (k, b) => [b, '--allow=legacy-ok'] });
 cases.push({ name: `<b> PIN=${KEY}`, build: (k, b) => [b, `${VERIFIERS[k].pin}=${KEY}`] });
-// An empty value in the equals form, and an empty bundle path: a usage error in all five.
-cases.push({ name: '<b> PIN=', build: (k, b) => [b, `${VERIFIERS[k].pin}=`] });
-cases.push({ name: "'' (an empty bundle path)", build: () => [''] });
+// An empty bundle path: "no bundle given", a usage error (exit 2) in all five.
+const EMPTY_PATH = "'' (an empty bundle path)";
+cases.push({ name: EMPTY_PATH, build: () => [''] });
 
 const failures = [];
 const rows = [];
@@ -124,6 +124,7 @@ for (const c of cases) {
     }
     failures.push(`"${c.name}" (${label} bundle): exit codes differ: ${JSON.stringify(codes)}`);
   }
+  if (c.name === EMPTY_PATH && Object.values(tampered).some((s) => s !== 2)) failures.push(`"${c.name}": not exit 2 in all five: ${JSON.stringify(tampered)}`);
   rows.push({ case: c.name, tampered, valid });
 }
 

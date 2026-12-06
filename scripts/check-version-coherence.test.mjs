@@ -177,16 +177,21 @@ test('a packed tarball: clean passes, a planted literal fails, the peer is check
 test('a packed tarball with --release: a release-date placeholder fails, a filled date passes', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'coherence-release-'));
   try {
+    // The committed documents may hold placeholders until the release day: fill them, then plant one
+    // line in another wording, so the failure can only come from the planted line.
+    const fill = (entries) => entries.map(([p, s]) => [p, s.replaceAll('YYYY-MM-DD', '2026-12-31')]);
     const held = join(dir, 'held.tgz');
-    writeFileSync(held, tgz(packOf('## Notes (released YYYY-MM-DD)')));
+    const planted = fill(packOf('')).map(([p, s]) => [p, p === 'package/README.md' ? `${s}## Notes | YYYY-MM-DD\n` : s]);
+    writeFileSync(held, tgz(planted));
     let r = run(held, '--repo', ROOT, '--release');
     assert.equal(r.status, 1, r.out);
-    assert.match(r.out, /held\.tgz:package\/README\.md:\d+: the release date is still the placeholder/);
+    const hits = r.out.split('\n').filter((l) => l.includes('placeholder'));
+    assert.equal(hits.length, 1, r.out);
+    assert.match(hits[0], /held\.tgz:package\/README\.md:\d+: the release date is still the placeholder/);
     t.diagnostic(`exit ${r.status}; ${r.out.split('\n').filter((l) => l.includes('placeholder')).join(' | ').trim()}`);
     assert.equal(run(held, '--repo', ROOT).status, 0, 'without --release the placeholder is not checked');
     const dated = join(dir, 'dated.tgz');
-    const filled = packOf('## Notes (released 2026-12-31)').map(([p, s]) => [p, s.replaceAll('released YYYY-MM-DD', 'released 2026-12-31')]);
-    writeFileSync(dated, tgz(filled));
+    writeFileSync(dated, tgz(fill(packOf('## Notes (released 2026-12-31)'))));
     r = run(dated, '--repo', ROOT, '--release');
     assert.equal(r.status, 0, r.out);
     assert.equal(run(ROOT, '--release').status, 2);

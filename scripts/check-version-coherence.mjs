@@ -7,7 +7,8 @@
  *   node scripts/check-version-coherence.mjs <package.tgz> [--repo <repository root>] [--release]
  *
  * With --release (the publication workflow passes it), a document in the tarball that still holds the
- * release-date placeholder "(released YYYY-MM-DD)" is a failure: the date is filled on the release day.
+ * release-date placeholder is a failure: any line holding the letters YYYY-MM-DD, in whatever wording
+ * ("(released YYYY-MM-DD)" is the one the documents use); the date is filled on the release day.
  *
  * A repository root is read as two packages: the runtime (`package.json`, documents README.md,
  * CHANGELOG.md, DEPLOYMENT.md, THREAT_BOUNDARY.md, SECURITY.md, REPRODUCIBILITY.md) and the
@@ -171,7 +172,7 @@ if (target.endsWith('.tgz')) {
     const text = buf.toString('utf8');
     if (release) {
       text.split('\n').forEach((l, i) => {
-        if (l.includes('released YYYY-MM-DD')) problems.push(`${target}:${path}:${i + 1}: the release date is still the placeholder "released YYYY-MM-DD"`);
+        if (l.includes('YYYY-MM-DD')) problems.push(`${target}:${path}:${i + 1}: the release date is still the placeholder YYYY-MM-DD`);
       });
     }
     checkDocument(`${target}:${path}`, text, name, version, peer, problems, notes,

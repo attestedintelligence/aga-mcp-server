@@ -36,7 +36,7 @@ UNSUPPORTED_PROFILE except the first:
   `batch_metadata` and `identity_metadata` (each an object or null), as the Python emitter writes them; any
   other member is FAILED.
 - A `--pubkey` that is a well-formed key of the other suite is FAILED with reason policy, exit 4. In 2.2.3 a
-  64-character key given for an S2 bundle was FAILED, exit 1, and a composite key was a usage error, exit 2.
+  well-formed S1 key given for an S2 bundle was FAILED, exit 1, and a composite key was a usage error, exit 2.
 - An ML-DSA-65 key whose `t1` is all zero is refused as not well-formed, because a signature on any message can
   be computed from it. This refuses one evident encoding and is not a test of a key's strength; a pin is trusted
   because of where it was obtained (`VERIFICATION_RULE.md` section 5).
