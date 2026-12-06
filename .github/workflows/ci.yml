@@ -124,3 +124,32 @@ jobs:
       - name: Verify independent verifier has zero third-party runtime deps
         run: |
           node -e "const d=require('./independent-verifier/package.json').dependencies||{}; if(Object.keys(d).length){console.error('FAIL: runtime deps present:',Object.keys(d));process.exit(1)} console.log('PASS: zero runtime dependencies')"
+
+  anchor-0002:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Both time-stamp tokens cover the statement; a changed statement fails both
+        working-directory: anchors/0002
+        run: |
+          set -euo pipefail
+          openssl ts -verify -data statement.txt -in freetsa.tsr -CAfile freetsa/root-ca.crt -untrusted freetsa/tsa.crt
+          openssl ts -verify -data statement.txt -in digicert.tsr -CAfile digicert/trusted-root-g4.crt -untrusted digicert/chain.crt
+          sed 's/0002/0003/' statement.txt > "$RUNNER_TEMP/changed.txt"
+          if openssl ts -verify -data "$RUNNER_TEMP/changed.txt" -in freetsa.tsr -CAfile freetsa/root-ca.crt -untrusted freetsa/tsa.crt; then echo "control FAILED"; exit 1; fi
+          if openssl ts -verify -data "$RUNNER_TEMP/changed.txt" -in digicert.tsr -CAfile digicert/trusted-root-g4.crt -untrusted digicert/chain.crt; then echo "control FAILED"; exit 1; fi
+          echo "control OK: a changed statement fails both tokens"
+      - name: The registry's own 3.6.7 archive folds to the anchored root; a changed line does not
+        run: |
+          set -euo pipefail
+          curl -sSfL --max-time 60 -o "$RUNNER_TEMP/a.tgz" https://registry.npmjs.org/@attested-intelligence/aga-mcp-server/-/aga-mcp-server-3.6.7.tgz
+          line="$(sha512sum "$RUNNER_TEMP/a.tgz" | cut -c1-128) $(stat -c %s "$RUNNER_TEMP/a.tgz") published/npm/aga-mcp-server-3.6.7.tgz"
+          node anchors/fold.mjs anchors/0002 "$line"
+          changed="0${line:1}"; [ "$changed" != "$line" ] || changed="1${line:1}"
+          if node anchors/fold.mjs anchors/0002 "$changed"; then echo "control FAILED: a changed line folded"; exit 1; fi
+          echo "control OK: a changed line does not fold"
