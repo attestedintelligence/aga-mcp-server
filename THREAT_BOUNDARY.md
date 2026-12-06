@@ -26,7 +26,7 @@ For new governed tools, verify the actual request path, policy decision, receipt
 | 2 | Stdio IDs are remapped and replies remain owned by the originating request. Duplicate in-flight IDs within one client are refused. This is not complete MCP session support. |
 | 3 | No implicit signing-variable inheritance; explicit gateway-key variables are refused. Same-account filesystem and network access remain. |
 | 4 | The HTTP upstream mode does not implement MCP Streamable HTTP. |
-| 5 | Proxy transport and policy-file JSON reject repeated decoded member names. Other verifier parsers retain their own documented behavior; the library receives parsed objects. |
+| 5 | Proxy transport and policy-file JSON reject repeated decoded member names. Other verifier parsers retain their own documented behavior; the library receives parsed objects. From the first release after 3.6.7, `aga-proxy verify` and `verifySepBundleText` also fail a bundle that repeats a member name (`VERIFICATION_RULE.md`); `verify_bundle_offline` does so only when given the bundle as text. |
 | 6 | Ambiguous request JSON is refused before HTTP or stdio forwarding. Refused syntax is not treated as an attributable tool decision. |
 | 7 | Missing/invalid tool names and uncanonicalizable arguments have denied receipts and responses. Invalid syntax, oversized frames and connection/resource refusals need not yield a receipt; no complete request capture is claimed. |
 | 8 | Framing preserves UTF-8 byte splits and refuses malformed UTF-8. This does not prove arbitrary downstream protocol compatibility. |
@@ -44,7 +44,7 @@ Additional boundaries:
 - The default policy profile is permissive. Only covered `tools/call` traffic is policy-evaluated; other methods have passthrough or unrecorded paths. The CLI does not expose the library's `denyMethods` option.
 - In MCP server mode, the governed client can re-attest its baseline and lift a lifecycle block without that call appearing in the exported bundle. Measurement and lifecycle events are not interchangeable with exported tool-call receipts.
 - The live ledger is volatile. Retention, restart behavior, an independent witness, trusted time and freshness checks require separate arrangements.
-- Standalone aga-verify 2.2.3 refuses malformed supplied API keys and missing, malformed, repeated or unknown CLI options. Runtime 3.6.5 independently fails malformed supplied expected keys. Omission remains integrity-only. Older versions and other implementations can downgrade some malformed inputs; check the exact verifier and issuer-match result. Signed format bytes and historical specifications remain unchanged.
+- Standalone aga-verify 2.2.3 refuses malformed supplied API keys and missing, malformed, repeated or unknown CLI options. Runtime 3.6.5 independently fails malformed supplied expected keys. From their first releases after 2.2.3 and 3.6.7, both apply `VERIFICATION_RULE.md`: a supplied key is judged against the bundle's suite once the bundle is read, and a malformed one is FAILED (exit 1). Omission remains integrity-only. Older versions and other implementations can downgrade some malformed inputs; check the exact verifier and issuer-match result. Signed format bytes and historical specifications remain unchanged.
 - The record does not prevent jailbreaks, infrastructure compromise, signing-key theft or actions outside the recorded boundary. It does not certify compliance or establish court, regulator or customer acceptance.
 
 ## 4. Historical test evidence

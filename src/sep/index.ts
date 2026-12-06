@@ -10,7 +10,12 @@ export { nodeHash, merkleRoot, merkleProof, type MerkleProof } from './merkle.js
 export { SEP_ALGORITHM, SEP_RECEIPT_VERSION, SEP_RECEIPT_FIELDS, buildReceipt, leafHash, argumentsHash, safeArgumentsHash, UNCANONICALIZABLE_ARGS_HASH, type SepReceipt, type ReceiptInput, type Decision } from './receipt.js';
 export { buildCheckpoint, type SignedCheckpoint } from './checkpoint.js';
 export { SepGateway, type SepBundle, type SepGatewayOptions, type RecordInput } from './bundle.js';
-export { verifySepBundle, type SepVerificationResult, type VerifyStep, type VerifyOptions } from './verify.js';
+export {
+  verifySepBundle, verifySepBundleText, parseAllowList, isWellFormedSuiteId, isWellFormedFormatVersion,
+  ALLOW_LISTS, FORMAT_VERSIONS, SUITE_CLASS, SEP_PROOF_FIELDS,
+  type SepVerificationResult, type VerifyStep, type VerifyOptions, type SuiteClass,
+} from './verify.js';
+export { parseUnambiguousJson, type StrictJsonLimits } from './strict-json.js';
 export { derivePolicyReference } from './policy-ref.js';
 export { resolveGatewaySigner, describeGatewayKey, type ResolvedGatewayKey, type GatewayKeySource } from './gateway-key.js';
 export {

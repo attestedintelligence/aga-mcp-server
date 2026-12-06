@@ -42,7 +42,7 @@ describe('policy ownership and fail-closed constraints',()=>{
     resetRateLimits(a);expect(evaluate(p,'read',args,a).allowed).toBe(true);expect(evaluate(p,'read',args,b).allowed).toBe(false);
   });
   it('rejects policy accessors and malformed booleans before binding',()=>{
-    expect(()=>snapshotPolicy({...makePolicy(),get constraints(){throw Error('getter executed')}})).toThrow();
+    expect(()=>snapshotPolicy({...makePolicy(),get constraints(): never {throw Error('getter executed')}})).toThrow();
     const p=makePolicy();p.constraints.read.allowed='yes' as any;expect(()=>snapshotPolicy(p)).toThrow();
   });
 });

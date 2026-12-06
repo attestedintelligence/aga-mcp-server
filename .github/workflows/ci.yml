@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [22, 24]
+        node-version: [22, 24, 26]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -58,6 +58,19 @@ jobs:
           node -e 'const fs=require("fs");const s=fs.readFileSync("scripts/check-pack.mjs","utf8");const w=s.replace("key$/,","key$(?!)/,");if(w===s){console.error("control could not weaken the guard");process.exit(1)}fs.writeFileSync(process.env.RUNNER_TEMP+"/check-pack-weakened.mjs",w)'
           if node "$RUNNER_TEMP/check-pack-weakened.mjs" --selftest; then echo "control FAILED: a weakened guard passed its self-test"; exit 1; fi
           echo "control OK: a weakened guard fails its self-test"
+      - name: Type check of the tests, with a planted error as its control
+        # tsconfig.tests.json holds the tests, the scenarios and aga-verify's tests to the source's
+        # strict settings. The control plants one type error and requires the same check to name it.
+        if: matrix.node-version == 22
+        run: |
+          set -euo pipefail
+          node node_modules/typescript/bin/tsc -p tsconfig.tests.json
+          printf 'const planted: number = "not a number";\nexport { planted };\n' > tests/planted-type-error.ts
+          if node node_modules/typescript/bin/tsc -p tsconfig.tests.json > "$RUNNER_TEMP/planted.txt" 2>&1; then
+            echo "control failed: the planted type error was not reported"; exit 1
+          fi
+          grep -F "tests/planted-type-error.ts(1," "$RUNNER_TEMP/planted.txt"
+          rm tests/planted-type-error.ts
       - name: Dependency CVE audit — prod deps only (gate on high+)
         # Fails the build on a high/critical CVE in a PRODUCTION dependency. Dev-only deps are
         # excluded (--omit=dev): they never ship in the published tarball. The audit is
@@ -80,13 +93,18 @@ jobs:
   independent-verifier:
     runs-on: ubuntu-latest
     needs: test
+    # aga-verify verifies ML-DSA through node:crypto, which has it from Node.js 24.6.0: Node 22
+    # runs its tests on the branch without ML-DSA, Node 24 and 26 on the branch with it.
+    strategy:
+      matrix:
+        node-version: [22, 24, 26]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24
+          node-version: ${{ matrix.node-version }}
       - run: npm ci
       - run: npm run build
       - run: cd independent-verifier && npm ci && npm test
