@@ -1,6 +1,6 @@
 # Deployment and evaluation boundary
 
-Updated for reference runtime 4.0.0 (released YYYY-MM-DD). The published gateway is a reference implementation with known deployment risks. Publication and a successful static verification do not establish production readiness. Begin with the [static evaluation](https://attestedintelligence.com/evaluate). Do not start a gateway on a workstation containing production credentials, customer data or private files.
+Updated for reference runtime 4.0.0 (released 2026-12-06). The published gateway is a reference implementation with known deployment risks. Publication and a successful static verification do not establish production readiness. Begin with the [static evaluation](https://attestedintelligence.com/evaluate). Do not start a gateway on a workstation containing production credentials, customer data or private files.
 
 ## 1. Choose and test the boundary
 

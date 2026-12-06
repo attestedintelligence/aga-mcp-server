@@ -54,8 +54,8 @@ Key areas of concern:
 
 [`VERIFICATION_RULE.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/VERIFICATION_RULE.md) defines how a verifier decides: the order of its checks, the two suites (Ed25519-SHA256-JCS and ML-DSA-65+Ed25519-SHA256-JCS), what a pin is, and the exit codes. The first versions that apply it:
 
-- `@attested-intelligence/aga-mcp-server`: 4.0.0 (released YYYY-MM-DD).
-- `@attested-intelligence/aga-verify`: 3.0.0 (released YYYY-MM-DD).
+- `@attested-intelligence/aga-mcp-server`: 4.0.0 (released 2026-12-06).
+- `@attested-intelligence/aga-verify`: 3.0.0 (released 2026-12-06).
 - The reference verifiers in `aga-receipt-spec/verify/`, from the commit on this repository's main branch that brings the rule's implementation: `verify-sep.mjs`, `verify.go` (which needs Go 1.27 or later to build) and `v2/verify-v2.go`.
 
 aga-verify and `verify-sep.mjs` verify ML-DSA-65 through `node:crypto`, which has it from Node.js 24.6.0. On an older Node.js they return UNSUPPORTED_PROFILE (exit 3) for an otherwise well-formed bundle in the hybrid suite, and never VERIFIED for any such bundle. Earlier versions do not apply the rule; [`fixtures/negative/FIRST-RUN.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/fixtures/negative/FIRST-RUN.md) records how each verifier in this repository differed from it before the change.
