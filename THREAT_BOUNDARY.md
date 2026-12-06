@@ -1,6 +1,6 @@
 # Threat boundary and current limitations
 
-Updated October 3, 2026 for reference runtime 3.6.6. Documentation-only releases 3.6.3 and 3.6.4 retain the earlier runtime behavior. The README preserves thirteen historical cases; this table gives the current disposition, retaining the 3.6.5 security controls. Qualification of a reference implementation does not approve a deployment or establish independent certification.
+Updated December 5, 2026 for reference runtime 3.6.7, published December 4, 2026. Its changes (a bounded CLI control-channel download, staged CLI exports, detached receipts from the ledger API and the retired automatic adapter changes) are described in DEPLOYMENT.md and leave each disposition below as it was for 3.6.6. Documentation-only releases 3.6.3 and 3.6.4 retain the earlier runtime behavior. The README preserves thirteen historical cases; this table gives the current disposition, retaining the 3.6.5 security controls. Qualification of a reference implementation does not approve a deployment or establish independent certification.
 
 ## 1. What verification establishes
 
