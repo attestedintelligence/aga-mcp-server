@@ -1,6 +1,6 @@
 # Cryptography: what is signed, what verification proves, and what it does not
 
-This page describes aga-mcp-server 3.6.7 and the verifiers in this repository. Each statement names the file or command that shows it. Where this page and the code disagree, the code is what runs; please report the difference (see `SECURITY.md`).
+This page describes the code in this repository: aga-mcp-server 4.0.0 and aga-verify 3.0.0, the first releases that apply `VERIFICATION_RULE.md`, and the reference verifiers. Until those two are published, npm's `latest` is 3.6.7 and 2.2.3, which predate the rule; `SECURITY.md` says what changed. Each statement names the file or command that shows it. Where this page and the code disagree, the code is what runs; please report the difference (see `SECURITY.md`).
 
 ## What is signed
 
@@ -28,6 +28,8 @@ So the two shipped commands sign with classical Ed25519 only. The composite prof
 
 ## The composite profile
 
+`VERIFICATION_RULE.md` calls this profile suite S2 and its class hybrid, and every verifier that applies the rule prints `suite class: hybrid` for it. It is not called post-quantum: its security rests on both halves, as below.
+
 `ML-DSA-65+Ed25519-SHA256-JCS` is made by this company. It is not a published standard and does not follow or interoperate with RFC 10073, which standardizes a labelled, pre-hashed combiner for composite ML-DSA in X.509 certificates. Its definition is in `src/sep/hybrid.ts` and `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md`:
 
 - The public key and the signature are each `len32(a) || a || len32(b) || b`, with the ML-DSA-65 part first and 4-byte big-endian lengths. Decoding rejects a short buffer, an overrunning length and trailing bytes (`encodeComposite`, `decodeComposite`).
@@ -44,15 +46,18 @@ What it does not add:
 
 ## What is verified, and what each verifier does
 
-A verifier checks each receipt's signature, the hash chain and ordering, the Merkle tree and the one-to-one match of leaves to receipts, the checkpoint's signature and fields, and, when it was given an expected key, that every signature was made by that key. `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md`, section 6, is the normative algorithm and says what a pass proves.
+Every verifier in the table but the Python one applies `VERIFICATION_RULE.md` (version 2). First, in this order: a malformed suite identifier, an absent or malformed `schema_version`, or a pin that is not a well-formed key of the bundle's suite is FAILED; a well-formed suite or format version the verifier does not implement is UNSUPPORTED_PROFILE; a suite outside the relying party's allow-list, or a pin of the other suite, is FAILED for policy. Then it checks each receipt's signature, the hash chain and ordering, the Merkle tree, recomputed, and the one-to-one match of leaves to receipts, the checkpoint's signature and fields, and, when it was given an expected key, that every signature was made by that key. `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md`, section 6, defines those checks and says what a pass proves.
+
+On a command line the exit code says which verdict: 0 VERIFIED and nothing else, 1 FAILED, 2 a usage error (a help or version request given with a bundle included), 3 UNSUPPORTED_PROFILE, 4 FAILED for policy (`VERIFICATION_RULE.md`, section 6). Each also prints the suite class and whether the key was pinned (`key trust: pinned` only when the bundle verified under the expected key).
 
 | Verifier | Profiles it implements | Command |
 |---|---|---|
-| `aga-proxy verify` (in aga-mcp-server 3.6.7) | both | `npx -p @attested-intelligence/aga-mcp-server@3.6.7 aga-proxy verify bundle.json --pin <expected key hex>` |
-| `@attested-intelligence/aga-verify` 2.2.3 | `Ed25519-SHA256-JCS`; reports a composite bundle as FAILED | `npx -y @attested-intelligence/aga-verify@2.2.3 bundle.json --pubkey <expected key hex>` |
-| JavaScript reference | `Ed25519-SHA256-JCS`; reports a composite bundle as UNSUPPORTED_PROFILE | `node aga-receipt-spec/verify/verify-sep.mjs bundle.json --pubkey <expected key hex>` |
-| Go reference | `Ed25519-SHA256-JCS` | `go run verify.go bundle.json --pubkey <expected key hex>`, in `aga-receipt-spec/verify/` |
-| Go reference, v2 | the composite | `go run . bundle.json --pubkey <expected key hex>`, in `aga-receipt-spec/verify/v2/` (its own module) |
+| `aga-proxy verify` (in aga-mcp-server 4.0.0) | both | `npx -p @attested-intelligence/aga-mcp-server@4.0.0 aga-proxy verify bundle.json --pin <expected key hex>` |
+| `@attested-intelligence/aga-verify` 3.0.0 | both; the composite on Node.js 24.6.0 or later, whose `node:crypto` provides ML-DSA, and UNSUPPORTED_PROFILE on an earlier Node.js | `npx -y @attested-intelligence/aga-verify@3.0.0 bundle.json --pubkey <expected key hex>` |
+| JavaScript reference | both; the composite on Node.js 24.6.0 or later, and UNSUPPORTED_PROFILE on an earlier Node.js | `node aga-receipt-spec/verify/verify-sep.mjs bundle.json --pubkey <expected key hex>` |
+| Go reference | both; the composite through the standard library's `crypto/mldsa`, so it needs Go 1.27 | `go run verify.go bundle.json --pubkey <expected key hex>`, in `aga-receipt-spec/verify/` |
+| Go reference, v2 | both; the composite through CIRCL, so the two Go verifiers share no ML-DSA code | `go run . bundle.json --pubkey <expected key hex>`, in `aga-receipt-spec/verify/v2/` (its own module) |
+| Python reference | `Ed25519-SHA256-JCS`; reports a composite bundle as UNSUPPORTED_PROFILE (exit 3). It is not yet held to the rule (`VERIFICATION_RULE.md`, section 8) | `python3 verify.py bundle.json --pubkey <expected key hex>`, in `aga-receipt-spec/verify/` |
 
 ## Keys and trust roots a check needs
 
@@ -78,7 +83,7 @@ Verification also does not survive the break of the algorithm that signed: an Ed
 
 ## How an independent party reproduces it
 
-1. Obtain the verifier and the expected key separately, while online: `npm view @attested-intelligence/aga-verify@2.2.3 dist.integrity`, then `REVIEWER_GUIDE.md`, section 1, "Check provenance for the exact package version".
+1. Obtain the verifier and the expected key separately, while online: `npm view @attested-intelligence/aga-verify@3.0.0 dist.integrity`, then `REVIEWER_GUIDE.md`, section 1, "Check provenance for the exact package version".
 2. Run two verifiers written in different languages on the same bundle with the same pin, and compare: the JavaScript reference and the Go reference above.
 3. Recompute by hand if needed: canonicalize each receipt without `signature`, check its Ed25519 signature with any RFC 8032 implementation, hash each full receipt with SHA-256 for the leaves, and rebuild the tree as `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md` defines.
 4. For the company's releases, check the anchors: `openssl ts -verify` as in `anchors/README.md`.
