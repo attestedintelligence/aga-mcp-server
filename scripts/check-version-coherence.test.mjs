@@ -102,10 +102,11 @@ test('a missing document is an error, not a pass', () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-// A minimal ustar writer, so the tarball path is tested on archives built here.
-function tgz(entries) {
+// A minimal ustar writer, so the tarball path is tested on archives built here. An entry is
+// [name, text] or [name, text, type]; the type defaults to '0', a regular file.
+function tar(entries) {
   const blocks = [];
-  for (const [name, text] of entries) {
+  for (const [name, text, type = '0'] of entries) {
     const body = Buffer.from(text, 'utf8');
     const h = Buffer.alloc(512);
     h.write(name, 0, 100, 'utf8');
@@ -113,14 +114,24 @@ function tgz(entries) {
     h.write(`${body.length.toString(8).padStart(11, '0')}\0`, 124);
     h.write('00000000000\0', 136);
     h.write('        ', 148);
-    h.write('0', 156);
+    h.write(type, 156);
     h.write('ustar\0', 257); h.write('00', 263);
     let sum = 0; for (const b of h) sum += b;
     h.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148);
     blocks.push(h, body, Buffer.alloc((512 - (body.length % 512)) % 512));
   }
   blocks.push(Buffer.alloc(1024));
-  return gzipSync(Buffer.concat(blocks));
+  return Buffer.concat(blocks);
+}
+const tgz = (entries) => gzipSync(tar(entries));
+// A PAX 'x' entry whose path record names the next entry, as node-tar writes for a long name.
+function paxPath(path) {
+  const rec = ` path=${path}\n`;
+  // The record's length counts its own digits.
+  let digits = String(rec.length).length;
+  let n = rec.length + digits;
+  if (String(n).length !== digits) { digits = String(n).length; n = rec.length + digits; }
+  return ['PaxHeader/entry', `${n}${rec}`, 'x'];
 }
 function packOf(readmeExtra) {
   const pkg = readFileSync(join(ROOT, 'package.json'), 'utf8');
@@ -187,5 +198,59 @@ test('a packed tarball: a document below the top level is read, and a planted li
     r = run(deep, '--repo', ROOT);
     assert.equal(r.status, 0, r.out);
     assert.match(r.out, /3 documents read/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Each case below fails if the part of the reader it names is reverted.
+test('a packed tarball: the package changelog, long names, links and damaged archives', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'coherence-edge-'));
+  const write = (file, buf) => { const p = join(dir, file); writeFileSync(p, buf); return p; };
+  const withoutChangelog = () => packOf('').filter(([n]) => n !== 'package/CHANGELOG.md');
+  const stale = `# Changelog\n\n## ${STALE} | 2001-01-01\n\n- Old.\n`;
+  try {
+    // The package's own changelog is held to its first numbered heading in a tarball too.
+    let r = run(write('heading.tgz', tgz([...withoutChangelog(), ['package/CHANGELOG.md', stale]])), '--repo', ROOT);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /heading\.tgz:package\/CHANGELOG\.md:3: first numbered heading is 0\.0\.1/);
+    t.diagnostic(`own changelog: exit ${r.status}`);
+
+    // The same rule whatever the case of the file name.
+    r = run(write('lower.tgz', tgz([...withoutChangelog(), ['package/changelog.md', stale]])), '--repo', ROOT);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /first numbered heading is 0\.0\.1/);
+
+    // A changelog deeper in the tarball is not the package's own, even when a directory name ends in ":package".
+    r = run(write('colon.tgz', tgz([...packOf(''), ['package/docs/x:package/CHANGELOG.md', stale]])), '--repo', ROOT);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /3 documents read/);
+
+    // No package changelog: a read error, not a pass.
+    r = run(write('nochangelog.tgz', tgz(withoutChangelog())), '--repo', ROOT);
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, /no package\/CHANGELOG\.md/);
+
+    // A long name carried in a PAX header, whose ustar name is cut short of ".md", is read.
+    const long = `package/docs/${'d'.repeat(120)}/GUIDE.md`;
+    const pax = (text) => tgz([...packOf(''), paxPath(long), [long.slice(0, 99), `# Guide\n\n${text}\n`]]);
+    r = run(write('pax-clean.tgz', pax('Install the version package.json names.')), '--repo', ROOT);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /3 documents read/);
+    r = run(write('pax-planted.tgz', pax(`npx -y @attested-intelligence/aga-mcp-server@${STALE}`)), '--repo', ROOT);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, new RegExp(`pax-planted\\.tgz:${long}:3: .*says 0\\.0\\.1`));
+    t.diagnostic(`PAX name: exit ${r.status}`);
+
+    // A document stored as a link cannot be read, so it is refused.
+    r = run(write('link.tgz', tgz([...packOf(''), ['package/docs/LINK.md', '', '2']])), '--repo', ROOT);
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, /as a link/);
+
+    // A truncated archive is a read error, even when its first entries were read.
+    const whole = tar(packOf(''));
+    r = run(write('truncated.tgz', gzipSync(whole.subarray(0, 700))), '--repo', ROOT);
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, /truncated/);
+    // Control: the same archive whole passes.
+    assert.equal(run(write('whole.tgz', gzipSync(whole)), '--repo', ROOT).status, 0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

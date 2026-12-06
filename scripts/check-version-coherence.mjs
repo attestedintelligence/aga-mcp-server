@@ -10,7 +10,9 @@
  * CHANGELOG.md, DEPLOYMENT.md, THREAT_BOUNDARY.md, SECURITY.md, REPRODUCIBILITY.md) and the
  * standalone verifier (`independent-verifier/package.json`, documents independent-verifier/README.md,
  * independent-verifier/CHANGELOG.md, independent-verifier/SECURITY.md). A packed tarball is read in
- * memory as one package: its package/package.json and every Markdown file in it, at any depth. With
+ * memory as one package: its package/package.json and every `.md` file under package/, at any depth,
+ * with long names read from GNU or PAX headers; a tarball without package/CHANGELOG.md, with a `.md`
+ * file stored as a link, or with a malformed or truncated entry is a read error. With
  * --repo, the other package's version is read from that checkout so the tarball's references to it
  * are checked too; without it they are not checked, and the report says so.
  *
@@ -55,7 +57,9 @@ function rules(pkg, own, peer) {
   return out;
 }
 
-function checkDocument(name, text, pkg, own, peer, problems, notes) {
+// ownChangelog: the document is the package's own CHANGELOG.md, held to the first-heading rule. The
+// caller decides it from the path, never from the printed label.
+function checkDocument(name, text, pkg, own, peer, problems, notes, ownChangelog) {
   const lines = text.split(/\r?\n/);
   for (const r of rules(pkg, own, peer)) {
     lines.forEach((line, i) => {
@@ -70,7 +74,7 @@ function checkDocument(name, text, pkg, own, peer, problems, notes) {
       }
     });
   }
-  if (/(^|^independent-verifier\/|:package\/)CHANGELOG\.md$/.test(name)) {
+  if (ownChangelog) {
     const idx = lines.findIndex((l) => new RegExp(`^## \\[?${V}`).test(l));
     if (idx === -1) problems.push(`${name}: no numbered version heading`);
     else {
@@ -80,12 +84,16 @@ function checkDocument(name, text, pkg, own, peer, problems, notes) {
   }
 }
 
-// Minimal in-memory ustar reader for an npm tarball: regular files only.
+// Minimal in-memory ustar reader for an npm tarball. Regular files are returned; a long name is taken
+// from a GNU 'L' entry or a PAX 'x' path record; a link entry is returned by name in `links`, so the
+// caller can refuse a document it cannot read. A malformed or truncated entry is a read error.
 function readTgz(file) {
   const tar = gunzipSync(readFileSync(file));
   const files = new Map();
+  const links = [];
   let off = 0;
   let longName = null;
+  let paxPath = null;
   while (off + 512 <= tar.length) {
     const h = tar.subarray(off, off + 512);
     if (h.every((b) => b === 0)) break;
@@ -93,15 +101,28 @@ function readTgz(file) {
     let name = str(0, 100);
     const prefix = str(345, 500);
     if (prefix) name = `${prefix}/${name}`;
-    const size = parseInt(str(124, 136).trim() || '0', 8);
+    const sizeField = str(124, 136).trim();
+    if (!/^[0-7]*$/.test(sizeField)) throw new Error(`entry at byte ${off} has a malformed size`);
+    const size = parseInt(sizeField || '0', 8);
+    if (off + 512 + size > tar.length) throw new Error(`entry at byte ${off} is truncated`);
     const type = String.fromCharCode(h[156] || 48);
     const body = tar.subarray(off + 512, off + 512 + size);
     off += 512 + Math.ceil(size / 512) * 512;
     if (type === 'L') { longName = body.toString('utf8').replace(/\0.*$/s, ''); continue; }
-    if (longName) { name = longName; longName = null; }
-    if (type === '0' || type === '\0') files.set(name.replace(/^\.\//, ''), Buffer.from(body));
+    if (type === 'x') {
+      const m = /(?:^|\n)\d+ path=([^\n]*)\n/.exec(body.toString('utf8'));
+      if (m) paxPath = m[1];
+      continue;
+    }
+    if (type === 'g') continue;
+    if (paxPath !== null) name = paxPath;
+    else if (longName !== null) name = longName;
+    paxPath = null; longName = null;
+    name = name.replace(/^(\.\/)+/, '').replace(/^\/+/, '');
+    if (type === '0') files.set(name, Buffer.from(body));
+    else if (type === '1' || type === '2') links.push(name);
   }
-  return files;
+  return { files, links };
 }
 
 const versionOf = (path) => {
@@ -124,11 +145,15 @@ const notes = new Set();
 let read = 0;
 
 if (target.endsWith('.tgz')) {
-  let files;
-  try { files = readTgz(target); } catch (e) { die(`could not read ${target}: ${e.message}`); }
+  let files, links;
+  try { ({ files, links } = readTgz(target)); } catch (e) { die(`could not read ${target}: ${e.message}`); }
   const pj = files.get('package/package.json');
   if (!pj) die(`${target} has no package/package.json`);
-  const { name, version } = JSON.parse(pj.toString('utf8'));
+  const linked = links.filter((p) => /^package\/.+\.md$/i.test(p));
+  if (linked.length) die(`${target} holds a document as a link, which this check cannot read: ${linked.join(', ')}`);
+  if (![...files.keys()].some((p) => /^package\/changelog\.md$/i.test(p))) die(`${target} has no package/CHANGELOG.md`);
+  let name, version;
+  try { ({ name, version } = JSON.parse(pj.toString('utf8'))); } catch (e) { die(`${target}: package/package.json does not parse: ${e.message}`); }
   if (name !== RUNTIME && name !== VERIFIER) die(`${target} is ${name}, not one of the two packages this check knows`);
   let peer = null;
   if (repo) {
@@ -138,7 +163,8 @@ if (target.endsWith('.tgz')) {
   for (const [path, buf] of files) {
     if (!/^package\/.+\.md$/i.test(path)) continue;
     read++;
-    checkDocument(`${target}:${path}`, buf.toString('utf8'), name, version, peer, problems, notes);
+    checkDocument(`${target}:${path}`, buf.toString('utf8'), name, version, peer, problems, notes,
+      /^package\/changelog\.md$/i.test(path));
   }
   console.log(`${name}@${version} (${target}): ${read} documents read`);
 } else {
@@ -155,7 +181,8 @@ if (target.endsWith('.tgz')) {
       const p = join(target, d);
       if (!existsSync(p)) die(`${d} is missing; the document list in this script names it`);
       read++;
-      checkDocument(d, readFileSync(p, 'utf8'), pkg, own, peer, problems, notes);
+      checkDocument(d, readFileSync(p, 'utf8'), pkg, own, peer, problems, notes,
+        d === 'CHANGELOG.md' || d === 'independent-verifier/CHANGELOG.md');
     }
   }
   console.log(`${RUNTIME}@${runtime} and ${VERIFIER}@${verifier} (${target}): ${read} documents read`);
