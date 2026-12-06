@@ -147,7 +147,15 @@ jobs:
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
-      - run: npm install -g npm@11 --ignore-scripts
+      # npm pinned by exact version (at or above 11.5.1, the least trusted publishing accepts) and
+      # by the tarball's SHA-256 (its SHA-512 equals the registry's dist.integrity, read 2026-12-05).
+      - name: Install npm 11.21.3, checked by hash
+        run: |
+          set -euo pipefail
+          curl -sSfL --max-time 60 -o "$RUNNER_TEMP/npm-11.21.3.tgz" https://registry.npmjs.org/npm/-/npm-11.21.3.tgz
+          printf 'ee5fc68e724c4bdba38db9d96d9c661d4e736e4be7001ae44d2fbbaa52159514  %s\n' "$RUNNER_TEMP/npm-11.21.3.tgz" | sha256sum --check --strict
+          npm install -g "$RUNNER_TEMP/npm-11.21.3.tgz" --ignore-scripts
+          test "$(npm --version)" = 11.21.3
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: publication-${{ github.sha }}
