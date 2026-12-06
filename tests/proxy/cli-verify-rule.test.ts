@@ -166,3 +166,64 @@ describe('aga-proxy verify: --help, --version and --', () => {
     }
   }, 20_000);
 });
+
+// The refusals applied before Commander reads the arguments (verifyArgumentsRefusal), each branch in
+// both directions: what is refused and what is left to the command it belongs to.
+describe('aga-proxy: arguments before and around verify', () => {
+  function proxy(...args: string[]) {
+    const r = spawnSync(process.execPath, [BUILT_PROXY, ...args], { encoding: 'utf8', timeout: 20_000 });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+  }
+
+  it('help and help verify print and exit 0 (controls)', () => {
+    expect(proxy('help').status).toBe(0);
+    const r = proxy('help', 'verify');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('--pin');
+  }, 40_000);
+
+  it('help of another command is left to Commander: help policy switch prints policy\'s help, exit 0', () => {
+    const r = proxy('help', 'policy', 'switch');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('switch <profile>');
+    expect(r.stderr).not.toContain('help verify takes no further argument');
+  }, 20_000);
+
+  // Commander's help command would print verify's help and exit 0 without reading the bundle.
+  it.each([
+    ['help verify <bundle>', ['help', 'verify', vector('dup-receipt-member')]],
+    ['help verify --allow=x', ['help', 'verify', '--allow=x']],
+  ])('%s is a usage error, exit 2', (_label, args) => {
+    const r = proxy(...args);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('help verify takes no further argument');
+    expect(r.stdout).not.toContain('VERIFIED');
+  }, 20_000);
+
+  it.each([
+    ['an unknown word', ['foo']],
+    ['an option with its value', ['--pin', PIN]],
+    ['-V and a command name', ['-V', 'start']],
+  ])('%s before verify is a usage error, exit 2', (_label, before) => {
+    const r = proxy(...before, 'verify', vector('s1-valid-pinned'));
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('unexpected argument before verify');
+    expect(r.stdout).not.toContain('VERIFIED');
+  }, 20_000);
+
+  it('a list that begins with another command belongs to it, even when a later word is verify', () => {
+    const r = proxy('export', '--help', 'verify');
+    expect(r.status).toBe(0);
+    expect(r.stderr).not.toContain('unexpected argument');
+  }, 20_000);
+
+  it('an option before another command whose value is the word verify is refused, exit 2', () => {
+    const r = proxy('--version', 'export', '-o', 'verify');
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('unexpected argument before verify');
+  }, 20_000);
+
+  it('an empty bundle path after -- is a usage error, exit 2', () => {
+    expect(verify('--', '').status).toBe(2);
+  }, 20_000);
+});

@@ -77,13 +77,19 @@ if (process.argv.includes('--selftest')) {
     ['src/index.ts', 'unexpected', 'a source file outside dist/ is rejected as unexpected'],
     ['INTERNAL-NOTES.md', 'unexpected', 'an unlisted top-level document is rejected as unexpected'],
     ['dist/core/bundle.js', 'forbiddenPath', 'a forgeable legacy verifier under dist/ is rejected'],
+    ['dist/core/checkpoint.js', 'forbiddenPath', 'the legacy unsigned checkpoint under dist/ is rejected'],
     ['dist/proxy/verify.js', 'forbiddenPath', 'the retired proxy verifier under dist/ is rejected'],
+    ['dist/crypto/merkle.js', 'forbiddenPath', 'the legacy Merkle construction under dist/ is rejected'],
     ['dist/fixtures/_realkey.json', 'forbiddenPath', 'a stray signing seed under dist/ is rejected'],
     ['dist/signing.key', 'forbiddenPath', 'key material under dist/ is rejected'],
   ];
   for (const [path, gate, what] of planted) {
     report(checkManifest([...conforming, path])[gate].includes(path), what);
   }
+  // Every denylist entry is proved by a planted path of its own, so weakening any one of them fails
+  // this self-test (and a new entry without a planted path fails it too).
+  report(FORBIDDEN_PATHS.every((r) => planted.some(([p, g]) => g === 'forbiddenPath' && r.test(p) && FORBIDDEN_PATHS.filter((o) => o.test(p)).length === 1)),
+    `each of the ${FORBIDDEN_PATHS.length} denylist entries rejects a planted path that no other entry matches`);
   for (const req of REQUIRED) {
     report(checkManifest(conforming.filter((p) => p !== req)).missing.includes(req), `a missing ${req} is reported`);
   }

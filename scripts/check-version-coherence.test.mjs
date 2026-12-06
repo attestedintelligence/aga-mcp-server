@@ -281,3 +281,73 @@ test('a packed tarball: the package changelog, long names, links and damaged arc
     assert.equal(run(write('whole.tgz', gzipSync(whole)), '--repo', ROOT).status, 0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('--release: every "(released ...)" is a calendar date, and the package gives its own version one date', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'coherence-dates-'));
+  const fill = (entries, date = '2026-12-31') => entries.map(([p, s]) => [p, s.replaceAll('YYYY-MM-DD', date)]);
+  try {
+    // Control: every placeholder filled with one real date passes.
+    const good = join(dir, 'good.tgz');
+    writeFileSync(good, tgz(fill(packOf(''))));
+    assert.equal(run(good, '--repo', ROOT, '--release').status, 0);
+    for (const [label, bad] of [['a half-filled date', '2026-12-DD'], ['a word', 'TBD'], ['a date that does not exist', '2026-02-30']]) {
+      const p = join(dir, 'bad.tgz');
+      writeFileSync(p, tgz(fill(packOf(`Version ${RUNTIME_V} (released ${bad}) notes.`))));
+      const r = run(p, '--repo', ROOT, '--release');
+      assert.equal(r.status, 1, `${label}: ${r.out}`);
+      assert.ok(r.out.includes(`"(released ${bad})" is not a calendar date`), `${label}: ${r.out}`);
+      t.diagnostic(`${label}: exit ${r.status}`);
+    }
+    // A fill that capitalized the word or left nothing after it is still read.
+    for (const [label, line, shown] of [
+      ['a capitalized "(Released"', `Version ${RUNTIME_V} (Released 2026-02-30) notes.`, '(released 2026-02-30)'],
+      ['nothing after "released"', `Version ${RUNTIME_V} (released) notes.`, '(released)'],
+    ]) {
+      const p = join(dir, 'bad.tgz');
+      writeFileSync(p, tgz(fill(packOf(line))));
+      const r = run(p, '--repo', ROOT, '--release');
+      assert.equal(r.status, 1, `${label}: ${r.out}`);
+      assert.ok(r.out.includes(`"${shown}" is not a calendar date`), `${label}: ${r.out}`);
+    }
+    // The tail of a longer dotted number is not this version: 1.<version> with another date passes.
+    const longer = join(dir, 'longer.tgz');
+    writeFileSync(longer, tgz(fill(packOf(`Version 1.${RUNTIME_V} (released 2099-01-02) notes.`))));
+    assert.equal(run(longer, '--repo', ROOT, '--release').status, 0, 'a longer version is another version');
+    // A second date for this version; 2099-01-01 is a date no release of this package can have, so
+    // the plant differs from the real date once the documents are filled.
+    const two = join(dir, 'two.tgz');
+    writeFileSync(two, tgz(fill(packOf(`Version ${RUNTIME_V} (released 2099-01-01) notes.`))));
+    const r = run(two, '--repo', ROOT, '--release');
+    assert.equal(r.status, 1, r.out);
+    assert.ok(r.out.includes(`${RUNTIME_V} is given more than one release date`), r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('--repo whose value begins with "-" is a usage error, so --release is never taken as the path', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'coherence-repo-'));
+  try {
+    const p = join(dir, 'p.tgz');
+    writeFileSync(p, tgz(packOf('')));
+    // The message is asserted, not only the exit code: before this refusal, both lists also exited 2,
+    // for other reasons (no such repository "--release"; an unknown option).
+    for (const args of [['--repo', '--release'], ['--repo']]) {
+      const r = run(p, ...args);
+      assert.equal(r.status, 2, r.out);
+      assert.ok(r.out.includes('--repo needs a repository root'), `${args.join(' ')}: ${r.out}`);
+    }
+    assert.equal(run(p, '--repo', ROOT).status, 0, 'control');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a tarball entry of a type the reader does not know is refused, not skipped', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'coherence-type-'));
+  try {
+    const p = join(dir, 'p.tgz');
+    writeFileSync(p, tgz([...packOf(''), ['package/NOTES.md', `npx -y @attested-intelligence/aga-mcp-server@${STALE}`, '7']]));
+    const r = run(p, '--repo', ROOT);
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, /has type "7", which this check does not read/);
+    writeFileSync(p, tgz([...packOf(''), ['package/docs/', '', '5']]));
+    assert.equal(run(p, '--repo', ROOT).status, 0, 'a directory entry is read past (control)');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

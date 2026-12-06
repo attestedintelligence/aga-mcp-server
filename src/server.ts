@@ -1,7 +1,7 @@
 /**
  * AGA MCP Server. The Portal as an MCP service.
  *
- * V3 NIST-aligned behaviors:
+ * V3 behaviors:
  * 1. Every measurement generates a receipt (match OR mismatch)
  * 2. TTL checked on every measurement (fail-closed)
  * 3. Mid-session revocation via revoke_artifact tool
@@ -332,7 +332,7 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: verify_bundle_offline (Section J)
   // ══════════════════════════════════════════════════════════════
-  server.tool('verify_bundle_offline', 'Verify a canonical SEP evidence bundle offline (full §6 algorithm: structural floor, receipt signatures, chain+ordering, leaf-recompute + Merkle bijection, signed checkpoint) under VERIFICATION_RULE.md. Pass the bundle as its JSON text to have the checks of the rule on the text applied (among them repeated member names and nesting deeper than 1024 levels); an object has already been parsed, so a check that needs the text does not apply to it, and a repeated member keeps its last value. Pass pinned_public_key to also prove provenance.',
+  server.tool('verify_bundle_offline', 'Verify a canonical SEP evidence bundle offline (full §6 algorithm: structural floor, receipt signatures, chain+ordering, leaf-recompute + Merkle bijection, signed checkpoint) under VERIFICATION_RULE.md. Pass the bundle as its JSON text to have the rule\'s checks of that text applied: among them, a repeated member name, nesting deeper than 1024 levels, an unpaired surrogate escape and a leading byte order mark are FAILED. The text arrives already decoded, so the rule\'s check that the bytes are UTF-8 does not apply here. An object has already been parsed, so none of the rule\'s checks of the text applies to it: a repeated member keeps its last value, and an unpaired surrogate is refused only inside the signed receipts and checkpoint, so an object can be VERIFIED where the same bundle as text is FAILED. Pass pinned_public_key to also prove provenance.',
     { bundle: z.any(), pinned_public_key: z.string().optional() },
     async ({ bundle, pinned_public_key }) => {
       try { return j(typeof bundle === 'string' ? verifySepBundleText(bundle, pinned_public_key) : verifySepBundle(bundle, pinned_public_key)); }

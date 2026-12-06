@@ -212,8 +212,7 @@ export type PortalState =
 export type VerificationTier = 'BRONZE' | 'SILVER' | 'GOLD';
 
 // ── Revocation (V3) ────────────────────────────────────────────
-// "An administrator pushes a REVOCATION event
-// to the continuity chain, invalidating the agent's active policy artifact."
+// A REVOCATION event on the continuity chain invalidates the agent's active policy artifact.
 
 export interface RevocationRecord {
   artifact_sealed_hash: HashHex;

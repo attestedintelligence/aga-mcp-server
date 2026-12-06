@@ -9,6 +9,10 @@
  * With --release (the publication workflow passes it), a document in the tarball that still holds the
  * release-date placeholder is a failure: any line holding the letters YYYY-MM-DD, in whatever wording
  * ("(released YYYY-MM-DD)" is the one the documents use); the date is filled on the release day.
+ * Every "(released ...)", in any case and on one line, must then hold a real calendar date written
+ * YYYY-MM-DD (not 2026-12-DD, TBD, 2026-02-30 or nothing), and every "<this package's version>
+ * (released <date>)" must give the same date.
+ * Only Markdown documents are read: the packed documents that carry dates are all .md.
  *
  * A repository root is read as two packages: the runtime (`package.json`, documents README.md,
  * CHANGELOG.md, DEPLOYMENT.md, THREAT_BOUNDARY.md, SECURITY.md, REPRODUCIBILITY.md) and the
@@ -123,10 +127,21 @@ function readTgz(file) {
     else if (longName !== null) name = longName;
     paxPath = null; longName = null;
     name = name.replace(/^(\.\/)+/, '').replace(/^\/+/, '');
+    // A file type this reader does not know (contiguous, device, FIFO, a vendor type) could hold a
+    // document it would never read: refuse the archive rather than skip the entry.
+    if (!['0', '1', '2', '5'].includes(type)) throw new Error(`entry ${JSON.stringify(name)} has type ${JSON.stringify(type)}, which this check does not read`);
     if (type === '0') files.set(name, Buffer.from(body));
     else if (type === '1' || type === '2') links.push(name);
   }
   return { files, links };
+}
+
+// A real date in the proleptic Gregorian calendar, written YYYY-MM-DD.
+function isCalendarDate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
 }
 
 const versionOf = (path) => {
@@ -136,11 +151,15 @@ const versionOf = (path) => {
 // ---- main ----
 const args = process.argv.slice(2);
 const target = args[0];
-if (!target || target.startsWith('-')) die('usage: check-version-coherence.mjs <repository root | package.tgz> [--repo <repository root>]');
+if (!target || target.startsWith('-')) die('usage: check-version-coherence.mjs <repository root | package.tgz> [--repo <repository root>] [--release]');
 let repo = null;
 let release = false;
 for (let i = 1; i < args.length; i++) {
-  if (args[i] === '--repo' && args[i + 1] && repo === null) { repo = args[++i]; continue; }
+  if (args[i] === '--repo' && repo === null) {
+    if (!args[i + 1] || args[i + 1].startsWith('-')) die('--repo needs a repository root, and no value begins with "-"');
+    repo = args[++i];
+    continue;
+  }
   if (args[i] === '--release' && !release) { release = true; continue; }
   die(`unknown or repeated option ${args[i]}`);
 }
@@ -166,18 +185,29 @@ if (target.endsWith('.tgz')) {
     peer = versionOf(name === RUNTIME ? join(repo, 'independent-verifier', 'package.json') : join(repo, 'package.json'));
     if (!peer) die(`--repo ${repo} has no readable package.json for the other package`);
   }
+  const ownDates = [];
   for (const [path, buf] of files) {
     if (!/^package\/.+\.md$/i.test(path)) continue;
     read++;
     const text = buf.toString('utf8');
     if (release) {
       text.split('\n').forEach((l, i) => {
-        if (l.includes('YYYY-MM-DD')) problems.push(`${target}:${path}:${i + 1}: the release date is still the placeholder YYYY-MM-DD`);
+        const at = `${target}:${path}:${i + 1}`;
+        if (l.includes('YYYY-MM-DD')) problems.push(`${at}: the release date is still the placeholder YYYY-MM-DD`);
+        // "(released" in any case, with or without what follows (a fill that left "(released)" or
+        // wrote "(Released ...)" is still read); a version is the whole dotted number, not the tail
+        // of a longer one (1.4.0.0 is not 4.0.0).
+        for (const m of l.matchAll(/(?:(?<![.\d])(\d+\.\d+\.\d+) )?\(released\b\s*([^)]*)\)/gi)) {
+          if (m[2] === 'YYYY-MM-DD') continue; // reported above
+          if (!isCalendarDate(m[2])) problems.push(`${at}: "${m[2] === '' ? '(released)' : `(released ${m[2]})`}" is not a calendar date written YYYY-MM-DD`);
+          else if (m[1] === version) ownDates.push(`${m[2]} at ${at}`);
+        }
       });
     }
     checkDocument(`${target}:${path}`, text, name, version, peer, problems, notes,
       /^package\/changelog\.md$/i.test(path));
   }
+  if (new Set(ownDates.map((d) => d.split(' ')[0])).size > 1) problems.push(`${target}: ${version} is given more than one release date: ${ownDates.join('; ')}`);
   console.log(`${name}@${version} (${target}): ${read} documents read`);
 } else {
   if (repo) die('--repo is for a tarball; a repository root is read whole');
@@ -204,7 +234,7 @@ if (target.endsWith('.tgz')) {
 if (read === 0) die('zero documents read; an empty read is not a pass');
 for (const n of notes) console.log(`note: ${n}`);
 if (problems.length) {
-  console.error(`version coherence FAILED: ${problems.length} literal(s) disagree with package.json`);
+  console.error(`version coherence FAILED: ${problems.length} problem(s)`);
   for (const p of problems) console.error(`  ${p}`);
   process.exit(1);
 }

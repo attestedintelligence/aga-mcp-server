@@ -56,8 +56,10 @@ jobs:
         run: |
           node scripts/check-pack.mjs --selftest
           node -e 'const fs=require("fs");const s=fs.readFileSync("scripts/check-pack.mjs","utf8");const w=s.replace("key$/,","key$(?!)/,");if(w===s){console.error("control could not weaken the guard");process.exit(1)}fs.writeFileSync(process.env.RUNNER_TEMP+"/check-pack-weakened.mjs",w)'
-          if node "$RUNNER_TEMP/check-pack-weakened.mjs" --selftest; then echo "control FAILED: a weakened guard passed its self-test"; exit 1; fi
-          echo "control OK: a weakened guard fails its self-test"
+          if out=$(node "$RUNNER_TEMP/check-pack-weakened.mjs" --selftest 2>&1); then echo "control FAILED: a weakened guard passed its self-test"; exit 1; fi
+          echo "$out"
+          if ! echo "$out" | grep -qF '[FAIL] key material under dist/ is rejected'; then echo "control FAILED: the weakened guard failed, but not on the entry that was weakened"; exit 1; fi
+          echo "control OK: a weakened guard fails its self-test on the weakened entry"
       - name: Type check of the tests, with a planted error as its control
         # tsconfig.tests.json holds the tests, the scenarios and aga-verify's tests to the source's
         # strict settings. The control plants one type error and requires the same check to name it.

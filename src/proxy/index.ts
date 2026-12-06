@@ -379,30 +379,38 @@ const ROOT_COMMANDS: ReadonlySet<string> = new Set(['start', 'run', 'stop', 'sta
 /** VERIFICATION_RULE.md section 6 for `aga-proxy verify`, applied to the raw arguments before
  *  commander reads them, with the same contract as aga-verify, the JavaScript reference and both Go
  *  verifiers. Commander alone would differ: it treats --version and -V as program options anywhere,
- *  splits a cluster such as -hh into two flags, takes --allow=x, and reads a lone "-" as a path; help
- *  or the version would then print and exit 0 with a bundle given. Here:
- *  - no option comes before `verify`;
- *  - before "--", the only options are --pin <key>, --allow <list>, and --help, -h or --version, the
- *    last three only when they are the one argument; anything else that begins with "-" (-V, a
- *    cluster such as -hh, a lone "-") is an unknown option;
+ *  splits a cluster that begins with -V (-Vh) into the version flag, reads a lone "-" as a path, and
+ *  lets its help command ignore what follows the command name; help or the version would then print
+ *  and exit 0 with a bundle given. Here:
+ *  - help verify followed by anything (help verify b.json) is a usage error; help, help verify and
+ *    every other use of the help command (help policy switch) are left to Commander;
+ *  - before "--", the only options are --pin <key>, --allow <list> (each also as --pin=<key> and
+ *    --allow=<list>), and --help, -h or --version, the last three only when they are the one
+ *    argument; anything else that begins with "-" (-V, a cluster such as -Vh, a lone "-") is an
+ *    unknown option;
  *  - no option value begins with "-";
  *  - after "--" every argument is a bundle path.
  *  - an empty bundle path is a usage error;
  *  - unless the list begins with another of this program's commands, any argument before "verify"
  *    is refused: an option with a value, an unknown option or a command name included
- *    (--pin <key> verify b.json, --version --pubkey <key> verify b.json, -V start verify b.json).
+ *    (--pin <key> verify b.json, --version --pubkey <key> verify b.json, -V start verify b.json,
+ *    and also --version export -o verify, where "verify" is another command's value).
  *  An empty --pin value is a pin that is not a well-formed key (FAILED, exit 1, when the bundle's suite
- *  is implemented), as an empty --pubkey is in aga-verify and verify-sep.mjs; --pin= is an equals form.
- *  The equals forms --pin=<key> and --allow=<list> stay accepted, as in earlier releases of this
- *  command (the other four verifiers do not take them; that is a usage error there, never exit 0).
+ *  is implemented), as an empty --pubkey is in the other four verifiers; --pin= is an equals form.
+ *  The equals form --pin=<key> stays accepted, as in earlier releases of this command, and --allow,
+ *  new in this release, is accepted in the same form, --allow=<list> (the other four verifiers take
+ *  neither equals form; that is a usage error there, never exit 0).
  *  Every refusal is a usage error, exit 2. Returns the refusal's message, or null; exported for tests. */
 export function verifyArgumentsRefusal(argv: readonly string[]): string | null {
+  // Commander's help command reads only the command name after it and would print that command's
+  // help, exit 0, whatever followed: help verify b.json never reads b.json.
+  if (argv[0] === 'help' && argv[1] === 'verify' && argv.length > 2) return 'help verify takes no further argument';
   // A list that begins with another command of this program belongs to that command (export -o
   // verify). Otherwise any argument before the word verify, a command name included, is refused.
   if (argv.length === 0 || (ROOT_COMMANDS.has(argv[0]) && argv[0] !== 'verify')) return null;
   const at = argv.indexOf('verify');
   if (at === -1) return null;
-  if (at > 0) return `${argv[0]} before verify: options go after the command`;
+  if (at > 0) return 'unexpected argument before verify';
   const rest = argv.slice(1);
   const end = rest.indexOf('--');
   const options = end === -1 ? rest : rest.slice(0, end);

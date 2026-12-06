@@ -10,10 +10,20 @@
  * chosen from corpus.json) and a valid one (s1-valid-unpinned). Each verifier is run on argument lists
  * built from both bundles and the tokens below, in several positions. The run fails if:
  *  1. any argument list that names the tampered bundle exits 0 (the invariant);
- *  2. a control fails: the valid bundle alone exits 0, and --help or --version alone exits 0;
+ *  2. a control fails: the valid bundle alone exits 0, the tampered bundle alone exits 1, and
+ *     --help, -h or --version alone exits 0;
  *  3. for the same argument list, the five verifiers' exit codes differ, except the one documented
  *     difference: aga-proxy verify takes the equals forms --pin=<key> and --allow=<list>, which the
- *     other four refuse as a usage error.
+ *     other four refuse as a usage error;
+ *  4. a list that is a usage error under the rule does not exit 2 in every verifier. Every token list
+ *     is one, except the bundle with "--" before or after it (0 on the valid bundle, 1 on the
+ *     tampered one). An empty pin value is a malformed pin, FAILED, exit 1 in all five. The equals
+ *     forms exit 2 in the other four. In the runtime, with the valid bundle's own key or the default
+ *     allow-list, they exit 0 on the valid bundle and 1 on the tampered one; with a key that is not
+ *     the bundle's they exit 1 on both, and with --allow=hybrid-only 4 on both, so a runtime that
+ *     ignored either option would fail the matrix.
+ * The runtime alone has a command word, so lists around it (an argument before verify, the help
+ * command) are checked on the runtime only, each with its expected exit code.
  * Without --go-reference and --go-v2 the two Go verifiers are built into a temporary folder (needs Go).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -67,7 +77,7 @@ const TAMPERED = join(VECTORS, `${tamperedVector.id}.json`);
 const VALID = join(VECTORS, 's1-valid-unpinned.json');
 
 const VERIFIERS = {
-  'runtime': { cmd: process.execPath, pre: [RUNTIME_CLI, 'verify'], pin: '--pin', head: [RUNTIME_CLI] },
+  'runtime': { cmd: process.execPath, pre: [RUNTIME_CLI, 'verify'], pin: '--pin' },
   'aga-verify': { cmd: process.execPath, pre: [AGA_VERIFY_CLI], pin: '--pubkey' },
   'js-reference': { cmd: process.execPath, pre: [resolve(ROOT, 'aga-receipt-spec/verify/verify-sep.mjs')], pin: '--pubkey' },
   'go-reference': { cmd: goReference, pre: [], pin: '--pubkey' },
@@ -80,8 +90,10 @@ const run = (k, args) => {
 };
 
 // Tokens that a parser could take as help, version, or an option it does not know. PIN stands for
-// the verifier's own pin option; KEY for the valid bundle's well-formed key.
-const KEY = 'a'.repeat(64);
+// the verifier's own pin option; KEY is the valid bundle's own key (pins.json, s1-valid-pinned, which
+// s1-valid-unpinned is signed with), so a verifier that reads the pin verifies the valid bundle.
+const KEY = pins['s1-valid-pinned'];
+if (!/^[0-9a-f]{64}$/.test(KEY ?? '') || !readFileSync(VALID, 'utf8').includes(KEY)) throw new Error('the valid bundle does not carry the key pins.json gives for s1-valid-pinned');
 const TOKENS = [
   ['--help'], ['-h'], ['--version'], ['-V'], ['-v'], ['-hh'], ['-hV'], ['-Vh'], ['-VV'], ['-hv'],
   ['--help=1'], ['--version=1'], ['-'], ['--'], ['--sample'], ['-x'], ['--unknown'], ['-help'], ['--HELP'],
@@ -97,13 +109,38 @@ for (const t of TOKENS) {
   cases.push({ name: `${t.join(' ')} <b>`, build: (k, b) => [...subst(k, t), b] });
   cases.push({ name: `${t.join(' ')} <b> ${t.join(' ')}`, build: (k, b) => [...subst(k, t), b, ...subst(k, t)] });
 }
-// The equals forms of the two value options, where the runtime is documented to differ.
-const EQUALS_FORMS = new Set(['<b> --allow=legacy-ok', `<b> PIN=${KEY}`]);
+// The equals forms of the two value options, where the runtime is documented to differ. With the
+// bundle's own key and the default allow-list a runtime that ignored the option would give the same
+// codes, so each form is also given a value that changes the verdict: a well-formed key that is not
+// the bundle's (pins.json, pin-wrong-key: FAILED, 1) and hybrid-only, which refuses an S1 bundle at
+// the rule's step 3, before any signature is read (FAILED for policy, 4).
+const WRONG = pins['pin-wrong-key'];
+if (!/^[0-9a-f]{64}$/.test(WRONG ?? '') || WRONG === KEY) throw new Error('pins.json gives no well-formed pin-wrong-key distinct from the valid bundle\'s key');
+const EQUALS_WANT = new Map([
+  ['<b> --allow=legacy-ok', { valid: 0, tampered: 1 }],
+  [`<b> PIN=${KEY}`, { valid: 0, tampered: 1 }],
+  [`<b> PIN=${WRONG}`, { valid: 1, tampered: 1 }],
+  ['<b> --allow=hybrid-only', { valid: 4, tampered: 4 }],
+]);
+const EQUALS_FORMS = new Set(EQUALS_WANT.keys());
 cases.push({ name: '<b> --allow=legacy-ok', build: (k, b) => [b, '--allow=legacy-ok'] });
 cases.push({ name: `<b> PIN=${KEY}`, build: (k, b) => [b, `${VERIFIERS[k].pin}=${KEY}`] });
-// An empty bundle path: "no bundle given", a usage error (exit 2) in all five.
-const EMPTY_PATH = "'' (an empty bundle path)";
-cases.push({ name: EMPTY_PATH, build: () => [''] });
+cases.push({ name: `<b> PIN=${WRONG}`, build: (k, b) => [b, `${VERIFIERS[k].pin}=${WRONG}`] });
+cases.push({ name: '<b> --allow=hybrid-only', build: (k, b) => [b, '--allow=hybrid-only'] });
+// An empty bundle path, alone or after "--": "no bundle given", a usage error (exit 2) in all five.
+cases.push({ name: "'' (an empty bundle path)", build: () => [''] });
+cases.push({ name: "-- '' (an empty bundle path after --)", build: () => ['--', ''] });
+// An empty pin value: a pin that is not a well-formed key, FAILED, exit 1 in all five.
+const EMPTY_PIN = "<b> PIN ''";
+cases.push({ name: EMPTY_PIN, build: (k, b) => [b, VERIFIERS[k].pin, ''] });
+// The bundle with "--" before or after it is not a usage error.
+const DELIMITED = new Set(['<b> --', '-- <b>']);
+const expected = (c, k, label) => {
+  if (DELIMITED.has(c.name)) return label === 'valid' ? 0 : 1;
+  if (c.name === EMPTY_PIN) return 1;
+  if (EQUALS_FORMS.has(c.name) && k === 'runtime') return EQUALS_WANT.get(c.name)[label];
+  return 2;
+};
 
 const failures = [];
 const rows = [];
@@ -124,14 +161,19 @@ for (const c of cases) {
     }
     failures.push(`"${c.name}" (${label} bundle): exit codes differ: ${JSON.stringify(codes)}`);
   }
-  if (c.name === EMPTY_PATH && Object.values(tampered).some((s) => s !== 2)) failures.push(`"${c.name}": not exit 2 in all five: ${JSON.stringify(tampered)}`);
+  for (const [label, codes] of [['tampered', tampered], ['valid', valid]]) {
+    for (const [k, s] of Object.entries(codes)) {
+      const want = expected(c, k, label);
+      if (s !== want) failures.push(`${k}: "${c.name}" (${label} bundle) exited ${s}, not ${want}`);
+    }
+  }
   rows.push({ case: c.name, tampered, valid });
 }
 
 // The runtime alone has a command word; options before it are a usage error, never help or version,
 // including an option that takes a value.
 const BEFORE = [['--version'], ['-V'], ['--help'], ['-h'], ['--pin', KEY], ['--allow', 'legacy-ok'],
-  ['--pubkey', KEY], ['--version', '--pubkey', KEY], ['-V', 'x'], ['-V', 'start'], ['--version', '--pubkey', 'help']];
+  ['--pubkey', KEY], ['--version', '--pubkey', KEY], ['-V', 'x'], ['-V', 'start'], ['--version', '--pubkey', 'help'], ['foo']];
 for (const t of BEFORE) {
   for (const [label, b] of [['tampered', TAMPERED], ['valid', VALID]]) {
     const r = spawnSync(process.execPath, [RUNTIME_CLI, ...t, 'verify', b], { encoding: 'utf8', timeout: 60000 });
@@ -140,13 +182,32 @@ for (const t of BEFORE) {
   }
 }
 
+// The runtime refuses help verify followed by anything; every other use of its help command is
+// Commander's (help policy switch prints policy's help). A list that begins with another command
+// belongs to that command, even when a later word is verify.
+const AROUND = [
+  { args: ['help'], want: 0 },
+  { args: ['help', 'verify'], want: 0 },
+  { args: ['help', 'verify', TAMPERED], want: 2 },
+  { args: ['help', 'verify', '--allow=x'], want: 2 },
+  { args: ['help', 'policy', 'switch'], want: 0 },
+  { args: ['export', '--help', 'verify'], want: 0 },
+  { args: ['--version', 'export', '-o', 'verify'], want: 2 },
+];
+for (const { args, want } of AROUND) {
+  const r = spawnSync(process.execPath, [RUNTIME_CLI, ...args], { encoding: 'utf8', timeout: 60000 });
+  const name = `runtime: ${args.map((a) => (a === TAMPERED ? '<tampered>' : a)).join(' ')}`;
+  rows.push({ case: name, runtime: r.status });
+  if (r.status !== want) failures.push(`${name} exited ${r.status}, not ${want}`);
+}
+
 // Controls.
 for (const k of Object.keys(VERIFIERS)) {
   const ok = run(k, [VALID]);
   if (ok !== 0) failures.push(`control: ${k} on the valid bundle alone exited ${ok}, not 0`);
   const bad = run(k, [TAMPERED]);
   if (bad !== 1) failures.push(`control: ${k} on the tampered bundle alone exited ${bad}, not 1`);
-  for (const t of ['--help', '--version']) {
+  for (const t of ['--help', '-h', '--version']) {
     const s = run(k, [t]);
     if (s !== 0) failures.push(`control: ${k} ${t} alone exited ${s}, not 0`);
   }
@@ -155,9 +216,9 @@ for (const k of Object.keys(VERIFIERS)) {
 const summary = [
   `# Command-line matrix (VERIFICATION_RULE.md section 6)`,
   ``,
-  `Tampered bundle: \`${tamperedVector.id}\`; valid bundle: \`s1-valid-unpinned\`. ${cases.length} argument lists per verifier per bundle, plus ${BEFORE.length * 2} runtime lists with an option before the command and 4 controls per verifier. Node ${process.version}.`,
+  `Tampered bundle: \`${tamperedVector.id}\`; valid bundle: \`s1-valid-unpinned\`. ${cases.length} argument lists per verifier per bundle, plus ${BEFORE.length * 2} runtime lists with an argument before the command, ${AROUND.length} runtime lists around the help command and another command, and 5 controls per verifier. Node ${process.version}.`,
   ``,
-  failures.length === 0 ? `No argument list with the tampered bundle exited 0; the five agree on every list except the documented equals forms; every control passed.` : `**${failures.length} failure(s):**\n\n${failures.map((f) => `- ${f}`).join('\n')}`,
+  failures.length === 0 ? `No argument list with the tampered bundle exited 0; every list gave its expected exit code in each verifier (2 for a usage error); the five agree on every list except the documented equals forms; every control passed.` : `**${failures.length} failure(s):**\n\n${failures.map((f) => `- ${f}`).join('\n')}`,
   ``,
 ].join('\n');
 if (RESULTS) {
