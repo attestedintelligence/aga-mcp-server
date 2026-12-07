@@ -383,7 +383,8 @@ list is kept at <https://attestedintelligence.com/security>.
    such a call leaves no receipt. These cases were measured on 3.6.2 from npm on 2026-09-25, each with no receipt and no
    response to the client: a `tools/call` whose tool name is a non-zero number, an array or an object (a name of `0`, `false`,
    `null` or an empty string counts as no name and gets a DENIED receipt and an error); one whose tool name or string id
-   holds an unpaired surrogate (the JSON escape `\ud800`, for example); under a `--policy` file in `allowlist` or
+   holds an unpaired surrogate (the JSON escape `\ud800`, for example; in 4.0.0 a tool name holding one gets a DENIED
+   receipt and an error, and a string id holding one gets an Invalid Request with no receipt); under a `--policy` file in `allowlist` or
    `denylist` mode whose `constraints` member is missing or null, every `tools/call` with a tool name and arguments the
    proxy can canonicalize; and, under an allowlist file, a call it would otherwise permit that carries a string path when that
    tool's `path_prefix` is neither a string nor false, 0 or null. The proxy starts with such a policy file, and it reports

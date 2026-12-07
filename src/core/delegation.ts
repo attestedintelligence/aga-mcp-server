@@ -1,6 +1,7 @@
 /**
  * Constrained Sub-Agent Delegation.
- * Scope can only diminish through delegation, never expand.
+ * A child's triggers, measurement types and TTL cannot exceed its parent's (see below for what that
+ * does and does not bound).
  *
  * Primary agent's portal issues a derived artifact to secondary agent:
  * - TTL <= parent's remaining TTL

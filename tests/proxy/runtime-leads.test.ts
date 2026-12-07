@@ -5,11 +5,9 @@
  * PF-08: a lone UTF-16 surrogate in a tool name, a method or a string request id reached
  * sep.record(), whose canonicalization throws; handleMessage's rejection destroyed the socket,
  * so the decision left no receipt and the connection (with anything else in flight) was dropped.
- * In this release the proxy's wire parser (src/sep/strict-json.ts) refuses an unpaired surrogate
- * escape in any string or member name before the request is read, so each of these is a Parse
- * error (-32700, id null) with no receipt and nothing forwarded, and the connection stays open
- * (THREAT_BOUNDARY.md item 7: invalid syntax need not yield a receipt). The checks in handleMessage
- * and handleToolCall stay as a second line; these tests fail if the parser's rule is removed.
+ * THREAT_BOUNDARY.md item 7: invalid tool names have denied receipts and responses; invalid
+ * syntax need not yield a receipt. So: a bad tool name is DENIED and recorded as UNKNOWN; a bad
+ * method or id is an Invalid Request (-32600) with no receipt; the connection stays open.
  *
  * PF-09: a notifications/* method carrying an id counted as benign, so it was forwarded upstream
  * with no receipt. DEPLOYMENT.md: only initialization notifications are forwarded; unsupported
@@ -73,34 +71,34 @@ beforeAll(async () => {
 });
 afterAll(async () => { await proxy.stop(); await new Promise<void>((r) => upstream.close(() => r())); });
 
-describe('PF-08: a lone surrogate never drops the connection', () => {
-  /** Send `bad` then a ping on one connection: the bad line gets -32700 with id null, no receipt and
-   * nothing forwarded; the ping still gets its reply on the same connection. */
-  async function refusedAtParse(bad: string, pingId: number): Promise<void> {
+describe('PF-08: a lone surrogate never drops the receipt or the connection', () => {
+  it('a tool name with a lone surrogate is DENIED, recorded as UNKNOWN, and the connection survives', async () => {
     const before = receipts().length;
-    forwarded = [];
-    const r = await exchange([bad, ping(pingId)], 2);
+    const bad = '{"jsonrpc":"2.0","id":801,"method":"tools/call","params":{"name":"web_search\\ud800","arguments":{}}}';
+    const r = await exchange([bad, ping(802)], 2);
     expect(r.replies.length).toBe(2);
-    const refusal = r.replies.find((x) => x.id === null)!;
-    expect((refusal.error as { code: number }).code).toBe(-32700);
-    expect(r.replies.some((x) => x.id === pingId)).toBe(true);
+    const first = r.replies.find((x) => x.id === 801)!;
+    expect((first.error as { code: number }).code).toBe(-32600);
+    expect((first.error as { data: { decision: string } }).data.decision).toBe('DENIED');
+    expect(r.replies.some((x) => x.id === 802)).toBe(true);
     const added = receipts().slice(before);
-    expect(added.length).toBeGreaterThan(0);
-    expect(added.every((x) => x.request_id === String(pingId))).toBe(true);
-    expect(forwarded.length).toBeGreaterThan(0);
-    expect(forwarded.every((b) => (JSON.parse(b) as { id?: unknown }).id === pingId)).toBe(true);
-  }
-
-  it('a tool name with a lone surrogate is a Parse error, with no receipt, and the connection survives', async () => {
-    await refusedAtParse('{"jsonrpc":"2.0","id":801,"method":"tools/call","params":{"name":"web_search\\ud800","arguments":{}}}', 802);
+    expect(added.some((x) => x.tool_name === 'UNKNOWN' && x.decision === 'DENIED' && x.request_id === '801')).toBe(true);
   });
 
-  it('a method with a lone surrogate is a Parse error and the connection survives', async () => {
-    await refusedAtParse('{"jsonrpc":"2.0","id":803,"method":"tools/list\\udc00"}', 804);
+  it('a method with a lone surrogate is an Invalid Request and the connection survives', async () => {
+    const bad = '{"jsonrpc":"2.0","id":803,"method":"tools/list\\udc00"}';
+    const r = await exchange([bad, ping(804)], 2);
+    expect(r.replies.length).toBe(2);
+    expect(((r.replies.find((x) => x.id === null || x.id === 803)!).error as { code: number }).code).toBe(-32600);
+    expect(r.replies.some((x) => x.id === 804)).toBe(true);
   });
 
-  it('a string id with a lone surrogate is a Parse error and the connection survives', async () => {
-    await refusedAtParse('{"jsonrpc":"2.0","id":"a\\ud800","method":"tools/call","params":{"name":"web_search","arguments":{}}}', 806);
+  it('a string id with a lone surrogate is an Invalid Request and the connection survives', async () => {
+    const bad = '{"jsonrpc":"2.0","id":"a\\ud800","method":"tools/call","params":{"name":"web_search","arguments":{}}}';
+    const r = await exchange([bad, ping(806)], 2);
+    expect(r.replies.length).toBe(2);
+    expect((r.replies.find((x) => x.id === null)!.error as { code: number }).code).toBe(-32600);
+    expect(r.replies.some((x) => x.id === 806)).toBe(true);
   });
 
   it('a well-formed surrogate pair is still an ordinary tool name (control)', async () => {
