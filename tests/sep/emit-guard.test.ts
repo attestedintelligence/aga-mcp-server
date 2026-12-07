@@ -21,7 +21,7 @@ describe('emit guard — assertSignedReceiptFieldsAreStrings (locks the unreacha
   });
 
   it('THROWS on a raw number in a signed field (integer, float, and exponential)', () => {
-    expect(() => assertSignedReceiptFieldsAreStrings({ a: 2 })).toThrow(/may not be a number or a bigint/);
+    expect(() => assertSignedReceiptFieldsAreStrings({ a: 2 })).toThrow(/this emitter writes no number or bigint in a signed receipt field/);
     expect(() => assertSignedReceiptFieldsAreStrings({ a: 2.5 })).toThrow();
     expect(() => assertSignedReceiptFieldsAreStrings({ a: 1e21 })).toThrow();
   });
@@ -72,7 +72,7 @@ describe('emit guard — assertSignedReceiptFieldsAreStrings (locks the unreacha
     expect(() => buildReceipt({ ...base, previous_receipt_hash: 'x' }, signer)).toThrow(/previous_receipt_hash/);
     expect(() => buildReceipt({ ...base, decision: 'MAYBE' as unknown as 'PERMITTED' }, signer)).toThrow(/decision/);
     // The message names the verifiers held to the rule; the Python reference and aga-governance are not.
-    expect(() => buildReceipt({ ...base, decision: 'MAYBE' as unknown as 'PERMITTED' }, signer)).toThrow(/every verifier held to that rule \(this package's, aga-verify, and verify-sep\.mjs, verify\.go and v2\/verify-v2\.go/);
+    expect(() => buildReceipt({ ...base, decision: 'MAYBE' as unknown as 'PERMITTED' }, signer)).toThrow(/every verifier held to that rule \(this package's from 4\.0\.0, aga-verify from 3\.0\.0, and verify-sep\.mjs, verify\.go and v2\/verify-v2\.go/);
     // A boolean passes the older string guard; the rule fails it, so the emitter refuses it too.
     expect(() => buildReceipt({ ...base, reason: true as unknown as string }, signer)).toThrow(/reason/);
   });
