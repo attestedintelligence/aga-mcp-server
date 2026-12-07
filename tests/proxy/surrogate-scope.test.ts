@@ -4,14 +4,16 @@
  * in anything signed, so one bundle text cannot read two ways. Elsewhere the proxy and the arguments
  * hash keep 3.6.7's behavior: the proxy's reader (src/proxy/strict-json.ts) accepts one, so an upstream
  * reply that cuts a string inside an emoji is relayed; and the arguments hash writes a member name
- * holding one, and a number with no JSON form (JSON.parse reads 1e400 as an infinity), as 3.6.7 did.
+ * holding one, a number with no JSON form (JSON.parse reads 1e400 as an infinity), and every other input,
+ * as 3.6.7 did: it is 3.6.7's canonicalization.
  * The mutations a sandbox run applies, and what catches each: the proxy reader made the verifier's
  * reader (the proxy-direction tests whose input holds a lone escape, and the import check); the verifier's rule
  * removed (the verifier-direction tests); the arguments hash made canonicalize (the member-name and
- * 1e400 tests, and the allowlist tests). Tests marked "(control)" check the input or the other branch
+ * 1e400 tests, the JavaScript-value test, and the allowlist tests). Tests marked "(control)" check the input or the other branch
  * of the same case; they are not all invariant under every mutation. "A string value holding one is
  * still uncanonicalizable" holds under every mutation: 3.6.7 and 4.0.0 both refuse it. Every test in
- * this file makes its own calls and reads only its own receipts.
+ * this file makes its own calls and asserts only on its own receipts; the bundle test verifies every
+ * receipt the proxy holds.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as fs from 'node:fs';
@@ -62,6 +64,21 @@ describe('the two readers', () => {
 
 describe('the arguments hash', () => {
   const NAME = { ['k' + '\ud800']: 1 };
+  // 3.6.7's canonicalize from its src/sep/canonical.ts, with the function renamed and its two constants
+  // (MAX_CANON_DEPTH, 100, and LONE_SURROGATE) inlined or renamed; the logic is unchanged.
+  const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  const canon367 = (obj: unknown): string => {
+    const rec = (o: unknown, depth: number): string => {
+      if (depth > 100) throw new Error('canonicalize: input nesting exceeds 100 levels');
+      if (typeof o === 'string' && LONE.test(o)) throw new Error('canonicalize: lone surrogate');
+      if (o === null || typeof o !== 'object') return JSON.stringify(o);
+      if (Array.isArray(o)) return '[' + o.map((v) => rec(v, depth + 1)).join(',') + ']';
+      const m = o as Record<string, unknown>;
+      return '{' + Object.keys(m).sort().map((k) => JSON.stringify(k) + ':' + rec(m[k], depth + 1)).join(',') + '}';
+    };
+    return rec(obj, 0);
+  };
+  const hash367 = (a: unknown) => { try { return sha256(canon367(a)); } catch { return UNCANONICALIZABLE_ARGS_HASH; } };
   it('canonicalize, which signs, refuses a member name holding one', () => {
     expect(() => canonicalize(NAME)).toThrow(/member name/);
   });
@@ -77,21 +94,6 @@ describe('the arguments hash', () => {
     expect(argumentsHash(args)).toBe(sha256(canonicalize(args)));
   });
   it('on parsed JSON, the arguments hash equals 3.6.7\'s, and refuses where 3.6.7 refused', () => {
-    // 3.6.7's canonicalize from its src/sep/canonical.ts, with the function renamed and its two constants
-    // (MAX_CANON_DEPTH, 100, and LONE_SURROGATE) inlined or renamed; the logic is unchanged.
-    const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-    const canon367 = (obj: unknown): string => {
-      const rec = (o: unknown, depth: number): string => {
-        if (depth > 100) throw new Error('canonicalize: input nesting exceeds 100 levels');
-        if (typeof o === 'string' && LONE.test(o)) throw new Error('canonicalize: lone surrogate');
-        if (o === null || typeof o !== 'object') return JSON.stringify(o);
-        if (Array.isArray(o)) return '[' + o.map((v) => rec(v, depth + 1)).join(',') + ']';
-        const m = o as Record<string, unknown>;
-        return '{' + Object.keys(m).sort().map((k) => JSON.stringify(k) + ':' + rec(m[k], depth + 1)).join(',') + '}';
-      };
-      return rec(obj, 0);
-    };
-    const hash367 = (a: unknown) => { try { return sha256(canon367(a)); } catch { return UNCANONICALIZABLE_ARGS_HASH; } };
     const deep = (n: number): string => '{"a":'.repeat(n) + '1' + '}'.repeat(n);
     const texts = [
       '{}', '{"q":"x"}', '{"k\\ud800":1}', '{"a":{"\\udc00":[1,{"\\ud83d":"v"}]}}', '{"q":"x\\ud800"}',
@@ -106,6 +108,22 @@ describe('the arguments hash', () => {
     expect(hash367(JSON.parse('{"k\\ud800":1}'))).not.toBe(UNCANONICALIZABLE_ARGS_HASH); // control: 3.6.7 hashed it
     expect(hash367(JSON.parse('{"n":1e400}'))).toBe(sha256('{"n":null}')); // control: 3.6.7 wrote Infinity as null
     expect(() => canonicalize(JSON.parse('{"n":1e400}'))).toThrow(/no JSON form/); // control: the signing form refuses it
+  });
+  it('on values JSON.parse never returns, the arguments hash equals 3.6.7\'s too, and refuses where 3.6.7 refused', () => {
+    // What a JavaScript caller of argumentsHash, buildReceipt or SepGateway.record (export ./sep) may pass.
+    const hole: unknown[] = [1];
+    hole[2] = 2; // index 1 is a hole
+    const values: Array<[string, unknown]> = [
+      ['an undefined member', { a: 1, b: undefined }], ['undefined in an array', [1, undefined]], ['a hole', hole],
+      ['a function member', { f: () => 1 }], ['a symbol member', { s: Symbol('x') }], ['a function in an array', [1, () => 1]],
+      ['a bigint', { n: BigInt(1) }], ['NaN', { n: NaN }],
+    ];
+    for (const [label, v] of values) expect(safeArgumentsHash(v).hash, label).toBe(hash367(v));
+    expect(hash367({ a: 1, b: undefined })).toBe(sha256('{"a":1,"b":undefined}')); // control: 3.6.7 wrote undefined text
+    expect(hash367(hole)).toBe(sha256('[1,,2]')); // control: and nothing for a hole
+    expect(hash367({ n: BigInt(1) })).toBe(UNCANONICALIZABLE_ARGS_HASH); // control: 3.6.7 threw on a bigint
+    expect(() => canonicalize({ f: () => 1 })).toThrow(/no JSON form/); // control: the signing form refuses it
+    expect(canonicalize({ a: 1, b: undefined })).toBe('{"a":1}'); // control: and omits an undefined member
   });
 });
 

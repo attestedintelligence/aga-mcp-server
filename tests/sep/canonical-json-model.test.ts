@@ -53,7 +53,10 @@ describe('canonicalize: the JSON data model', () => {
     expect(safeArgumentsHash({ n: 1 }).ok).toBe(true);
   });
 
-  it('arguments that cannot be canonicalized still get the fixed sentinel hash', () => {
-    expect(safeArgumentsHash({ q: 'x\ud800' })).toEqual({ hash: UNCANONICALIZABLE_ARGS_HASH, ok: false });
+  it('arguments 3.6.7 could not hash still get the fixed sentinel hash; those it hashed do not', () => {
+    expect(safeArgumentsHash({ n: BigInt(1) })).toEqual({ hash: UNCANONICALIZABLE_ARGS_HASH, ok: false });
+    expect(() => canonicalize({ f: () => 1 })).toThrow(/no JSON form/);
+    expect(safeArgumentsHash({ f: () => 1 }).ok).toBe(true); // 3.6.7 wrote "f":undefined
+    expect(safeArgumentsHash([1, undefined]).ok).toBe(true); // 3.6.7 wrote [1,]
   });
 });

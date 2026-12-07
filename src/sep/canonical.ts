@@ -35,24 +35,6 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
  * A member name is held to the same lone-surrogate check as a string value.
  */
 export function canonicalize(obj: unknown): string {
-  return canonical(obj, true);
-}
-
-/**
- * The form the arguments hash takes (receipt.ts, argumentsHash): canonicalize's, with two exceptions
- * that are 3.6.7's form. A member name holding an unpaired surrogate is written as JSON.stringify
- * writes it instead of refused, and a number with no JSON form (JSON.parse reads 1e400 as Infinity)
- * is written as null instead of refused. No verifier recomputes an arguments hash, so neither check
- * protects anything there, and a tool call whose arguments hold either is hashed, evaluated and
- * recorded as in 3.6.7. For every value JSON.parse can return, it writes the bytes 3.6.7's
- * canonicalize wrote and throws where that threw. Not exported from the package.
- */
-export function canonicalizeArguments(obj: unknown): string {
-  return canonical(obj, false);
-}
-
-/** signed: canonicalize's checks. Otherwise the arguments form (see canonicalizeArguments). */
-function canonical(obj: unknown, signed: boolean): string {
   const rec = (o: unknown, depth: number): string => {
     if (depth > MAX_CANON_DEPTH) throw new Error(`canonicalize: input nesting exceeds ${MAX_CANON_DEPTH} levels`);
     if (o === null || typeof o === 'boolean') return JSON.stringify(o);
@@ -61,19 +43,38 @@ function canonical(obj: unknown, signed: boolean): string {
       return JSON.stringify(o);
     }
     if (typeof o === 'number') {
-      if (!Number.isFinite(o)) {
-        if (!signed) return JSON.stringify(o); // 'null', as 3.6.7 wrote it
-        throw new Error(`canonicalize: ${o} has no JSON form`);
-      }
+      if (!Number.isFinite(o)) throw new Error(`canonicalize: ${o} has no JSON form`);
       return JSON.stringify(o);
     }
     if (typeof o !== 'object') throw new Error(`canonicalize: a value of type ${typeof o} has no JSON form`);
     if (Array.isArray(o)) return '[' + Array.from(o, (v) => rec(v, depth + 1)).join(',') + ']'; // a hole is undefined: throws
     const m = o as Record<string, unknown>;
     return '{' + Object.keys(m).filter((k) => m[k] !== undefined).sort().map((k) => {
-      if (signed && LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');
+      if (LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');
       return JSON.stringify(k) + ':' + rec(m[k], depth + 1);
     }).join(',') + '}';
+  };
+  return rec(obj, 0);
+}
+
+/**
+ * The form the arguments hash takes (receipt.ts, argumentsHash): 3.6.7's canonicalize, line for line.
+ * No verifier recomputes an arguments hash, so none of canonicalize's 4.0.0 checks protects anything
+ * there, and every input 3.6.7 hashed is hashed to the same bytes: a member name holding an unpaired
+ * surrogate is written as JSON.stringify writes it; a number with no JSON form (JSON.parse reads 1e400
+ * as Infinity) is written as null; an undefined, function or symbol member is written as `undefined`
+ * text, and in an array as nothing, as is a hole. It throws where 3.6.7 threw: on an unpaired surrogate
+ * in a string value, on nesting deeper than MAX_CANON_DEPTH, and on a bigint (JSON.stringify's
+ * TypeError). Not exported from the package.
+ */
+export function canonicalizeArguments(obj: unknown): string {
+  const rec = (o: unknown, depth: number): string => {
+    if (depth > MAX_CANON_DEPTH) throw new Error(`canonicalize: input nesting exceeds ${MAX_CANON_DEPTH} levels`);
+    if (typeof o === 'string' && LONE_SURROGATE.test(o)) throw new Error('canonicalize: lone surrogate');
+    if (o === null || typeof o !== 'object') return JSON.stringify(o);
+    if (Array.isArray(o)) return '[' + o.map((v) => rec(v, depth + 1)).join(',') + ']';
+    const m = o as Record<string, unknown>;
+    return '{' + Object.keys(m).sort().map((k) => JSON.stringify(k) + ':' + rec(m[k], depth + 1)).join(',') + '}';
   };
   return rec(obj, 0);
 }
