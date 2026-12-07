@@ -118,7 +118,10 @@ describe('the arguments hash', () => {
       ['a function member', { f: () => 1 }], ['a symbol member', { s: Symbol('x') }], ['a function in an array', [1, () => 1]],
       ['a bigint', { n: BigInt(1) }], ['NaN', { n: NaN }],
     ];
-    for (const [label, v] of values) expect(safeArgumentsHash(v).hash, label).toBe(hash367(v));
+    for (const [label, v] of values) {
+      expect(safeArgumentsHash(v).hash, label).toBe(hash367(v));
+      expect(safeArgumentsHash(v).ok, label).toBe(hash367(v) !== UNCANONICALIZABLE_ARGS_HASH);
+    }
     expect(hash367({ a: 1, b: undefined })).toBe(sha256('{"a":1,"b":undefined}')); // control: 3.6.7 wrote undefined text
     expect(hash367(hole)).toBe(sha256('[1,,2]')); // control: and nothing for a hole
     expect(hash367({ n: BigInt(1) })).toBe(UNCANONICALIZABLE_ARGS_HASH); // control: 3.6.7 threw on a bigint

@@ -55,6 +55,11 @@ describe('canonicalize: the JSON data model', () => {
 
   it('arguments 3.6.7 could not hash still get the fixed sentinel hash; those it hashed do not', () => {
     expect(safeArgumentsHash({ n: BigInt(1) })).toEqual({ hash: UNCANONICALIZABLE_ARGS_HASH, ok: false });
+    // At the top level 3.6.7 produced no text, so hashing threw; a getter that throws throws in both.
+    expect(safeArgumentsHash(() => 1)).toEqual({ hash: UNCANONICALIZABLE_ARGS_HASH, ok: false });
+    expect(safeArgumentsHash(Symbol('x'))).toEqual({ hash: UNCANONICALIZABLE_ARGS_HASH, ok: false });
+    const getter = Object.defineProperty({}, 'g', { enumerable: true, get() { throw new Error('no'); } });
+    expect(safeArgumentsHash(getter)).toEqual({ hash: UNCANONICALIZABLE_ARGS_HASH, ok: false });
     expect(() => canonicalize({ f: () => 1 })).toThrow(/no JSON form/);
     expect(safeArgumentsHash({ f: () => 1 }).ok).toBe(true); // 3.6.7 wrote "f":undefined
     expect(safeArgumentsHash([1, undefined]).ok).toBe(true); // 3.6.7 wrote [1,]
