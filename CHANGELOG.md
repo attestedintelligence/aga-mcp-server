@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.0.0 (released 2026-12-06)
+## 4.0.0 (released 2026-12-08)
 
 Verification applies `VERIFICATION_RULE.md`. Verdict changes are toward FAILED or UNSUPPORTED_PROFILE, with three exceptions: the JavaScript reference verifier and the Go reference `verify.go` now verify the hybrid suite they reported as unsupported; the MCP tool `verify_bundle_offline`, given a bundle as JSON text rather than as an object, now parses the text and verifies it (it failed every bundle given as text); and both Go references now verify a valid bundle whose signed strings hold a backslash before `u2028` or `u2029`, which they canonicalized differently from RFC 8785 and failed:
 
