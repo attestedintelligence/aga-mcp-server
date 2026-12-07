@@ -4,9 +4,10 @@
  * The proxy's own reader for wire messages, upstream replies and policy files, kept as in 3.6.7. It
  * does NOT refuse an unpaired surrogate escape, as src/sep/strict-json.ts (the bundle verifier's
  * reader) does: an upstream reply that cuts a string inside an emoji holds one, and refusing it here
- * would fail every call pending on a stdio upstream. Nothing parsed here is signed as parsed: what the
- * proxy records goes through canonicalize(), which refuses a lone surrogate, and the request checks
- * in server.ts turn that into an Invalid Request or a DENIED receipt instead of a throw.
+ * would fail every call pending on a stdio upstream. Nothing parsed here is signed as parsed: a receipt
+ * holds the request's method, id and tool name, which the request checks in server.ts refuse (an
+ * Invalid Request, or a DENIED receipt as UNKNOWN) when they hold one, and an arguments hash, never
+ * the arguments; canonicalize() refuses a lone surrogate in anything signed.
  */
 export function parseUnambiguousJson(raw: string): unknown {
   let at = 0, nodes = 0;

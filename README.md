@@ -494,7 +494,7 @@ list is kept at <https://attestedintelligence.com/security>.
     stdio upstream's response of this size is dropped instead (item 11). Workaround: keep tool results well under the bound,
     for example by reading large files in parts. An error returned at once is planned for the reviewed release.
 
-Apart from issue 5, which the verifiers that apply `VERIFICATION_RULE.md` fix from 4.0.0 and 3.0.0, no fixed version is named until one is published.
+Apart from issue 5, which the verifiers that apply `VERIFICATION_RULE.md` fix from 4.0.0 and 3.0.0, and the 4.0.0 handling of a tool name or string id that issue 7 describes, no fixed version is named until one is published.
 
 ## Security
 

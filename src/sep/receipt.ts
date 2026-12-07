@@ -3,7 +3,7 @@
  * Exactly the 15 canonical fields; signature over canon(receipt minus "signature");
  * leaf = sha256(canon(full receipt incl. signature)), no prefix.
  */
-import { canonicalize, assertSignedReceiptFieldsAreStrings } from './canonical.js';
+import { canonicalize, canonicalizeArguments, assertSignedReceiptFieldsAreStrings } from './canonical.js';
 import { sha256Hex, isHex, type SepSigner } from './crypto.js';
 
 export const SEP_ALGORITHM = 'Ed25519-SHA256-JCS';
@@ -76,10 +76,11 @@ export interface ReceiptInput {
   gateway_id: string;
 }
 
-/** §2: arguments_hash = sha256(canon(arguments)); sha256(canon({})) if empty object; "" if absent. */
+/** §2: arguments_hash = sha256(canon(arguments)); sha256(canon({})) if empty object; "" if absent.
+ * canon here is canonicalizeArguments: a member name with an unpaired surrogate is hashed, as in 3.6.7. */
 export function argumentsHash(args: unknown): string {
   if (args === undefined) return '';
-  return sha256Hex(canonicalize(args));
+  return sha256Hex(canonicalizeArguments(args));
 }
 
 /**

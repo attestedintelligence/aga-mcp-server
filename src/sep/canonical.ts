@@ -35,6 +35,22 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
  * A member name is held to the same lone-surrogate check as a string value.
  */
 export function canonicalize(obj: unknown): string {
+  return canonical(obj, true);
+}
+
+/**
+ * The form the arguments hash takes (receipt.ts, argumentsHash): canonicalize's, except that a member
+ * name holding an unpaired surrogate is written as JSON.stringify writes it instead of refused, as in
+ * 3.6.7. No verifier recomputes an arguments hash, so the member-name check protects nothing there,
+ * and a tool call whose arguments hold such a name is hashed, evaluated and recorded as in 3.6.7. For
+ * every value JSON.parse can return, it writes the bytes 3.6.7's canonicalize wrote and throws where
+ * that threw. Not exported from the package.
+ */
+export function canonicalizeArguments(obj: unknown): string {
+  return canonical(obj, false);
+}
+
+function canonical(obj: unknown, checkMemberNames: boolean): string {
   const rec = (o: unknown, depth: number): string => {
     if (depth > MAX_CANON_DEPTH) throw new Error(`canonicalize: input nesting exceeds ${MAX_CANON_DEPTH} levels`);
     if (o === null || typeof o === 'boolean') return JSON.stringify(o);
@@ -50,7 +66,7 @@ export function canonicalize(obj: unknown): string {
     if (Array.isArray(o)) return '[' + Array.from(o, (v) => rec(v, depth + 1)).join(',') + ']'; // a hole is undefined: throws
     const m = o as Record<string, unknown>;
     return '{' + Object.keys(m).filter((k) => m[k] !== undefined).sort().map((k) => {
-      if (LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');
+      if (checkMemberNames && LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');
       return JSON.stringify(k) + ':' + rec(m[k], depth + 1);
     }).join(',') + '}';
   };

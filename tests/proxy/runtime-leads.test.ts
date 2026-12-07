@@ -65,9 +65,9 @@ beforeAll(async () => {
   });
   await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', () => r()));
   const up = upstream.address() as AddressInfo;
-  port = 20100 + Math.floor(Math.random() * 400);
-  proxy = new GovernanceProxy({ port, upstreamUrl: `http://127.0.0.1:${up.port}/`, ephemeral: true });
+  proxy = new GovernanceProxy({ port: 0, upstreamUrl: `http://127.0.0.1:${up.port}/`, ephemeral: true });
   await proxy.start();
+  port = proxy.getStatus().port as number;
 });
 afterAll(async () => { await proxy.stop(); await new Promise<void>((r) => upstream.close(() => r())); });
 
@@ -86,19 +86,25 @@ describe('PF-08: a lone surrogate never drops the receipt or the connection', ()
   });
 
   it('a method with a lone surrogate is an Invalid Request and the connection survives', async () => {
+    const before = receipts().length; forwarded = [];
     const bad = '{"jsonrpc":"2.0","id":803,"method":"tools/list\\udc00"}';
     const r = await exchange([bad, ping(804)], 2);
     expect(r.replies.length).toBe(2);
     expect(((r.replies.find((x) => x.id === null || x.id === 803)!).error as { code: number }).code).toBe(-32600);
     expect(r.replies.some((x) => x.id === 804)).toBe(true);
+    expect(receipts().slice(before).map((x) => x.request_id)).toEqual(['804']); // the refused request has none
+    expect(forwarded.map((b) => (JSON.parse(b) as { id: unknown }).id)).toEqual([804]);
   });
 
   it('a string id with a lone surrogate is an Invalid Request and the connection survives', async () => {
+    const before = receipts().length; forwarded = [];
     const bad = '{"jsonrpc":"2.0","id":"a\\ud800","method":"tools/call","params":{"name":"web_search","arguments":{}}}';
     const r = await exchange([bad, ping(806)], 2);
     expect(r.replies.length).toBe(2);
     expect((r.replies.find((x) => x.id === null)!.error as { code: number }).code).toBe(-32600);
     expect(r.replies.some((x) => x.id === 806)).toBe(true);
+    expect(receipts().slice(before).map((x) => x.request_id)).toEqual(['806']);
+    expect(forwarded.map((b) => (JSON.parse(b) as { id: unknown }).id)).toEqual([806]);
   });
 
   it('a well-formed surrogate pair is still an ordinary tool name (control)', async () => {
