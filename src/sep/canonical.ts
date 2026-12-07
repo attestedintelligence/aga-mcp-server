@@ -28,12 +28,14 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 
 /**
  * RFC 8785 over the JSON data model only. A value JSON has no form for (undefined, a function, a
- * symbol, a bigint, NaN or an infinity) throws. 3.6.7 wrote `undefined` text for such a member and
- * nothing for such an array element, bytes no other stack derives from the written bundle, so a
- * signature over them could not be checked; it wrote NaN and an infinity as `null`, as the bundle's
- * writer does, and 4.0.0 refuses them in anything signed as well. The one exception is an object member whose value is undefined, which is omitted, as
- * JSON.stringify omits it when the object is written, so the signed bytes match the written ones.
- * A member name is held to the same lone-surrogate check as a string value.
+ * symbol, a bigint, NaN or an infinity) throws. 3.6.7 threw on a bigint too; for undefined, a
+ * function or a symbol it wrote `undefined` text as a member and nothing as an array element (and
+ * nothing for a hole), bytes no other stack derives from the written bundle, so a signature over
+ * them could not be checked; it wrote NaN and an infinity as `null`, as the bundle's writer does,
+ * and 4.0.0 refuses them in anything signed as well. The one exception is an object member whose
+ * value is undefined, which is omitted, as JSON.stringify omits it when the object is written, so
+ * the signed bytes match the written ones. The name of every member that is kept is held to the
+ * same lone-surrogate check as a string value.
  */
 export function canonicalize(obj: unknown): string {
   const rec = (o: unknown, depth: number): string => {
