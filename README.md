@@ -14,7 +14,7 @@ A Python companion SDK (`aga-governance`) is documented in the Python SDK sectio
 
 ## Reference runtime 4.0.0
 
-Version 4.0.0 (released 2026-12-06) applies `VERIFICATION_RULE.md` in `aga-proxy verify`, `verifySepBundleText`, `verifySepBundle` and `verify_bundle_offline` (`verifySepBundle` receives a parsed object, so the rule's checks of the JSON text, among them a repeated member name, nesting deeper than 1024 levels, an unpaired surrogate escape and a leading byte order mark, apply only where the bundle is given as text; the check that the bytes are UTF-8 applies where bytes are read, as in `aga-proxy verify`, not to text that `verifySepBundleText` or `verify_bundle_offline` receives already decoded), and removes the field of external document references from `get_server_info`; `CHANGELOG.md` lists every change. The paragraphs below say what earlier versions changed; 4.0.0 keeps that behavior except where it concerns verification.
+Version 4.0.0 (released 2026-12-06) applies `VERIFICATION_RULE.md` in `aga-proxy verify`, `verifySepBundleText`, `verifySepBundle` and `verify_bundle_offline` (`verifySepBundle` receives a parsed object, so the rule's checks of the JSON text, among them a repeated member name, nesting deeper than 1024 levels, an unpaired surrogate escape and a leading byte order mark, apply only where the bundle is given as text; the check that the bytes are UTF-8 applies where bytes are read, as in `aga-proxy verify`, not to text that `verifySepBundleText` or `verify_bundle_offline` receives already decoded), and removes the field of external document references from `get_server_info`; `CHANGELOG.md` lists every change. The paragraphs below say what earlier versions changed; 4.0.0 keeps that behavior except where it concerns verification and where `CHANGELOG.md` lists a fix to the proxy, the event chain or the library.
 
 Version 3.6.5 hardens the reference proxy: loopback by default, an explicit `--host` option, immutable validated policy snapshots, per-proxy rate limits, request ownership and stdio ID remapping, fatal UTF-8 framing, bounded transport work and disconnect cancellation. Protocol JSON refuses repeated decoded member names. The stdio child receives a small explicit environment without implicit gateway-key variables. The read-only control channel rejects a foreign Host or any browser Origin. The embedded verifier now fails a supplied malformed expected key; only omission selects integrity-only verification.
 
@@ -85,7 +85,7 @@ By default the gateway signs with an **ephemeral** key that rotates on every res
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Provide it via `AGA_GATEWAY_KEY`, or `AGA_GATEWAY_KEY_FILE` (a path to the seed). A key that cannot be read or parsed is reported on stderr and replaced by an ephemeral key; the process keeps running, so check the key line it prints at startup. In Claude Desktop, add an `env` block:
+Provide it via `AGA_GATEWAY_KEY`, or `AGA_GATEWAY_KEY_FILE` (a path to the seed). A key that cannot be read or parsed is reported on stderr and replaced by an ephemeral key; the process keeps running, so check the key in use: `aga-proxy` prints it at startup, and `aga-mcp-server` reports it as `gateway_public_key` from `get_server_info`. In Claude Desktop, add an `env` block:
 
 ```json
 {
