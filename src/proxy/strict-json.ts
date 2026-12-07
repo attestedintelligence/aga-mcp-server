@@ -6,8 +6,9 @@
  * reader) does: an upstream reply that cuts a string inside an emoji holds one, and refusing it here
  * would fail every call pending on a stdio upstream. Nothing parsed here is signed as parsed: a receipt
  * holds the request's method, id and tool name, which the request checks in server.ts refuse (an
- * Invalid Request, or a DENIED receipt as UNKNOWN) when they hold one, and an arguments hash, never
- * the arguments; canonicalize() refuses a lone surrogate in anything signed.
+ * Invalid Request, or a DENIED receipt as UNKNOWN) when they hold one, an arguments hash, and a
+ * reason that may quote an argument's value (evaluator.ts) only after the arguments hash has refused
+ * arguments whose values hold one; canonicalize() refuses a lone surrogate in anything signed.
  */
 export function parseUnambiguousJson(raw: string): unknown {
   let at = 0, nodes = 0;
