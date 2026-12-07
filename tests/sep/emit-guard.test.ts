@@ -72,7 +72,7 @@ describe('emit guard — assertSignedReceiptFieldsAreStrings (locks the unreacha
     expect(() => buildReceipt({ ...base, previous_receipt_hash: 'x' }, signer)).toThrow(/previous_receipt_hash/);
     expect(() => buildReceipt({ ...base, decision: 'MAYBE' as unknown as 'PERMITTED' }, signer)).toThrow(/decision/);
     // The message names the verifiers held to the rule; the Python reference and aga-governance are not.
-    expect(() => buildReceipt({ ...base, decision: 'MAYBE' as unknown as 'PERMITTED' }, signer)).toThrow(/no verifier held to that rule \(this package's from 4\.0\.0, aga-verify from 3\.0\.0, and the reference verifiers in aga-receipt-spec\/verify from the commit that brings the rule\) would verify the receipt/);
+    expect(() => buildReceipt({ ...base, decision: 'MAYBE' as unknown as 'PERMITTED' }, signer)).toThrow(/no verifier held to that rule \(this package's from 4\.0\.0, aga-verify from 3\.0\.0, and verify-sep\.mjs, verify\.go and v2\/verify-v2\.go in aga-receipt-spec\/verify from the commit that brings the rule\) would verify the receipt/);
     // A boolean passes the older string guard; the rule fails it, so the emitter refuses it too.
     expect(() => buildReceipt({ ...base, reason: true as unknown as string }, signer)).toThrow(/reason/);
   });
