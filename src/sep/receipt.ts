@@ -29,7 +29,9 @@ const isHexOrEmpty = (v: unknown): boolean => v === '' || isHex(v, 64);
 /**
  * VERIFICATION_RULE.md section 3: the type of each member of a signed receipt. The library's verifier
  * judges every receipt by this table (src/sep/verify.ts), and buildReceipt refuses to sign a receipt
- * that fails it, so this emitter cannot write a receipt that the verifiers fail on a member's type.
+ * that fails it, so this emitter cannot write a receipt that the verifiers fail on a member's type,
+ * unless its signer returns a signature that is not a string (SepSigner.sign is typed to return one;
+ * a JavaScript signer may not).
  * request_id may be a safe integer in another emitter's bundle; this one writes a string or null.
  * The timestamp's grammar is checked with the chain, not here.
  */

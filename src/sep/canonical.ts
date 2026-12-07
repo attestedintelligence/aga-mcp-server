@@ -88,8 +88,9 @@ export function canonicalizeArguments(obj: unknown): string {
  * SEP escape hatch (emit-side only): refuses a raw number, a bigint or an object in a signed receipt
  * field, so the JCS-profile vs strict-RFC-8785 number-serialization gap can never diverge across
  * language stacks. It is the first of buildReceipt's checks: the member types that follow it
- * (receipt.ts, RECEIPT_MEMBER_TYPES; VERIFICATION_RULE.md section 3) narrow each member further, and
- * the verifiers apply those member types too.
+ * (receipt.ts, RECEIPT_MEMBER_TYPES; VERIFICATION_RULE.md section 3) narrow each member but the
+ * signature further, and the verifiers held to VERIFICATION_RULE.md apply those member types too
+ * (its section 8: the Python reference verifier is not held to the rule and does not).
  * Note: the signed checkpoint's `leaf_count` is a deliberate exception — it is a small non-negative
  * integer the reference verifier compares numerically (`cp.leaf_count === receipts.length`), and small
  * integers serialize identically under JSON.stringify and RFC-8785, so it carries no divergence risk.
