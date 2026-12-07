@@ -28,9 +28,10 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 
 /**
  * RFC 8785 over the JSON data model only. A value JSON has no form for (undefined, a function, a
- * symbol, a bigint, NaN or an infinity) throws: JSON.stringify would have written `undefined` text
- * or `null` here, bytes no other stack produces from the bundle, so a signature over them could not
- * be checked. The one exception is an object member whose value is undefined, which is omitted, as
+ * symbol, a bigint, NaN or an infinity) throws. 3.6.7 wrote `undefined` text for such a member and
+ * nothing for such an array element, bytes no other stack derives from the written bundle, so a
+ * signature over them could not be checked; it wrote NaN and an infinity as `null`, as the bundle's
+ * writer does, and 4.0.0 refuses them in anything signed as well. The one exception is an object member whose value is undefined, which is omitted, as
  * JSON.stringify omits it when the object is written, so the signed bytes match the written ones.
  * A member name is held to the same lone-surrogate check as a string value.
  */
@@ -63,7 +64,8 @@ export function canonicalize(obj: unknown): string {
  * there, and every input 3.6.7 hashed is hashed to the same bytes: a member name holding an unpaired
  * surrogate is written as JSON.stringify writes it; a number with no JSON form (JSON.parse reads 1e400
  * as Infinity) is written as null; an undefined, function or symbol member is written as `undefined`
- * text, and in an array as nothing, as is a hole. It throws where 3.6.7 threw, for example on an
+ * text, and in an array as nothing, as is a hole; at the top level it gives no text, so hashing it
+ * throws, as in 3.6.7. It throws where 3.6.7 threw, for example on an
  * unpaired surrogate in a string value, on nesting deeper than MAX_CANON_DEPTH, and on a bigint
  * (JSON.stringify's TypeError). Not exported from the package.
  */

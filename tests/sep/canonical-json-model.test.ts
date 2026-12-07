@@ -1,7 +1,7 @@
 /**
  * canonicalize covers the JSON data model only (RFC 8785). A value JSON has no form for throws, so
- * the emitter can never sign bytes such as `undefined` or a NaN written as `null`, which no other
- * stack produces from the written bundle. The one exception is an object member whose value is
+ * the emitter can never sign `undefined` text or an empty array element, which no other stack
+ * derives from the written bundle, nor a NaN written as `null`. The one exception is an object member whose value is
  * undefined: JSON.stringify omits it when the object is written, so canonicalize omits it too and
  * the signed bytes match the written ones. A member name is held to the lone-surrogate check a
  * string value gets.
