@@ -127,7 +127,7 @@ export function buildReceipt(input: ReceiptInput, signer: SepSigner): SepReceipt
   assertSignedReceiptFieldsAreStrings(unsigned, 'receipt');
   for (const [member, meetsRule] of Object.entries(RECEIPT_MEMBER_TYPES)) {
     if (member !== 'signature' && !meetsRule((unsigned as Record<string, unknown>)[member])) {
-      throw new Error(`SEP signed-field guard: receipt.${member} is not of the type VERIFICATION_RULE.md section 3 gives it (arguments_hash and previous_receipt_hash: 64 lowercase hex characters or empty; decision: PERMITTED or DENIED), so every verifier would fail the receipt; it is not signed.`);
+      throw new Error(`SEP signed-field guard: receipt.${member} is not of the type VERIFICATION_RULE.md section 3 gives it (arguments_hash and previous_receipt_hash: 64 lowercase hex characters or empty; decision: PERMITTED or DENIED), so every verifier held to that rule (this package's, aga-verify, and verify-sep.mjs, verify.go and v2/verify-v2.go in aga-receipt-spec/verify) would fail the receipt; it is not signed.`);
     }
   }
   const signature = signer.sign(canonicalize(unsigned));

@@ -100,7 +100,7 @@ export function assertSignedReceiptFieldsAreStrings(obj: Record<string, unknown>
     if (v === null) continue;
     const t = typeof v;
     if (t === 'number' || t === 'bigint') {
-      throw new Error(`SEP signed-field guard: ${where}.${k} is ${t}; signed receipt fields must be string|boolean|null (emit numbers as strings).`);
+      throw new Error(`SEP signed-field guard: ${where}.${k} is ${t}; a signed receipt field may not be a number or a bigint (emit numbers as strings).`);
     }
     if (t === 'object') {
       throw new Error(`SEP signed-field guard: ${where}.${k} is an object; SEP ${where} fields must be flat scalars.`);
