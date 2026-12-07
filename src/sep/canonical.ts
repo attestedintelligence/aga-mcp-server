@@ -39,18 +39,20 @@ export function canonicalize(obj: unknown): string {
 }
 
 /**
- * The form the arguments hash takes (receipt.ts, argumentsHash): canonicalize's, except that a member
- * name holding an unpaired surrogate is written as JSON.stringify writes it instead of refused, as in
- * 3.6.7. No verifier recomputes an arguments hash, so the member-name check protects nothing there,
- * and a tool call whose arguments hold such a name is hashed, evaluated and recorded as in 3.6.7. For
- * every value JSON.parse can return, it writes the bytes 3.6.7's canonicalize wrote and throws where
- * that threw. Not exported from the package.
+ * The form the arguments hash takes (receipt.ts, argumentsHash): canonicalize's, with two exceptions
+ * that are 3.6.7's form. A member name holding an unpaired surrogate is written as JSON.stringify
+ * writes it instead of refused, and a number with no JSON form (JSON.parse reads 1e400 as Infinity)
+ * is written as null instead of refused. No verifier recomputes an arguments hash, so neither check
+ * protects anything there, and a tool call whose arguments hold either is hashed, evaluated and
+ * recorded as in 3.6.7. For every value JSON.parse can return, it writes the bytes 3.6.7's
+ * canonicalize wrote and throws where that threw. Not exported from the package.
  */
 export function canonicalizeArguments(obj: unknown): string {
   return canonical(obj, false);
 }
 
-function canonical(obj: unknown, checkMemberNames: boolean): string {
+/** signed: canonicalize's checks. Otherwise the arguments form (see canonicalizeArguments). */
+function canonical(obj: unknown, signed: boolean): string {
   const rec = (o: unknown, depth: number): string => {
     if (depth > MAX_CANON_DEPTH) throw new Error(`canonicalize: input nesting exceeds ${MAX_CANON_DEPTH} levels`);
     if (o === null || typeof o === 'boolean') return JSON.stringify(o);
@@ -59,14 +61,17 @@ function canonical(obj: unknown, checkMemberNames: boolean): string {
       return JSON.stringify(o);
     }
     if (typeof o === 'number') {
-      if (!Number.isFinite(o)) throw new Error(`canonicalize: ${o} has no JSON form`);
+      if (!Number.isFinite(o)) {
+        if (!signed) return JSON.stringify(o); // 'null', as 3.6.7 wrote it
+        throw new Error(`canonicalize: ${o} has no JSON form`);
+      }
       return JSON.stringify(o);
     }
     if (typeof o !== 'object') throw new Error(`canonicalize: a value of type ${typeof o} has no JSON form`);
     if (Array.isArray(o)) return '[' + Array.from(o, (v) => rec(v, depth + 1)).join(',') + ']'; // a hole is undefined: throws
     const m = o as Record<string, unknown>;
     return '{' + Object.keys(m).filter((k) => m[k] !== undefined).sort().map((k) => {
-      if (checkMemberNames && LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');
+      if (signed && LONE_SURROGATE.test(k)) throw new Error('canonicalize: lone surrogate in a member name');
       return JSON.stringify(k) + ':' + rec(m[k], depth + 1);
     }).join(',') + '}';
   };

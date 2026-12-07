@@ -72,7 +72,8 @@ describe('the arguments hash', () => {
     expect(argumentsHash(args)).toBe(sha256(canonicalize(args)));
   });
   it('on parsed JSON, the arguments hash equals 3.6.7\'s, and refuses where 3.6.7 refused', () => {
-    // 3.6.7's canonicalize, verbatim from its src/sep/canonical.ts.
+    // 3.6.7's canonicalize from its src/sep/canonical.ts, with the function renamed and its two constants
+    // (MAX_CANON_DEPTH, 100, and LONE_SURROGATE) inlined or renamed; the logic is unchanged.
     const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
     const canon367 = (obj: unknown): string => {
       const rec = (o: unknown, depth: number): string => {
@@ -90,7 +91,7 @@ describe('the arguments hash', () => {
     const texts = [
       '{}', '{"q":"x"}', '{"k\\ud800":1}', '{"a":{"\\udc00":[1,{"\\ud83d":"v"}]}}', '{"q":"x\\ud800"}',
       '{"22":1,"3":2,"__proto__":{"b":true}}', '[1.5e300,-0,"\\u0000",null]', '{"\\ud83d\\ude00":"\\ud83d\\ude00"}',
-      deep(100), deep(101),
+      deep(100), deep(101), '{"n":1e400,"m":[-1e400,2]}',
     ];
     for (const t of texts) {
       const parsed = proxyParse(t);
@@ -98,6 +99,8 @@ describe('the arguments hash', () => {
     }
     expect(hash367(JSON.parse(deep(101)))).toBe(UNCANONICALIZABLE_ARGS_HASH); // control: the depth limit bites
     expect(hash367(JSON.parse('{"k\\ud800":1}'))).not.toBe(UNCANONICALIZABLE_ARGS_HASH); // control: 3.6.7 hashed it
+    expect(hash367(JSON.parse('{"n":1e400}'))).toBe(sha256('{"n":null}')); // control: 3.6.7 wrote Infinity as null
+    expect(() => canonicalize(JSON.parse('{"n":1e400}'))).toThrow(/no JSON form/); // control: the signing form refuses it
   });
 });
 
@@ -201,6 +204,15 @@ describe('an HTTP upstream, and requests that hold an unpaired surrogate', () =>
     expect(forwarded.length).toBe(1);
   });
 
+  it('a tool call whose arguments hold a number out of range is evaluated, recorded with 3.6.7\'s hash and forwarded', async () => {
+    const before = proxy.getReceipts().length; forwarded = [];
+    const replies = await exchange(port, [call(14, '{"n":1e400}')], 1);
+    expect(textOf(byId(replies, 14))).toBe(CUT_TEXT);
+    const added = proxy.getReceipts().slice(before);
+    expect(added.map((x) => [x.decision, x.request_id, x.arguments_hash])).toEqual([['PERMITTED', '14', sha256('{"n":null}')]]);
+    expect(forwarded.length).toBe(1);
+  });
+
   it('a ping whose string id holds one is an Invalid Request with no receipt, not forwarded, and the connection stays open', async () => {
     const before = proxy.getReceipts().length; forwarded = [];
     const replies = await exchange(port, ['{"jsonrpc":"2.0","id":"p\\ud800","method":"ping"}', call(15)], 2);
@@ -219,6 +231,44 @@ describe('an HTTP upstream, and requests that hold an unpaired surrogate', () =>
     const tampered = text.replace('"reason":"', '"reason":"\\ud800');
     expect(tampered).not.toBe(text);
     expect(verifySepBundleText(tampered)).toMatchObject({ verdict: 'FAILED', reason: 'malformed' });
+  });
+});
+
+describe('a policy that reads the arguments, on arguments whose member name holds an unpaired surrogate', () => {
+  // As in 3.6.7: the arguments are hashed, so the policy's denied patterns are checked against their values.
+  let proxy: GovernanceProxy; let port = 0; let upstream: http.Server; let forwarded: string[] = [];
+  beforeAll(async () => {
+    upstream = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        forwarded.push(body);
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: (JSON.parse(body) as { id: unknown }).id, result: { content: [{ type: 'text', text: 'ok' }] } }));
+      });
+    });
+    await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', () => r()));
+    const policy = { mode: 'allowlist', constraints: { web_search: { name: 'web_search', allowed: true, denied_patterns: ['evil'] } } } as never;
+    proxy = new GovernanceProxy({ port: 0, policy, upstreamUrl: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/`, ephemeral: true });
+    port = await started(proxy);
+  });
+  afterAll(async () => { await proxy.stop(); await new Promise<void>((r) => upstream.close(() => r())); });
+
+  it('a denied value under such a name is DENIED by the pattern, with the hash, and not forwarded', async () => {
+    const before = proxy.getReceipts().length; forwarded = [];
+    const replies = await exchange(port, [call(21, '{"k\\ud800":"evil"}')], 1);
+    expect((byId(replies, 21).error as { code: number }).code).toBe(-32600);
+    const added = proxy.getReceipts().slice(before);
+    expect(added.map((x) => [x.decision, x.reason, x.arguments_hash])).toEqual([['DENIED', 'argument value matches denied pattern "evil"', sha256(`{${JSON.stringify('k\ud800')}:"evil"}`)]]);
+    expect(forwarded).toEqual([]);
+  });
+
+  it('an allowed value under such a name is PERMITTED and forwarded (control)', async () => {
+    const before = proxy.getReceipts().length; forwarded = [];
+    const replies = await exchange(port, [call(22, '{"k\\ud800":"fine"}')], 1);
+    expect(textOf(byId(replies, 22))).toBe('ok');
+    expect(proxy.getReceipts().slice(before).map((x) => x.decision)).toEqual(['PERMITTED']);
+    expect(forwarded.length).toBe(1);
   });
 });
 

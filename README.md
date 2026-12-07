@@ -492,9 +492,9 @@ list is kept at <https://attestedintelligence.com/security>.
     lost a 9,000,000-character one after 2.7 MB. On Windows 11 the same proxy returned a 20,000,000-character result, and a
     9,000,000-character one to a client that read nothing for 4 seconds, because that kernel took each write whole. A
     stdio upstream's response of this size is dropped instead (item 11). Workaround: keep tool results well under the bound,
-    for example by reading large files in parts. An error returned at once is planned for the reviewed release.
+    for example by reading large files in parts. In 4.0.0 such a reply is replaced by a -32603 error with the request's id, and the connection stays open (`CHANGELOG.md`).
 
-Apart from issue 5, which the verifiers that apply `VERIFICATION_RULE.md` fix from 4.0.0 and 3.0.0, and the 4.0.0 handling of a tool name or string id that issue 7 describes, no fixed version is named until one is published.
+Apart from issue 5, which the verifiers that apply `VERIFICATION_RULE.md` fix from 4.0.0 and 3.0.0, the 4.0.0 handling of a tool name or string id that issue 7 describes, and the 4.0.0 error that replaces issue 13's oversized reply, no fixed version is named until one is published.
 
 ## Security
 

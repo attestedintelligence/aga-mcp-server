@@ -45,8 +45,15 @@ describe('canonicalize: the JSON data model', () => {
     expect(canonicalize({ ['😀']: 1 })).toBe('{"😀":1}');
   });
 
-  it('arguments that cannot be canonicalized get the fixed sentinel hash, not a hash of "null"', () => {
-    expect(safeArgumentsHash({ n: NaN })).toEqual({ hash: UNCANONICALIZABLE_ARGS_HASH, ok: false });
+  it('the arguments hash keeps the 3.6.7 form for a number with no JSON form: it is written as null', () => {
+    // No verifier recomputes an arguments hash; canonicalize, which signs, still refuses the number.
+    expect(() => canonicalize({ n: Infinity })).toThrow(/no JSON form/);
+    expect(safeArgumentsHash({ n: Infinity })).toEqual(safeArgumentsHash({ n: null }));
+    expect(safeArgumentsHash({ n: NaN }).ok).toBe(true);
     expect(safeArgumentsHash({ n: 1 }).ok).toBe(true);
+  });
+
+  it('arguments that cannot be canonicalized still get the fixed sentinel hash', () => {
+    expect(safeArgumentsHash({ q: 'x\ud800' })).toEqual({ hash: UNCANONICALIZABLE_ARGS_HASH, ok: false });
   });
 });
