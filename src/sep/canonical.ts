@@ -63,9 +63,9 @@ export function canonicalize(obj: unknown): string {
  * there, and every input 3.6.7 hashed is hashed to the same bytes: a member name holding an unpaired
  * surrogate is written as JSON.stringify writes it; a number with no JSON form (JSON.parse reads 1e400
  * as Infinity) is written as null; an undefined, function or symbol member is written as `undefined`
- * text, and in an array as nothing, as is a hole. It throws where 3.6.7 threw: on an unpaired surrogate
- * in a string value, on nesting deeper than MAX_CANON_DEPTH, and on a bigint (JSON.stringify's
- * TypeError). Not exported from the package.
+ * text, and in an array as nothing, as is a hole. It throws where 3.6.7 threw, for example on an
+ * unpaired surrogate in a string value, on nesting deeper than MAX_CANON_DEPTH, and on a bigint
+ * (JSON.stringify's TypeError). Not exported from the package.
  */
 export function canonicalizeArguments(obj: unknown): string {
   const rec = (o: unknown, depth: number): string => {
