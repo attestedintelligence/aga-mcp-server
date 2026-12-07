@@ -49,7 +49,7 @@ describe('canonicalize: the JSON data model', () => {
     // No verifier recomputes an arguments hash; canonicalize, which signs, still refuses the number.
     expect(() => canonicalize({ n: Infinity })).toThrow(/no JSON form/);
     expect(safeArgumentsHash({ n: Infinity })).toEqual(safeArgumentsHash({ n: null }));
-    expect(safeArgumentsHash({ n: NaN }).ok).toBe(true);
+    expect(safeArgumentsHash({ n: NaN })).toEqual(safeArgumentsHash({ n: null }));
     expect(safeArgumentsHash({ n: 1 }).ok).toBe(true);
   });
 

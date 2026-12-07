@@ -77,7 +77,8 @@ export interface ReceiptInput {
 }
 
 /** §2: arguments_hash = sha256(canon(arguments)); sha256(canon({})) if empty object; "" if absent.
- * canon here is canonicalizeArguments: a member name with an unpaired surrogate is hashed, as in 3.6.7. */
+ * canon here is canonicalizeArguments: as in 3.6.7, a member name with an unpaired surrogate is hashed and
+ * NaN or an infinity is written as null (see canonicalizeArguments in canonical.ts). */
 export function argumentsHash(args: unknown): string {
   if (args === undefined) return '';
   return sha256Hex(canonicalizeArguments(args));

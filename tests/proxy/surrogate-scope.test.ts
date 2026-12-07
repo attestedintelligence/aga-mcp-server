@@ -4,9 +4,14 @@
  * in anything signed, so one bundle text cannot read two ways. Elsewhere the proxy and the arguments
  * hash keep 3.6.7's behavior: the proxy's reader (src/proxy/strict-json.ts) accepts one, so an upstream
  * reply that cuts a string inside an emoji is relayed; and the arguments hash writes a member name
- * holding one as 3.6.7 did instead of refusing it. Each test of the proxy's or the arguments hash's
- * behavior fails if the verifier's rule is applied there; each test of the verifier's fails without the
- * rule; the controls pass either way. Every test makes its own calls and reads only its own receipts.
+ * holding one, and a number with no JSON form (JSON.parse reads 1e400 as an infinity), as 3.6.7 did.
+ * The mutations a sandbox run applies, and what catches each: the proxy reader made the verifier's
+ * reader (the proxy-direction tests whose input holds a lone escape, and the import check); the verifier's rule
+ * removed (the verifier-direction tests); the arguments hash made canonicalize (the member-name and
+ * 1e400 tests, and the allowlist tests). Tests marked "(control)" check the input or the other branch
+ * of the same case; they are not all invariant under every mutation. "A string value holding one is
+ * still uncanonicalizable" holds under every mutation: 3.6.7 and 4.0.0 both refuse it. Every test in
+ * this file makes its own calls and reads only its own receipts.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as fs from 'node:fs';
