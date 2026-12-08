@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [22, 24]
+        node-version: [22, 24, 26]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -35,6 +35,44 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - name: Pack path guard on the built tarball
+        run: node scripts/check-pack.mjs
+      - name: Version coherence of the documents and of both packed tarballs
+        # Every current-version literal (install references, "reference runtime", "Current runtime
+        # release:", a changelog's first numbered heading, an "X.Y.Z candidate" label naming the
+        # package's own version) must equal package.json. The test file plants each kind of stale
+        # literal and requires the check to fail on it.
+        run: |
+          set -euo pipefail
+          node scripts/check-version-coherence.mjs .
+          node --test scripts/check-version-coherence.test.mjs
+          mkdir -p "$RUNNER_TEMP/coherence"
+          server=$(npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP/coherence")
+          node scripts/check-version-coherence.mjs "$RUNNER_TEMP/coherence/$server" --repo .
+          verifier=$(cd independent-verifier && npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP/coherence")
+          node scripts/check-version-coherence.mjs "$RUNNER_TEMP/coherence/$verifier" --repo .
+      - name: Pack path guard self-test, and a control that a weakened guard fails it
+        if: matrix.node-version == 22
+        run: |
+          node scripts/check-pack.mjs --selftest
+          node -e 'const fs=require("fs");const s=fs.readFileSync("scripts/check-pack.mjs","utf8");const w=s.replace("key$/,","key$(?!)/,");if(w===s){console.error("control could not weaken the guard");process.exit(1)}fs.writeFileSync(process.env.RUNNER_TEMP+"/check-pack-weakened.mjs",w)'
+          if out=$(node "$RUNNER_TEMP/check-pack-weakened.mjs" --selftest 2>&1); then echo "control FAILED: a weakened guard passed its self-test"; exit 1; fi
+          echo "$out"
+          if ! echo "$out" | grep -qF '[FAIL] key material under dist/ is rejected'; then echo "control FAILED: the weakened guard failed, but not on the entry that was weakened"; exit 1; fi
+          echo "control OK: a weakened guard fails its self-test on the weakened entry"
+      - name: Type check of the tests, with a planted error as its control
+        # tsconfig.tests.json holds the tests, the scenarios and aga-verify's tests to the source's
+        # strict settings. The control plants one type error and requires the same check to name it.
+        if: matrix.node-version == 22
+        run: |
+          set -euo pipefail
+          node node_modules/typescript/bin/tsc -p tsconfig.tests.json
+          printf 'const planted: number = "not a number";\nexport { planted };\n' > tests/planted-type-error.ts
+          if node node_modules/typescript/bin/tsc -p tsconfig.tests.json > "$RUNNER_TEMP/planted.txt" 2>&1; then
+            echo "control failed: the planted type error was not reported"; exit 1
+          fi
+          grep -F "tests/planted-type-error.ts(1," "$RUNNER_TEMP/planted.txt"
+          rm tests/planted-type-error.ts
       - name: Dependency CVE audit — prod deps only (gate on high+)
         # Fails the build on a high/critical CVE in a PRODUCTION dependency. Dev-only deps are
         # excluded (--omit=dev): they never ship in the published tarball. The audit is
@@ -57,13 +95,18 @@ jobs:
   independent-verifier:
     runs-on: ubuntu-latest
     needs: test
+    # aga-verify verifies ML-DSA through node:crypto, which has it from Node.js 24.6.0: Node 22
+    # runs its tests on the branch without ML-DSA, Node 24 and 26 on the branch with it.
+    strategy:
+      matrix:
+        node-version: [22, 24, 26]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24
+          node-version: ${{ matrix.node-version }}
       - run: npm ci
       - run: npm run build
       - run: cd independent-verifier && npm ci && npm test
@@ -81,6 +124,8 @@ jobs:
         with:
           node-version: 24
       - run: node scripts/check-spec-vendor.mjs
+      - name: The vendor sync keeps the reference verifiers unless told to replace them (with a control)
+        run: node --test scripts/sync-spec-vendor.test.mjs
 
   verify-zero-imports:
     runs-on: ubuntu-latest
@@ -101,3 +146,32 @@ jobs:
       - name: Verify independent verifier has zero third-party runtime deps
         run: |
           node -e "const d=require('./independent-verifier/package.json').dependencies||{}; if(Object.keys(d).length){console.error('FAIL: runtime deps present:',Object.keys(d));process.exit(1)} console.log('PASS: zero runtime dependencies')"
+
+  anchor-0002:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Both time-stamp tokens cover the statement; a changed statement fails both
+        working-directory: anchors/0002
+        run: |
+          set -euo pipefail
+          openssl ts -verify -data statement.txt -in freetsa.tsr -CAfile freetsa/root-ca.crt -untrusted freetsa/tsa.crt
+          openssl ts -verify -data statement.txt -in digicert.tsr -CAfile digicert/trusted-root-g4.crt -untrusted digicert/chain.crt
+          sed 's/0002/0003/' statement.txt > "$RUNNER_TEMP/changed.txt"
+          if openssl ts -verify -data "$RUNNER_TEMP/changed.txt" -in freetsa.tsr -CAfile freetsa/root-ca.crt -untrusted freetsa/tsa.crt; then echo "control FAILED"; exit 1; fi
+          if openssl ts -verify -data "$RUNNER_TEMP/changed.txt" -in digicert.tsr -CAfile digicert/trusted-root-g4.crt -untrusted digicert/chain.crt; then echo "control FAILED"; exit 1; fi
+          echo "control OK: a changed statement fails both tokens"
+      - name: The registry's own 3.6.7 archive folds to the anchored root; a changed line does not
+        run: |
+          set -euo pipefail
+          curl -sSfL --max-time 60 -o "$RUNNER_TEMP/a.tgz" https://registry.npmjs.org/@attested-intelligence/aga-mcp-server/-/aga-mcp-server-3.6.7.tgz
+          line="$(sha512sum "$RUNNER_TEMP/a.tgz" | cut -c1-128) $(stat -c %s "$RUNNER_TEMP/a.tgz") published/npm/aga-mcp-server-3.6.7.tgz"
+          node anchors/fold.mjs anchors/0002 "$line"
+          changed="0${line:1}"; [ "$changed" != "$line" ] || changed="1${line:1}"
+          if node anchors/fold.mjs anchors/0002 "$changed"; then echo "control FAILED: a changed line folded"; exit 1; fi
+          echo "control OK: a changed line does not fold"

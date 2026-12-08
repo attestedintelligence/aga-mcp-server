@@ -6,17 +6,21 @@ Verifiable decision records for AI agents: each recorded tool-call decision is a
 [![PyPI](https://img.shields.io/pypi/v/aga-governance)](https://pypi.org/project/aga-governance/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/attestedintelligence/aga-mcp-server/blob/main/LICENSE)
 
-> **Status: published reference implementation, before independent pilot validation.** Version 3.6.6 reuses one Merkle tree during export and retains the 3.6.5 transport, policy and trust-input hardening; deployment limits remain explicit below. The gateway emits classical Ed25519-SHA256-JCS bundles. The published `@attested-intelligence/aga-verify@2.2.3` CLI checks that classical profile; on a v2/hybrid bundle it reports FAILED because it does not implement that profile. The package also exposes an ML-DSA-65 + Ed25519 composite as a library profile, and `aga-proxy verify` can check it. Reference verifiers have their own unsupported-profile behavior. These are different components, not one interchangeable verifier. Build provenance concerns the published build; it is not runtime correctness or an external security audit.
+> **Status: published reference implementation, before independent pilot validation.** Version 4.0.0 (released 2026-12-08) applies `VERIFICATION_RULE.md` to verification and keeps 3.6.7's bounded and staged CLI exports, 3.6.6's export path and 3.6.5's transport, policy and trust-input hardening; `CHANGELOG.md` lists what changed from 3.6.7, and deployment limits remain explicit below. The gateway emits classical Ed25519-SHA256-JCS bundles. The `@attested-intelligence/aga-verify@3.0.0` CLI checks that classical profile and, on Node.js 24.6.0 or later, the ML-DSA-65+Ed25519 composite; on an older Node.js a composite bundle is UNSUPPORTED_PROFILE. The package also exposes the composite as a library profile, and `aga-proxy verify` checks it. The JavaScript and Go reference verifiers apply the same rule; the Python one implements only the classical profile and is not yet held to the rule. These are different components, not one interchangeable verifier. Build provenance concerns the published build; it is not runtime correctness or an external security audit.
 
 > **Runtime status.** Since 3.5.0, a measurement requested after the active artifact's TTL expires moves it to TERMINATE; `delegate_to_subagent` also refuses after expiry. Nothing checks the TTL on a schedule, and the exported bundle does not record that transition. Do not downgrade to deprecated 3.3.3 as the evaluation path. Since 3.6.0, `aga-proxy` honors `AGA_GATEWAY_KEY` / `AGA_GATEWAY_KEY_FILE`; through 3.6.4 the stdio upstream could inherit those variables. Version 3.6.5 uses an explicit environment without implicit gateway-key inheritance. Read the known issues and `THREAT_BOUNDARY.md` before any runtime evaluation.
 
 A Python companion SDK (`aga-governance`) is documented in the Python SDK section below.
 
-## Reference runtime 3.6.6
+## Reference runtime 4.0.0
+
+Version 4.0.0 (released 2026-12-08) applies `VERIFICATION_RULE.md` in `aga-proxy verify`, `verifySepBundleText`, `verifySepBundle` and `verify_bundle_offline` (`verifySepBundle` receives a parsed object, so the rule's checks of the JSON text, among them a repeated member name, nesting deeper than 1024 levels, an unpaired surrogate escape and a leading byte order mark, apply only where the bundle is given as text; the check that the bytes are UTF-8 applies where bytes are read, as in `aga-proxy verify`, not to text that `verifySepBundleText` or `verify_bundle_offline` receives already decoded), and removes the field of external document references from `get_server_info`; `CHANGELOG.md` lists every change. The paragraphs below say what earlier versions changed; 4.0.0 keeps that behavior except where it concerns verification and where `CHANGELOG.md` lists a fix to the proxy, the event chain or the library.
 
 Version 3.6.5 hardens the reference proxy: loopback by default, an explicit `--host` option, immutable validated policy snapshots, per-proxy rate limits, request ownership and stdio ID remapping, fatal UTF-8 framing, bounded transport work and disconnect cancellation. Protocol JSON refuses repeated decoded member names. The stdio child receives a small explicit environment without implicit gateway-key variables. The read-only control channel rejects a foreign Host or any browser Origin. The embedded verifier now fails a supplied malformed expected key; only omission selects integrity-only verification.
 
 Version 3.6.6 constructs all export proofs from shared tree levels instead of rebuilding the tree for each receipt. The signed format and checkpoint are unchanged. Proof output still grows with the number of receipts and tree depth. Historical issue 9 below records the earlier quadratic implementation and its measured delays.
+
+Version 3.6.7, published December 4, 2026, bounds a CLI control-channel download to 15 seconds and 32 MiB, prepares each CLI export in a staging directory and flushes it before publishing the destination, returns detached copies of signed receipts from the ledger API, and refuses the legacy OpenClaw adapter's automatic configuration changes. It raises the `@modelcontextprotocol/sdk` and `zod` dependency ranges; [CHANGELOG.md](CHANGELOG.md) lists the advisories its build moved past. In 3.6.7 the signed format, the checkpoint and the verification checks were unchanged, and the runtime verifier's summary lines were reworded.
 
 These controls do not provide authenticated clients, a filesystem sandbox, privileged key custody or complete MCP session/notification/server-request support. Export remains synchronous and the ledger remains volatile. A PERMITTED receipt records a policy decision, not confirmed execution. Use synthetic inputs in disposable isolation. [DEPLOYMENT.md](DEPLOYMENT.md) and [THREAT_BOUNDARY.md](THREAT_BOUNDARY.md) give the current behavior; the thirteen cases below retain their historical observations through 3.6.4. Other verifier implementations retain their separately documented behavior.
 
@@ -28,7 +32,7 @@ Obtain the repository or the [website's static sample kit](https://attestedintel
 git clone https://github.com/attestedintelligence/aga-mcp-server
 cd aga-mcp-server
 # A canonical SEP bundle verifies; a one-byte-tampered copy is rejected.
-node aga-receipt-spec/verify/verify-sep.mjs fixtures/valid_minimal.json   # OVERALL: VERIFIED (integrity only; no key pinned)
+node aga-receipt-spec/verify/verify-sep.mjs fixtures/valid_minimal.json   # OVERALL: VERIFIED (integrity of present receipts only: NOT provenance ...)
 node aga-receipt-spec/verify/verify-sep.mjs fixtures/tampered.json        # OVERALL: FAILED
 ```
 
@@ -46,11 +50,11 @@ Covered tool calls routed through `aga-proxy` are evaluated against its configur
 
 ## Optional runtime evaluation
 
-Runtime examples identify reference runtime 3.6.6. They are not a production recommendation. Review all known issues and use approved isolation with synthetic inputs before starting a gateway. For a first check, use the static sample and verifier above. Do not start these examples on a workstation containing production credentials or customer data.
+Runtime examples identify reference runtime 4.0.0. They are not a production recommendation. Review all known issues and use approved isolation with synthetic inputs before starting a gateway. For a first check, use the static sample and verifier above. Do not start these examples on a workstation containing production credentials or customer data.
 
 ```bash
 # Runtime example only, after the isolation and known-issue review.
-npx -y @attested-intelligence/aga-mcp-server@3.6.6
+npx -y @attested-intelligence/aga-mcp-server@4.0.0
 ```
 
 ### Use with Claude Desktop in the approved evaluation environment
@@ -62,7 +66,7 @@ Add to that environment's Claude Desktop MCP config (`claude_desktop_config.json
   "mcpServers": {
     "aga": {
       "command": "npx",
-      "args": ["-y", "@attested-intelligence/aga-mcp-server@3.6.6"]
+      "args": ["-y", "@attested-intelligence/aga-mcp-server@4.0.0"]
     }
   }
 }
@@ -81,14 +85,14 @@ By default the gateway signs with an **ephemeral** key that rotates on every res
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Provide it via `AGA_GATEWAY_KEY`, or `AGA_GATEWAY_KEY_FILE` (a path to the seed). In Claude Desktop, add an `env` block:
+Provide it via `AGA_GATEWAY_KEY`, or `AGA_GATEWAY_KEY_FILE` (a path to the seed). A key that cannot be read or parsed is reported on stderr and replaced by an ephemeral key; the process keeps running, so check the key in use: `aga-proxy` prints it at startup, and `aga-mcp-server` reports it as `gateway_public_key` from `get_server_info`. In Claude Desktop, add an `env` block:
 
 ```json
 {
   "mcpServers": {
     "aga": {
       "command": "npx",
-      "args": ["-y", "@attested-intelligence/aga-mcp-server@3.6.6"],
+      "args": ["-y", "@attested-intelligence/aga-mcp-server@4.0.0"],
       "env": { "AGA_GATEWAY_KEY": "<your-64-hex-seed>" }
     }
   }
@@ -117,15 +121,15 @@ The MCP tool exports a canonical SEP bundle. Acquire the pinned verifier while o
 
 ```bash
 # Published verifier CLI. Obtain and authenticate the expected key outside the bundle before running.
-npx -y @attested-intelligence/aga-verify@2.2.3 evidence-bundle.json --pubkey <gateway-public-key>
+npx -y @attested-intelligence/aga-verify@3.0.0 evidence-bundle.json --pubkey <gateway-public-key>
 
-# Or, from a clone of this repo, the zero-dependency reference verifier (Node 18+) checks its supported profile; parser/pin behavior can differ:
+# Or, from a clone of this repo, the zero-dependency reference verifier, which applies VERIFICATION_RULE.md (Node 18+; a hybrid ML-DSA-65+Ed25519 bundle needs Node 24.6.0+ and is UNSUPPORTED_PROFILE, exit 3, below it):
 node aga-receipt-spec/verify/verify-sep.mjs evidence-bundle.json --pubkey <gateway-public-key>
 ```
 
-The published `@attested-intelligence/aga-verify` CLI is the shipped path (the older forgeable 1.0.0 is deprecated); the reference `verify-sep.mjs` provides another implementation from a repo clone; verdict agreement is scoped to tested cases, not all input bytes. Without `--pubkey` you get an **integrity-only** result (`issuerVerified=false`); supply a nonempty expected key from a separate trusted channel to authenticate that signing key; the mapping to an organization depends on that channel. Version 2.2.3 refuses missing or malformed supplied keys, repeated or unknown options and ambiguous file/sample selection with a usage error, exit 2. Versions through 2.2.2 treated a trailing `--pubkey` as absent. The 2.2.3 library API refuses malformed supplied expected keys; runtime 3.6.5 separately adopts fail-closed malformed expected-key handling in its embedded verifier. See `THREAT_BOUNDARY.md`, Known residual risks. A hosted browser verifier is linked under [Links](#links).
+The published `@attested-intelligence/aga-verify` CLI is the shipped path (the older forgeable 1.0.0 is deprecated); the reference `verify-sep.mjs` provides another implementation from a repo clone; verdict agreement is scoped to tested cases, not all input bytes. Without `--pubkey` you get an **integrity-only** result (`issuerVerified=false`); supply a nonempty expected key from a separate trusted channel to authenticate that signing key; the mapping to an organization depends on that channel. Version 2.2.3 refuses missing or malformed supplied keys, repeated or unknown options and ambiguous file/sample selection with a usage error, exit 2. Versions through 2.2.2 treated a trailing `--pubkey` as absent. aga-verify 3.0.0 applies `VERIFICATION_RULE.md` as the reference verifier in this repository does: it judges a supplied key against the bundle's suite after reading the bundle, so a malformed key is FAILED (exit 1), not a usage error, and it verifies ML-DSA-65+Ed25519-SHA256-JCS bundles on Node.js 24.6.0 or later. The 2.2.3 library API refuses malformed supplied expected keys; runtime 3.6.5 separately adopts fail-closed malformed expected-key handling in its embedded verifier. See `THREAT_BOUNDARY.md`, Known residual risks. A hosted browser verifier is linked under [Links](#links).
 
-The reference §6 algorithm is implemented in **three languages**: JavaScript (`aga-receipt-spec/verify/verify-sep.mjs`), Go (`verify.go`, stdlib `crypto/ed25519`), and Python (`verify.py`, pure-stdlib RFC-8032 Ed25519). A cross-stack harness (`npm run conformance:cross-stack`; first: `npm run build && npm --prefix independent-verifier run build`) proves all three, plus the in-server engine and `aga-verify`, agree on the published canonical cases as the harness feeds them (object cases are re-serialized; raw-byte cases are separate). Outside that corpus, the implementations differ, including some parser and pin semantics. The **v2 composite** profile (`ML-DSA-65+Ed25519-SHA256-JCS`) is held to the same bar by a second harness (`npm run conformance:cross-stack-v2`): a `@noble`/JavaScript engine and a CIRCL/Go oracle, two genuinely independent toolchains, render identical verdicts on the pinned v2 corpus, and the **reference** v1 verifier (`verify-sep.mjs`/`verify.py`/`verify.go`) returns `UNSUPPORTED_PROFILE` (exit 3) on a v2 bundle, signalling "profile not implemented" rather than a misleading "invalid". *(The published `aga-verify` CLI does not implement this profile trichotomy: on a v2 bundle it returns FAILED (exit 1). Use exit 3 as the unsupported-profile signal only with the reference verifiers.)*
+The reference §6 algorithm is implemented in **three languages**: JavaScript (`aga-receipt-spec/verify/verify-sep.mjs`, `node:crypto`), Go (`verify.go`, the standard library's `crypto/ed25519` and `crypto/mldsa`, so Go 1.27 or later), and Python (`verify.py`, pure-stdlib RFC-8032 Ed25519). A cross-stack harness (`npm run conformance:cross-stack`; first: `npm run build && npm --prefix independent-verifier run build`) proves all three, plus the in-server engine and `aga-verify`, agree on the published canonical cases as the harness feeds them (object cases are re-serialized; raw-byte cases are separate). Outside that corpus, the implementations differ, including some parser and pin semantics. The **v2 composite** suite (`ML-DSA-65+Ed25519-SHA256-JCS`) is held to the same bar by a second harness (`npm run conformance:cross-stack-v2`): the `@noble`/JavaScript engine, the CIRCL/Go verifier (`v2/verify-v2.go`) and the Go reference on `crypto/mldsa` render identical verdicts on the pinned v2 corpus, and so do the JavaScript reference and `aga-verify` built from this repository where Node.js has ML-DSA (24.6.0 or later). Below that version those two return `UNSUPPORTED_PROFILE` (exit 3), signalling "suite not implemented" rather than a misleading "invalid", as `verify.py` does on every v2 bundle. Both harnesses, and the negative corpus of `VERIFICATION_RULE.md` in `fixtures/negative/`, run on every pull request that touches a verifier. *(aga-verify 2.2.3 and earlier implement neither the v2 suite nor that signal: on a v2 bundle they return FAILED (exit 1).)* The Python reference (`verify.py`) and the aga-governance package are not yet held to `VERIFICATION_RULE.md` (its section 8). The negative corpus reports what the Python reference returns for information only, and on some bundles that the rule fails it reports VERIFIED, such as a bundle that repeats a member name with the signed value last (see "Historical issues through 3.6.4 and separately published verifiers" below).
 
 ### Check-name mapping across implementations
 
@@ -141,7 +145,7 @@ The JS reference verifier and the Python SDK (`aga-governance`) decompose the sa
 | `envelope_consistency` | `envelope_consistent` | envelope `gateway_id`, `generated_at`, `merkle_root` vs signed content (`bundle_id`, `schema_version`, the envelope `policy_reference` and `offline_capable` are unsigned and unchecked) |
 | `gateway_key_match` (with `--pubkey`) | `gateway_key_match` / `provenance` | pinned issuer key |
 
-Known decomposition difference: the JS reference recomputes every Merkle leaf from full receipt content, so a receipt-signature tamper also fails `merkle_and_bijection`; the Python verifier surfaces the same tamper in `receipt_signatures_valid`, `chain_integrity_valid`, and `bundle_consistent` while its `merkle_proofs_valid` can remain true. Neither is looser: the bundle fails in both stacks, exit 1. A `--pubkey KEY` that is not 64 lowercase hex characters is a usage error (exit 2) in the JS reference, `aga-verify` and the Python SDK, and a 64-hex pin that is not a valid curve point is honored, fails to match, and fails the bundle (exit 1). In the September 25 measurements, `--pubkey=KEY` was ignored by the JS reference, `aga-verify` through 2.2.2, `verify.go` and `v2/verify-v2.go`, and by `verify.py` when it follows the bundle path (integrity only, exit 0), and read by the Python SDK. Other verifiers differ as well. Through runtime 3.6.4, the in-server engine (the package's `./verify` export, which `verify_bundle_offline` calls) treats a pin that is not a well-formed key for the bundle's profile (for a v1 bundle, a small-order point or a non-canonical encoding) as no pin, and returns VERIFIED with `pinned: false`. `v2/verify-v2.go` does the same and prints `integrity only; no key pinned` (exit 0). A 64-hex value that is not a curve point counts as well-formed, so both take it as a pin and the bundle fails. The Go and Python reference verifiers in `aga-receipt-spec/verify/` treat a pin that is not 64 lowercase hex the same way and print `integrity only; no key pinned` (exit 0). Read `pinned` before taking a VERIFIED as provenance; in CI, pass the key after a space and check that the output says provenance verified. A `--pubkey` given with no value is also treated as no pin (exit 0, integrity only) by `aga-verify` through 2.2.2, `verify-sep.mjs`, `verify.py`, `verify.go` and `v2/verify-v2.go`, and is a usage error in the Python SDK. Other differences concern the bundle rather than the pin, and <https://attestedintelligence.com/security> lists the ones measured, including which algorithm labels each verifier leaves unchecked; outside the conformance corpus the verifiers differ in both directions. Two examples, where the failing side fails closed: a proof `leaf_index` spelled as an integral float (`1.0`) reports FAILED in aga-governance 0.3.2 and VERIFIED in the others, and object keys outside the Basic Multilingual Plane (possible only in a non-string field value, which no shipped producer emits) sort differently in `verify.py`, `verify.go`, `v2/verify-v2.go` and aga-governance than in the JavaScript verifiers, so such a bundle reports VERIFIED in JavaScript and FAILED in Go and Python. These parser and cross-language differences remain. Standalone verifier 2.2.3 separately fixes expected-key handling: equals-form options are refused rather than ignored, missing values are usage errors, and malformed supplied API keys fail verification.
+Known decomposition difference: the JS reference recomputes every Merkle leaf from full receipt content, so a receipt-signature tamper also fails `merkle_and_bijection`; the Python verifier surfaces the same tamper in `receipt_signatures_valid`, `chain_integrity_valid`, and `bundle_consistent` while its `merkle_proofs_valid` can remain true. Neither is looser: the bundle fails in both stacks, exit 1. A `--pubkey KEY` that is not 64 lowercase hex characters is a usage error (exit 2) in `aga-verify` 2.2.3 and the Python SDK, and a 64-hex pin that is not a valid curve point is honored, fails to match, and fails the bundle (exit 1). The verifiers that apply `VERIFICATION_RULE.md` (the JavaScript and Go references in this repository, and the runtime and `aga-verify` from 4.0.0 and 3.0.0) judge a supplied key against the bundle's suite once the bundle is read, when they implement that suite: a key that is not a well-formed key of that suite is FAILED (exit 1), whatever its length, except a well-formed key of the other registered suite, which is FAILED for policy (exit 4). An option given twice or given without its value is a usage error (exit 2) in all of them; so is the equals form `--pubkey=KEY` in the JavaScript and Go reference verifiers and `aga-verify`, while `aga-proxy verify` reads `--pin=KEY` as `--pin KEY`. In the September 25 measurements, `--pubkey=KEY` was ignored by the JS reference, `aga-verify` through 2.2.2, `verify.go` and `v2/verify-v2.go`, and by `verify.py` when it follows the bundle path (integrity only, exit 0), and read by the Python SDK. Other verifiers differ as well. Through runtime 3.6.4, the in-server engine (the package's `./verify` export, which `verify_bundle_offline` calls) treats a pin that is not a well-formed key for the bundle's profile (for a v1 bundle, a small-order point or a non-canonical encoding) as no pin, and returns VERIFIED with `pinned: false`. `v2/verify-v2.go` did the same before it applied the rule, printing `integrity only; no key pinned` (exit 0). A 64-hex value that is not a curve point counted as well-formed, so both took it as a pin and the bundle failed. The Python reference verifier in `aga-receipt-spec/verify/` treats a pin that is not 64 lowercase hex the same way and prints `integrity only; no key pinned` (exit 0), as the Go reference did before it applied the rule. Read `pinned` before taking a VERIFIED as provenance; in CI, pass the key after a space and check that the output says provenance verified. A `--pubkey` given with no value is treated as no pin (exit 0, integrity only) by `verify.py`, as it was by `aga-verify` through 2.2.2 and by `verify-sep.mjs`, `verify.go` and `v2/verify-v2.go` before they applied the rule; it is a usage error in the Python SDK, in `aga-verify` 2.2.3 and in every verifier that applies the rule. Other differences concern the bundle rather than the pin, and <https://attestedintelligence.com/security> lists the ones measured, including which algorithm labels each verifier leaves unchecked; outside the conformance corpus the verifiers differ in both directions. Two examples, where the failing side fails closed: a proof `leaf_index` spelled as an integral float (`1.0`) reports FAILED in aga-governance 0.3.2 and VERIFIED in the others, and object keys outside the Basic Multilingual Plane (possible only in a non-string field value, which no shipped producer emits) sort differently in `verify.py` and aga-governance than in aga-verify 2.2.3 and earlier and the runtime before 4.0.0, so such a bundle reports VERIFIED in those JavaScript verifiers and FAILED in Python. The verifiers that apply `VERIFICATION_RULE.md` report such a bundle FAILED, because a signed member's value is never an object or an array under the rule, and the Go references sort member names by UTF-16 code units, as JavaScript does. These differences remain in the verifiers that do not apply the rule. Standalone verifier 2.2.3 separately fixes expected-key handling: equals-form options are refused rather than ignored, missing values are usage errors, and malformed supplied API keys fail verification.
 
 ## How It Works
 
@@ -170,7 +174,7 @@ Run AGA as a proxy in front of an MCP server that it starts as a stdio child pro
 ```bash
 # Start the proxy (the `aga-proxy` bin) in front of an upstream MCP server.
 # stdio upstream = the default stdio transport (the upstream is a child process, not network-reachable).
-npx -p @attested-intelligence/aga-mcp-server@3.6.6 aga-proxy start \
+npx -p @attested-intelligence/aga-mcp-server@4.0.0 aga-proxy start \
   --upstream "npx -y @modelcontextprotocol/server-filesystem /tmp/test" --profile permissive
 ```
 
@@ -186,14 +190,14 @@ A **separate** `aga-proxy export` invocation reads that file and fetches the sam
 
 ```bash
 # Terminal A: start the proxy in front of an upstream MCP server
-npx -p @attested-intelligence/aga-mcp-server@3.6.6 aga-proxy start \
+npx -p @attested-intelligence/aga-mcp-server@4.0.0 aga-proxy start \
   --upstream "npx -y @modelcontextprotocol/server-filesystem /tmp/test" --profile permissive
 
 # (First, drive at least one tools/call through the proxy from your MCP client; an empty
 #  ledger has no receipts to checkpoint, and the export reports there is nothing to export.)
 # Terminal B: export the live ledger from a different shell, then verify it offline
-npx -p @attested-intelligence/aga-mcp-server@3.6.6 aga-proxy export -o evidence.json
-npx -y @attested-intelligence/aga-verify@2.2.3 evidence.json --pubkey <gateway-public-key>
+npx -p @attested-intelligence/aga-mcp-server@4.0.0 aga-proxy export -o evidence.json
+npx -y @attested-intelligence/aga-verify@3.0.0 evidence.json --pubkey <gateway-public-key>
 ```
 
 Export and verify before you stop the proxy: `aga-proxy stop` ends the process without exporting, and the in-memory chain
@@ -214,8 +218,10 @@ Because the default (`permissive`) is audit-only, starting with an `audit_only` 
 
 ## Verification _(canonical SEP 3.0; normative §6 algorithm in `aga-receipt-spec/verify/verify-sep.mjs`)_
 
-1. **Structural floor** - Bundle declares Ed25519-SHA256-JCS, public key well-formed (all small-order encodings + non-canonical `y ≥ p` rejected), `receipts.length > 0`, proof count = receipt count
-2. **Receipt Signatures** - Ed25519 over JCS-profile canonical JSON, sorted-key (signature field excluded)
+`VERIFICATION_RULE.md` fixes what a verifier decides around these steps. The JavaScript and Go reference verifiers in this repository apply it, and the runtime and `aga-verify` do from 4.0.0 and 3.0.0. The bundle is read as strict UTF-8 JSON in which no object repeats a member name. A malformed suite identifier, an absent or malformed `schema_version`, or, when the verifier implements the bundle's suite, a pin that is not a well-formed key of that suite is FAILED (exit 1), except a well-formed key of the other registered suite, which is FAILED for policy (exit 4). A well-formed suite or format version the verifier does not implement is UNSUPPORTED_PROFILE (exit 3). A suite outside the relying party's allow-list (`--allow`: `legacy-ok`, the default, accepts both suites; `hybrid-only` accepts only the composite; `post-quantum` is a usage error) is FAILED for policy (exit 4). Then the six steps run, with every receipt and the checkpoint in the envelope's suite and every Merkle proof carrying exactly its five members:
+
+1. **Structural floor** - Bundle declares a suite the verifier implements (Ed25519-SHA256-JCS or ML-DSA-65+Ed25519-SHA256-JCS), public key well-formed for it (for Ed25519, all small-order encodings + non-canonical `y ≥ p` rejected; for the composite, the length-prefixed ML-DSA-65 and Ed25519 keys, the Ed25519 one held to the same test), `receipts.length > 0`, proof count = receipt count
+2. **Receipt Signatures** - Ed25519, or both components of the composite, over JCS-profile canonical JSON, sorted-key (signature field excluded)
 3. **Chain + ordering** - Each receipt's `previous_receipt_hash` = leaf of the preceding receipt; non-decreasing timestamps
 4. **Merkle Proofs** - Recompute every leaf from receipt content, walk siblings/directions to one root, leaf indices form the complete `0..N-1` bijection
 5. **Signed checkpoint** - Verify the gateway-signed checkpoint binding `merkle_root`, `leaf_count`, and chain head (this makes the no-prefix construction truncation-safe)
@@ -226,6 +232,7 @@ Because the default (`permissive`) is audit-only, starting with an `audit_only` 
 | Primitive | Purpose |
 |-----------|---------|
 | Ed25519 | Receipt signatures |
+| ML-DSA-65 (FIPS 204) | The post-quantum half of the composite suite ML-DSA-65+Ed25519-SHA256-JCS; both halves must verify |
 | SHA-256 | Hash chaining, Merkle trees, leaf computation |
 | JCS-profile (sorted-key canonical JSON) | Deterministic signing (canon is byte-compatible with the reference verifier) |
 | Merkle Trees | Binding all receipts to a single verifiable root |
@@ -354,8 +361,11 @@ list is kept at <https://attestedintelligence.com/security>.
    Measured on the public sample bundle, pinned to the sample key: with the repeated name inserted in a receipt, in the
    checkpoint or in the envelope, aga-verify 2.2.2, aga-governance 0.3.2, the verifier in this package and /verify report
    VERIFIED, and a real change of the checkpoint value fails. Workaround: treat the verifier's parsed output as the
-   record's content, and reject or flag files with repeated field names before displaying them. A strict rejection of
-   repeated field names is planned for the reviewed release.
+   record's content, and reject or flag files with repeated field names before displaying them. The verifiers that
+   apply `VERIFICATION_RULE.md` report such a file as FAILED: the JavaScript and Go reference verifiers in this
+   repository, and `aga-proxy verify`, `verify_bundle_offline` given the bundle as text, and aga-verify, from
+   4.0.0 and 3.0.0. `verify.py`, aga-governance and the site's /verify page are
+   unchanged.
 6. **A message can repeat the `"method"` member when aga-proxy has an HTTP upstream (`--upstream-url`).** With
    `tools/call` first and another method last, aga-proxy reads the last copy, so it never checks the tool call against
    the policy, and it forwards every method other than `tools/call` to the HTTP upstream as the exact bytes it
@@ -373,7 +383,8 @@ list is kept at <https://attestedintelligence.com/security>.
    such a call leaves no receipt. These cases were measured on 3.6.2 from npm on 2026-09-25, each with no receipt and no
    response to the client: a `tools/call` whose tool name is a non-zero number, an array or an object (a name of `0`, `false`,
    `null` or an empty string counts as no name and gets a DENIED receipt and an error); one whose tool name or string id
-   holds an unpaired surrogate (the JSON escape `\ud800`, for example); under a `--policy` file in `allowlist` or
+   holds an unpaired surrogate (the JSON escape `\ud800`, for example; in 4.0.0 a tool name holding one gets a DENIED
+   receipt and an error, and a string id holding one gets an Invalid Request with no receipt); under a `--policy` file in `allowlist` or
    `denylist` mode whose `constraints` member is missing or null, every `tools/call` with a tool name and arguments the
    proxy can canonicalize; and, under an allowlist file, a call it would otherwise permit that carries a string path when that
    tool's `path_prefix` is neither a string nor false, 0 or null. The proxy starts with such a policy file, and it reports
@@ -481,9 +492,9 @@ list is kept at <https://attestedintelligence.com/security>.
     lost a 9,000,000-character one after 2.7 MB. On Windows 11 the same proxy returned a 20,000,000-character result, and a
     9,000,000-character one to a client that read nothing for 4 seconds, because that kernel took each write whole. A
     stdio upstream's response of this size is dropped instead (item 11). Workaround: keep tool results well under the bound,
-    for example by reading large files in parts. An error returned at once is planned for the reviewed release.
+    for example by reading large files in parts. In 4.0.0 such a reply is replaced by a -32603 error with the request's id, and the connection stays open (`CHANGELOG.md`).
 
-No fixed version is named until one is published.
+Apart from issue 5, which the verifiers that apply `VERIFICATION_RULE.md` fix from 4.0.0 and 3.0.0, the 4.0.0 handling of a tool name or string id that issue 7 describes, and the 4.0.0 error that replaces issue 13's oversized reply, no fixed version is named until one is published.
 
 ## Security
 

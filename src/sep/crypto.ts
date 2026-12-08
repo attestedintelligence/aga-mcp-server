@@ -100,18 +100,29 @@ export function wellFormedKey(hex: unknown): boolean {
   }
 }
 
-export function verifyHex(pubHex: string, message: string, sigHex: string): boolean {
+/**
+ * Ed25519 (RFC 8032) through node:crypto, after the key floor (wellFormedKey) and an all-zero
+ * signature reject. OpenSSL checks the cofactorless equation, encode([S]B - [k]A) == R, as Go's
+ * crypto/ed25519 does. Every Ed25519 check in this library, in either suite, is made here, so a
+ * signature whose R carries a small-order component gets one verdict everywhere
+ * (VERIFICATION_RULE.md section 2).
+ */
+export function verifyEd25519(pubHex: string, message: Uint8Array, sigHex: string): boolean {
   if (!wellFormedKey(pubHex) || !isHex(sigHex, 128) || /^0+$/.test(sigHex)) return false;
   try {
     return nodeVerify(
       null,
-      Buffer.from(message, 'utf8'),
+      message,
       createPublicKey({ key: Buffer.concat([SPKI, Buffer.from(pubHex, 'hex')]), format: 'der', type: 'spki' }),
       Buffer.from(sigHex, 'hex'),
     );
   } catch {
     return false;
   }
+}
+
+export function verifyHex(pubHex: string, message: string, sigHex: string): boolean {
+  return verifyEd25519(pubHex, Buffer.from(message, 'utf8'), sigHex);
 }
 
 export function newId(prefix = 'rcpt'): string {

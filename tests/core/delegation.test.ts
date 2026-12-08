@@ -73,6 +73,7 @@ describe('constrained sub-agent delegation', () => {
     const parent = makeParentArtifact(issuerKP);
     const result = deriveArtifact(parent, {
       enforcement_triggers: ['QUARANTINE'],
+      // @ts-expect-error NETWORK_TRAFFIC is not a MeasurementType: the call must refuse it at run time
       measurement_types: ['EXECUTABLE_IMAGE', 'NETWORK_TRAFFIC'], // NETWORK_TRAFFIC not in parent
       requested_ttl_seconds: 1800,
       delegation_purpose: 'Test',

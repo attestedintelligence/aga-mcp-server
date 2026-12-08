@@ -1,4 +1,15 @@
-/** Reject ambiguous member names and excessive nesting before JSON.parse. */
+/**
+ * Reject ambiguous member names and excessive nesting before JSON.parse.
+ *
+ * The proxy's own reader for wire messages, upstream replies and policy files, kept as in 3.6.7. It
+ * does NOT refuse an unpaired surrogate escape, as src/sep/strict-json.ts (the bundle verifier's
+ * reader) does: an upstream reply that cuts a string inside an emoji holds one, and refusing it here
+ * would fail every call pending on a stdio upstream. Nothing parsed here is signed before it is checked: a receipt
+ * holds the request's method, id and tool name, which the request checks in server.ts refuse (an
+ * Invalid Request, or a DENIED receipt as UNKNOWN) when they hold one, an arguments hash, and a
+ * reason that may quote an argument's value (evaluator.ts) only after the arguments hash has refused
+ * arguments whose values hold one; canonicalize() refuses a lone surrogate in anything signed.
+ */
 export function parseUnambiguousJson(raw: string): unknown {
   let at = 0, nodes = 0;
   const fail = (): never => { throw new SyntaxError('Invalid or ambiguous JSON'); };

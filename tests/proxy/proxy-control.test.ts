@@ -26,7 +26,8 @@ import {
 } from '../../src/proxy/control.js';
 import type { ToolPolicy } from '../../src/proxy/types.js';
 
-const PROXY_PORT = 19960 + Math.floor(Math.random() * 30);
+// 20000-20029: disjoint from the other proxy suites' bands (19800-19989), which run in parallel.
+const PROXY_PORT = 20000 + Math.floor(Math.random() * 30);
 
 const policy: ToolPolicy = {
   mode: 'allowlist',
@@ -78,7 +79,7 @@ describe('ProxyControlServer — loopback bind + read-only surface', () => {
   it('GET /export returns a bundle the canonical verifier ACCEPTS (VERIFIED, provenance-pinned)', async () => {
     const res = await fetch(`http://127.0.0.1:${controlPort}/export`);
     expect(res.status).toBe(200);
-    const bundle = await res.json();
+    const bundle = (await res.json()) as any;
     expect(bundle.algorithm).toBe('Ed25519-SHA256-JCS');
     expect(bundle.receipts.length).toBeGreaterThan(0);
     const result = verifySepBundle(bundle, proxy.getPublicKey());
@@ -88,17 +89,17 @@ describe('ProxyControlServer — loopback bind + read-only surface', () => {
 
   it('a TAMPERED fetched bundle FAILS verification', async () => {
     const res = await fetch(`http://127.0.0.1:${controlPort}/export`);
-    const bundle = await res.json();
+    const bundle = (await res.json()) as any;
     bundle.merkle_root = bundle.merkle_root.replace(/./, (c: string) => (c === 'a' ? 'b' : 'a'));
     const result = verifySepBundle(bundle, proxy.getPublicKey());
     expect(result.verdict).toBe('FAILED');
   });
 
   it('GET /status and GET /receipts expose read-only state', async () => {
-    const status = await (await fetch(`http://127.0.0.1:${controlPort}/status`)).json();
+    const status = (await (await fetch(`http://127.0.0.1:${controlPort}/status`)).json()) as any;
     expect(status.running).toBe(true);
     expect(status.public_key).toBe(proxy.getPublicKey());
-    const receipts = await (await fetch(`http://127.0.0.1:${controlPort}/receipts`)).json();
+    const receipts = (await (await fetch(`http://127.0.0.1:${controlPort}/receipts`)).json()) as any;
     expect(Array.isArray(receipts)).toBe(true);
     expect(receipts.length).toBeGreaterThan(0);
   });

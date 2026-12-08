@@ -1,8 +1,8 @@
 /**
  * Behavioral Drift Detection — DETECTIVE-ONLY.
  *
- * NIST-2025-0035: "Governance mechanisms must measure behavioral outputs
- * and decision patterns in addition to static artifacts."
+ * Governance measures behavioral outputs and decision patterns in addition to
+ * static artifacts.
  *
  * Tracks tool invocation patterns and compares against a behavioral baseline
  * sealed in the policy artifact.

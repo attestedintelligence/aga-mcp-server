@@ -1,9 +1,9 @@
 /**
  * Governance Middleware - wraps every MCP tool handler.
  *
- * NCCoE filing Section 4: "The portal operates as a Policy Enforcement Point (PEP)...
- * Every tool invocation, API call, actuator command, and data access passes through
- * the portal, which evaluates it against the sealed artifact's enforcement parameters."
+ * The portal operates as a Policy Enforcement Point (PEP): every tool invocation, API call,
+ * actuator command and data access passes through the portal, which evaluates it against
+ * the sealed artifact's enforcement parameters.
  *
  * Behavior:
  * - TERMINATED state → reject all governed tools
@@ -84,13 +84,19 @@ export function createGovernanceWrapper(
       }
 
       // PHANTOM_QUARANTINE → capture as forensic input, reject
-      if (portal.state === 'PHANTOM_QUARANTINE' && quarantine.current?.active) {
-        captureInput(quarantine.current, `tool_call:${toolName}`, {
-          tool: toolName,
-          args,
-          timestamp: new Date().toISOString(),
-        });
-        return deny('GOVERNANCE_QUARANTINED: Agent is in phantom quarantine. All outputs are severed. Inputs are being captured for forensic analysis.', { forensic_capture: true });
+      // The state alone denies; an attached, active quarantine record only decides whether the
+      // input is captured (PF-15 d: without a record the call used to fall through to PERMITTED).
+      if (portal.state === 'PHANTOM_QUARANTINE') {
+        const q = quarantine.current;
+        if (q?.active) {
+          captureInput(q, `tool_call:${toolName}`, {
+            tool: toolName,
+            args,
+            timestamp: new Date().toISOString(),
+          });
+          return deny('GOVERNANCE_QUARANTINED: Agent is in phantom quarantine. All outputs are severed. Inputs are being captured for forensic analysis.', { forensic_capture: true });
+        }
+        return deny('GOVERNANCE_QUARANTINED: Agent is in phantom quarantine. All outputs are severed.', { forensic_capture: false });
       }
 
       // INITIALIZATION or ARTIFACT_VERIFICATION → not yet governed

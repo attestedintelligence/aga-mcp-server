@@ -1,5 +1,5 @@
 import { sha256Str } from '../crypto/hash.js';
-import { signStr, sigToB64, pkToHex } from '../crypto/sign.js';
+import { signStr, sigToB64, pkToHex, verifyStr, b64ToSig, hexToPk } from '../crypto/sign.js';
 import { canonicalize } from '../utils/canonical.js';
 import { utcNow } from '../utils/timestamp.js';
 import { uuid } from '../utils/uuid.js';
@@ -50,11 +50,49 @@ export function appendEvent(type: EventType, payload: unknown, prev: ContinuityE
   return buildEvent(type, payload, prev.sequence_number + 1, prev.leaf_hash, kp);
 }
 
-export function verifyChainIntegrity(events: ContinuityEvent[]): {
+/** The bytes an event's signature covers, as buildEvent signs them. */
+function signedContent(e: ContinuityEvent): string {
+  return canonicalize({
+    schema_version: e.schema_version, protocol_version: e.protocol_version,
+    event_type: e.event_type, event_id: e.event_id,
+    sequence_number: e.sequence_number, timestamp: e.timestamp,
+    previous_leaf_hash: e.previous_leaf_hash,
+    leaf_hash: e.leaf_hash, payload: e.payload, payload_hash: e.payload_hash,
+  });
+}
+
+function signatureOk(e: ContinuityEvent, key: Uint8Array): boolean {
+  if (typeof e.event_signature !== 'string') return false;
+  try { return verifyStr(b64ToSig(e.event_signature), signedContent(e), key); } catch { return false; }
+}
+
+/**
+ * Check a continuity chain: it starts with a GENESIS event at sequence 0, sequence numbers are
+ * consecutive, each leaf hash, link and payload hash is recomputed, and each event's signature is
+ * verified under the chain key.
+ *
+ * The chain key is `publicKey` when the caller supplies one obtained outside the chain (the server's
+ * `chain_public_key`); the genesis event must then name it. Without it, the key is the genesis
+ * event's own `root_fingerprint`: that detects any event changed after genesis by someone without
+ * the key (the leaf hash does not cover the payload, so a payload with a recomputed payload_hash is
+ * caught only by the signature), but not a chain replaced whole under another key.
+ */
+export function verifyChainIntegrity(events: ContinuityEvent[], publicKey?: Uint8Array): {
   valid: boolean; brokenAt: number | null; error: string | null;
 } {
+  if (events.length === 0) return { valid: false, brokenAt: null, error: 'Empty chain' };
+  const g = events[0];
+  const fingerprint = (g?.payload as { root_fingerprint?: unknown } | null)?.root_fingerprint;
+  if (g?.event_type !== 'GENESIS' || g.sequence_number !== 0 || g.previous_leaf_hash !== null
+      || typeof fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(fingerprint))
+    return { valid: false, brokenAt: g?.sequence_number ?? null, error: 'The chain does not start with a genesis event' };
+  if (publicKey !== undefined && fingerprint !== pkToHex(publicKey))
+    return { valid: false, brokenAt: 0, error: 'The genesis event names another chain key' };
+  const key = publicKey ?? hexToPk(fingerprint);
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
+    if (e.sequence_number !== i)
+      return { valid: false, brokenAt: e.sequence_number, error: `Sequence number ${e.sequence_number} at position ${i}` };
     const meta: StructuralMetadata = {
       schema_version: e.schema_version, protocol_version: e.protocol_version,
       event_type: e.event_type, event_id: e.event_id,
@@ -67,6 +105,8 @@ export function verifyChainIntegrity(events: ContinuityEvent[]): {
       return { valid: false, brokenAt: e.sequence_number, error: `Chain linkage broken at seq ${e.sequence_number}` };
     if (e.payload_hash !== computePayloadHash(e.payload))
       return { valid: false, brokenAt: e.sequence_number, error: `Payload hash mismatch at seq ${e.sequence_number}` };
+    if (!signatureOk(e, key))
+      return { valid: false, brokenAt: e.sequence_number, error: `Signature does not verify at seq ${e.sequence_number}` };
   }
   return { valid: true, brokenAt: null, error: null };
 }

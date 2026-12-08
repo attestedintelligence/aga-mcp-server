@@ -1,6 +1,5 @@
 /**
  * Scenario 1: SCADA Process Enforcement
- * NCCoE Use Case
  *
  * seal -> monitor (3 clean EXECUTABLE_IMAGE) -> behavioral checks
  * (read_sensors, adjust_valve, log_status) -> inject drift -> QUARANTINE

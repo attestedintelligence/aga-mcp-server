@@ -42,6 +42,11 @@ export type { MerkleProof };
 // messages are far below this; the stdio bridge applies the same bound on the downstream side.
 export const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
 
+// An unpaired UTF-16 surrogate. JSON.parse accepts one; the receipt canonicalization refuses it
+// (src/sep/canonical.ts), so a string that carries one must be refused BEFORE it reaches
+// sep.record(), or recording throws and the connection is dropped with no receipt (PF-08).
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 // ── Proxy options ───────────────────────────────────────────
 
 /** Benign MCP protocol methods forwarded WITHOUT a passthrough receipt (no side effects). */
@@ -239,6 +244,8 @@ export class GovernanceProxy extends EventEmitter {
 
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.jsonrpc !== '2.0'
       || typeof parsed.method !== 'string' || !parsed.method || parsed.method.length > 256
+      || LONE_SURROGATE.test(parsed.method)
+      || (typeof parsed.id === 'string' && LONE_SURROGATE.test(parsed.id))
       || (parsed.params !== undefined && (!parsed.params || typeof parsed.params !== 'object' || Array.isArray(parsed.params)))
       || (Object.hasOwn(parsed, 'id') && !(typeof parsed.id === 'string' || (typeof parsed.id === 'number' && Number.isSafeInteger(parsed.id))))) {
       this.respond(socket, { jsonrpc: '2.0', error: { code: -32600, message: 'Invalid Request: missing jsonrpc 2.0' }, id: null });
@@ -276,7 +283,14 @@ export class GovernanceProxy extends EventEmitter {
         this.respond(socket, { jsonrpc: '2.0', error: { code: -32600, message: `Method denied by policy: ${m}`, data: { receipt_id: receipt.receipt_id, decision: 'DENIED' } }, id: requestId });
         return;
       }
-      const benign = !m || m.startsWith('notifications/') || this.passthroughExclude.has(m);
+      // A notifications/* method carrying an id is a request, not a notification. Only the
+      // initialization notification is forwarded (above); this one is refused and recorded (PF-09).
+      if (m.startsWith('notifications/')) {
+        const receipt = this.generateReceipt('(notification)', 'DENIED', `notification method sent with an id, refused: ${m}`, requestId, passParams, m);
+        this.respond(socket, { jsonrpc: '2.0', error: { code: -32600, message: 'Invalid Request: a notification carries no id', data: { receipt_id: receipt.receipt_id, decision: 'DENIED' } }, id: requestId });
+        return;
+      }
+      const benign = !m || this.passthroughExclude.has(m);
       if (!benign) {
         this.generateReceipt('(passthrough)', 'PERMITTED', `forwarded, not policy-evaluated: ${m}`, requestId, passParams, m);
       }
@@ -323,7 +337,7 @@ export class GovernanceProxy extends EventEmitter {
     this.stats.total++;
 
     // Fail-closed: no tool name
-    if (typeof toolName !== 'string' || !toolName || toolName.length > 256
+    if (typeof toolName !== 'string' || !toolName || toolName.length > 256 || LONE_SURROGATE.test(toolName)
       || (toolArgs !== undefined && (!toolArgs || typeof toolArgs !== 'object' || Array.isArray(toolArgs)))) {
       const receipt = this.generateReceipt('UNKNOWN', 'DENIED', 'tool name extraction failed, fail-closed', requestId, undefined);
       this.stats.denied++;
@@ -444,6 +458,8 @@ export class GovernanceProxy extends EventEmitter {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body,
+        // Never follow a redirect: the governed call goes to the configured upstream or nowhere (PF-17 f).
+        redirect: 'error',
         signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
       });
       if (notification) { await resp.body?.cancel(); return; }
@@ -472,7 +488,14 @@ export class GovernanceProxy extends EventEmitter {
 
   private respond(socket: net.Socket, msg: Record<string, unknown>): void {
     if (socket.destroyed) return;
-    const ok = socket.write(JSON.stringify(msg) + '\n');
+    // A reply is one line of at most MAX_MESSAGE_BYTES, newline included. An upstream reply that was
+    // accepted at the limit, or that grows when re-serialised (1e20 is written out in full), would
+    // otherwise trip the slow-reader cap below and drop the connection with no answer (PF-17 f).
+    let line = JSON.stringify(msg) + '\n';
+    if (Buffer.byteLength(line, 'utf8') > MAX_MESSAGE_BYTES) {
+      line = JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: 'Response exceeds the proxy byte limit' }, id: msg.id ?? null }) + '\n';
+    }
+    const ok = socket.write(line);
     // Backpressure: a client that does not read its responses must not grow the outbound buffer without
     // bound (slow-reader memory-exhaustion DoS). If the socket's write buffer is backed up past the cap,
     // drop the connection rather than accumulate.

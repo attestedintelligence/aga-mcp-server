@@ -1,6 +1,6 @@
 # Threat boundary and current limitations
 
-Updated October 3, 2026 for reference runtime 3.6.6. Documentation-only releases 3.6.3 and 3.6.4 retain the earlier runtime behavior. The README preserves thirteen historical cases; this table gives the current disposition, retaining the 3.6.5 security controls. Qualification of a reference implementation does not approve a deployment or establish independent certification.
+Updated for reference runtime 4.0.0 (released 2026-12-08); `CHANGELOG.md` lists what it changed from 3.6.7. Version 3.6.7, published December 4, 2026, made the changes (a bounded CLI control-channel download, staged CLI exports, detached receipts from the ledger API and the retired automatic adapter changes) described in DEPLOYMENT.md, which left each disposition as it was for 3.6.6. The rows and lines below that name 4.0.0 or 3.0.0 say what those versions change. Documentation-only releases 3.6.3 and 3.6.4 retain the earlier runtime behavior. The README preserves thirteen historical cases; this table gives the current disposition, retaining the 3.6.5 security controls. Qualification of a reference implementation does not approve a deployment or establish independent certification.
 
 ## 1. What verification establishes
 
@@ -10,7 +10,7 @@ For the presented receipt set, verification checks signatures, hash links, Merkl
 
 Each signed receipt's `policy_reference` is the policy value to inspect. `aga-proxy` records the SHA-256 of its canonical policy JSON; the separate `aga-mcp-server` path uses an empty value. Unsigned envelope fields, including `bundle_id`, `schema_version`, envelope `policy_reference` and `offline_capable`, are not authenticated policy or identity evidence.
 
-The JavaScript CLI, Python SDK, library verifier and hybrid reference implementations have different supported profiles and edge-case behavior. The published `aga-verify` CLI checks the classical profile. Do not substitute one implementation for another without checking its profile, key-pin handling and result fields.
+The JavaScript CLI, Python SDK, library verifier and hybrid reference implementations have different supported profiles and edge-case behavior. `aga-verify` 3.0.0 checks the classical profile and, on Node.js 24.6.0 or later, the composite; 2.2.3 and earlier check only the classical profile. Do not substitute one implementation for another without checking its profile, key-pin handling and result fields.
 
 ## 2. Maintenance requirements
 
@@ -26,7 +26,7 @@ For new governed tools, verify the actual request path, policy decision, receipt
 | 2 | Stdio IDs are remapped and replies remain owned by the originating request. Duplicate in-flight IDs within one client are refused. This is not complete MCP session support. |
 | 3 | No implicit signing-variable inheritance; explicit gateway-key variables are refused. Same-account filesystem and network access remain. |
 | 4 | The HTTP upstream mode does not implement MCP Streamable HTTP. |
-| 5 | Proxy transport and policy-file JSON reject repeated decoded member names. Other verifier parsers retain their own documented behavior; the library receives parsed objects. |
+| 5 | Proxy transport and policy-file JSON reject repeated decoded member names. Other verifier parsers retain their own documented behavior; the library receives parsed objects. From 4.0.0, `aga-proxy verify` and `verifySepBundleText` also fail a bundle that repeats a member name (`VERIFICATION_RULE.md`); `verify_bundle_offline` does so only when given the bundle as text. |
 | 6 | Ambiguous request JSON is refused before HTTP or stdio forwarding. Refused syntax is not treated as an attributable tool decision. |
 | 7 | Missing/invalid tool names and uncanonicalizable arguments have denied receipts and responses. Invalid syntax, oversized frames and connection/resource refusals need not yield a receipt; no complete request capture is claimed. |
 | 8 | Framing preserves UTF-8 byte splits and refuses malformed UTF-8. This does not prove arbitrary downstream protocol compatibility. |
@@ -44,7 +44,7 @@ Additional boundaries:
 - The default policy profile is permissive. Only covered `tools/call` traffic is policy-evaluated; other methods have passthrough or unrecorded paths. The CLI does not expose the library's `denyMethods` option.
 - In MCP server mode, the governed client can re-attest its baseline and lift a lifecycle block without that call appearing in the exported bundle. Measurement and lifecycle events are not interchangeable with exported tool-call receipts.
 - The live ledger is volatile. Retention, restart behavior, an independent witness, trusted time and freshness checks require separate arrangements.
-- Standalone aga-verify 2.2.3 refuses malformed supplied API keys and missing, malformed, repeated or unknown CLI options. Runtime 3.6.5 independently fails malformed supplied expected keys. Omission remains integrity-only. Older versions and other implementations can downgrade some malformed inputs; check the exact verifier and issuer-match result. Signed format bytes and historical specifications remain unchanged.
+- Standalone aga-verify 2.2.3 refuses malformed supplied API keys and missing, malformed, repeated or unknown CLI options. Runtime 3.6.5 independently fails malformed supplied expected keys. From 3.0.0 and 4.0.0, both apply `VERIFICATION_RULE.md`: a supplied key is judged against the bundle's suite once the bundle is read, and a malformed one is FAILED (exit 1). Omission remains integrity-only. Older versions and other implementations can downgrade some malformed inputs; check the exact verifier and issuer-match result. Signed format bytes and historical specifications remain unchanged.
 - The record does not prevent jailbreaks, infrastructure compromise, signing-key theft or actions outside the recorded boundary. It does not certify compliance or establish court, regulator or customer acceptance.
 
 ## 4. Historical test evidence

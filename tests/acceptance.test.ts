@@ -741,7 +741,7 @@ describe('Group 6: Policy-Gated Disclosure', () => {
         { claim_id: 'data.moderate', sensitivity: 'S2_MODERATE' as const, substitutes: ['data.low'], inference_risks: [], permitted_modes: ['REVEAL_MIN' as const, 'REVEAL_FULL' as const] },
         { claim_id: 'data.high', sensitivity: 'S3_HIGH' as const, substitutes: ['data.moderate', 'data.low'], inference_risks: [], permitted_modes: [] },
         { claim_id: 'data.critical', sensitivity: 'S4_CRITICAL' as const, substitutes: ['data.moderate', 'data.low'], inference_risks: [], permitted_modes: [] },
-        { claim_id: 'data.inferred', sensitivity: 'S2_MODERATE' as const, substitutes: [], inference_risks: ['data.critical'], permitted_modes: ['REVEAL_FULL'] },
+        { claim_id: 'data.inferred', sensitivity: 'S2_MODERATE' as const, substitutes: [], inference_risks: ['data.critical'], permitted_modes: ['REVEAL_FULL' as const] },
       ],
       substitution_rules: [],
     };
@@ -906,7 +906,7 @@ describe('Group 6: Policy-Gated Disclosure', () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describe('Group 7: NIST Extension Capabilities', () => {
-  it('7.1 [NCCoE 6]: Behavioral drift - clean invocation', () => {
+  it('7.1: Behavioral drift - clean invocation', () => {
     const monitor = new BehavioralMonitor();
     monitor.setBaseline({
       permitted_tools: ['read', 'write', 'log'],
@@ -921,7 +921,7 @@ describe('Group 7: NIST Extension Capabilities', () => {
     expect(m.invocations.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('7.2 [NCCoE 6]: Behavioral drift - unauthorized tool', () => {
+  it('7.2: Behavioral drift - unauthorized tool', () => {
     const monitor = new BehavioralMonitor();
     monitor.setBaseline({
       permitted_tools: ['read', 'write'],
@@ -955,7 +955,7 @@ describe('Group 7: NIST Extension Capabilities', () => {
     expect(rateViolation!.type).toBe('RATE_EXCEEDED');
   });
 
-  it('7.4 [NCCoE 6]: Behavioral drift - forbidden sequence', () => {
+  it('7.4: Behavioral drift - forbidden sequence', () => {
     const monitor = new BehavioralMonitor();
     monitor.setBaseline({
       permitted_tools: ['delete'],
@@ -971,7 +971,7 @@ describe('Group 7: NIST Extension Capabilities', () => {
     expect(m.violations.some(v => v.type === 'FORBIDDEN_SEQUENCE')).toBe(true);
   });
 
-  it('7.5 [NCCoE 6]: Behavioral drift event in chain', () => {
+  it('7.5: Behavioral drift event in chain', () => {
     const chainKP = generateKeyPair();
     const genesis = createGenesisEvent(chainKP, sha256Str('spec'));
 
@@ -996,7 +996,7 @@ describe('Group 7: NIST Extension Capabilities', () => {
     expect(payload.behavioral_hash).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('7.6 [NCCoE 4]: Delegation - scope diminishment', () => {
+  it('7.6: Delegation - scope diminishment', () => {
     const { artifact, issuerKP } = makeTestInfra();
 
     const result = deriveArtifact(artifact, {
@@ -1015,7 +1015,7 @@ describe('Group 7: NIST Extension Capabilities', () => {
     expect(validation.errors).toHaveLength(0);
   });
 
-  it('7.7 [NCCoE 4]: Delegation - scope exceeding parent rejected', () => {
+  it('7.7: Delegation - scope exceeding parent rejected', () => {
     const { artifact, issuerKP } = makeTestInfra();
 
     const result = deriveArtifact(artifact, {
@@ -1029,7 +1029,7 @@ describe('Group 7: NIST Extension Capabilities', () => {
     expect(result.error).toContain('Cannot expand scope');
   });
 
-  it('7.8 [NCCoE 4]: Delegation - TTL constraint', () => {
+  it('7.8: Delegation - TTL constraint', () => {
     const kp = generateKeyPair();
     const content = 'content';
     const meta = { filename: 'test.bin' };
@@ -1064,7 +1064,7 @@ describe('Group 7: NIST Extension Capabilities', () => {
     // If parent already expired, delegation fails
   });
 
-  it('7.9 [NCCoE 4]: Delegation - chain event', () => {
+  it('7.9: Delegation - chain event', () => {
     const { artifact, issuerKP } = makeTestInfra();
     const chainKP = generateKeyPair();
     const genesis = createGenesisEvent(chainKP, sha256Str('spec'));
@@ -1090,7 +1090,7 @@ describe('Group 7: NIST Extension Capabilities', () => {
     expect(payload.child_artifact_hash).toBeTruthy();
   });
 
-  it('7.10 [NCCoE 3]: Key rotation', () => {
+  it('7.10: Key rotation', () => {
     const chainKP = generateKeyPair();
     const genesis = createGenesisEvent(chainKP, sha256Str('spec'));
 
@@ -1110,7 +1110,7 @@ describe('Group 7: NIST Extension Capabilities', () => {
     expect(payload.keypair_type).toBe('portal');
   });
 
-  it('7.11 [NCCoE 3]: Key rotation transition period', () => {
+  it('7.11: Key rotation transition period', () => {
     const oldKP = generateKeyPair();
     const { oldKeyPair, newKeyPair } = rotateKeyPair(oldKP);
 
@@ -1273,7 +1273,7 @@ describe('Group 8: End-to-End Scenarios', () => {
     expect(integrity.valid).toBe(true);
   });
 
-  it('8.3 [NCCoE 7]: AI Agent - Complete lab demo', () => {
+  it('8.3: AI Agent - Complete lab demo', () => {
     const result = runAiAgentScenario();
 
     expect(verifyEvidenceBundle(JSON.stringify(result.sepBundle), result.sepBundle.public_key).verdict).toBe('VERIFIED');

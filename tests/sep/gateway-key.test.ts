@@ -107,6 +107,16 @@ describe('B4: resolveGatewaySigner — one key contract for both bins', () => {
     expect(resolved.source).toBe('AGA_GATEWAY_KEY');
   });
 
+  it('an INVALID AGA_GATEWAY_KEY falls back to an ephemeral key even when a VALID key file is also set (PF-16, pinned)', () => {
+    // The file is not tried after the variable fails. Documented in DEPLOYMENT.md; whether a
+    // configured key that cannot be used should stop the process instead is an open question.
+    const p = keyFile(OTHER_HEX);
+    const { resolved, warnings } = resolveWith({ AGA_GATEWAY_KEY: 'not-a-64-hex-seed', AGA_GATEWAY_KEY_FILE: p });
+    expect(resolved.source).toBe('ephemeral-after-error');
+    expect(resolved.signer.publicKeyHex).not.toBe(OTHER_PUB);
+    expect(warnings[0]).toContain('AGA_GATEWAY_KEY');
+  });
+
   it('an INVALID AGA_GATEWAY_KEY warns and falls back — it does not throw and does not exit', () => {
     const { resolved, warnings } = resolveWith({ AGA_GATEWAY_KEY: 'not-a-64-hex-seed' });
     expect(resolved.ephemeral).toBe(true);

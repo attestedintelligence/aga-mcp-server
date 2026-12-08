@@ -1,10 +1,12 @@
 /**
  * Constrained Sub-Agent Delegation.
- * NCCoE filing: "Scope can only diminish through delegation, never expand."
+ * A child's triggers, measurement types and TTL cannot exceed its parent's (see below for what that
+ * does and does not bound).
  *
  * Primary agent's portal issues a derived artifact to secondary agent:
  * - TTL <= parent's remaining TTL
- * - Scope can only diminish, never expand
+ * - The child's enforcement triggers and measurement types are a subset of the parent's. A smaller
+ *   set is weaker enforcement, not narrower authority: a child may drop every trigger.
  * - Secondary's genesis links to parent's chain
  */
 import { generateArtifact, hashArtifact } from './artifact.js';
@@ -38,7 +40,8 @@ export interface DelegationResult {
 
 /**
  * Derive a constrained artifact from a parent artifact.
- * Key rule: scope can only diminish, never expand.
+ * Key rule: the child's trigger and measurement sets are subsets of the parent's, and its TTL is
+ * a finite number of seconds clamped to the parent's remaining TTL.
  */
 export function deriveArtifact(
   parentArtifact: PolicyArtifact,
@@ -57,6 +60,11 @@ export function deriveArtifact(
   const parentExpiresMs = parentIssuedMs + (parentArtifact.enforcement_parameters.ttl_seconds * 1000);
   const remainingMs = parentExpiresMs - Date.now();
   const remainingSeconds = Math.max(0, Math.floor(remainingMs / 1000));
+
+  // A non-finite TTL fails closed: Math.min(NaN, x) is NaN and NaN <= 0 is false.
+  if (!Number.isFinite(request.requested_ttl_seconds) || !Number.isFinite(remainingMs)) {
+    return { success: false, parent_artifact_hash: parentHash, error: 'TTL must be a finite number of seconds' };
+  }
 
   // Clamp child TTL to parent remaining
   const effectiveTTL = Math.min(request.requested_ttl_seconds, remainingSeconds);
@@ -116,6 +124,8 @@ export function deriveArtifact(
 
 /**
  * Validate that a child artifact is a valid delegation of a parent.
+ * Compares the scope fields and the subject only. It does not verify either artifact's signature,
+ * the child's signer, its metadata hash or its absolute expiry.
  */
 export function validateDelegation(parent: PolicyArtifact, child: PolicyArtifact): { valid: boolean; errors: string[] } {
   const errors: string[] = [];

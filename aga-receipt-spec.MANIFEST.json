@@ -3,12 +3,12 @@
   "synced_at": "2026-09-25",
   "authority_repo": "aga-receipt-spec (private)",
   "authority_commit": "5436bba1a1c1e9b5077301a37e87389db653a10a",
-  "note": "pinned from the current vendored bytes (freeze-what-ships); authority drift, if any, is recorded by --report, not resolved by this pin",
+  "note": "verify/verify-sep.mjs, verify/verify.go, verify/v2/verify-v2.go, schema/evidence-bundle.schema.json, schema/validate.py and README.md re-pinned from the vendored bytes on 2026-12-04 (T1.2: the three verifiers apply VERIFICATION_RULE.md and verify ML-DSA-65+Ed25519-SHA256-JCS, through node:crypto, the Go 1.27 standard library crypto/mldsa and CIRCL respectively; the schema allows schema_version 1.0 and 2.0, as rule section 3 registers both, and the validator's unregistered-version case uses 3.0; the README names Go 1.27 for verify.go); the three verifiers re-pinned again the same day for the section 8 cures (an unpaired surrogate escape is FAILED in all three, and verify-sep.mjs treats a null pin as malformed); the authority repo does not have these changes yet, so authority drift is expected and is recorded by --report, not resolved by this pin; verify/verify-sep.mjs, verify/verify.go and verify/v2/verify-v2.go re-pinned from the vendored bytes on 2026-12-05 for the verifier hardening (canonical Merkle tree, typed signed members, the envelope's members, exit 4 for a pin of another suite, the all-zero t1 refusal, the command-line contract, RFC 8785 strings and UTF-16 key order in Go, the number rule in verify-v2.go, typed reads and the 32-bit range check in Go), and their unit tests verify/verify_test.go and verify/v2/verify_v2_test.go pinned for the first time; the authority repo does not have these changes yet, so authority drift is expected; verify/verify_test.go and verify/v2/verify_v2_test.go re-pinned on 2026-12-05 for the tests of the all-zero t1 refusal inside each composite signature check; verify/verify-sep.mjs, verify/verify.go and verify/v2/verify-v2.go re-pinned on 2026-12-05: the metadata line on an unreadable bundle and the unambiguous_json step on bytes that are not UTF-8; verify/verify-sep.mjs re-pinned on 2026-12-05: member-name surrogate check in canon and the realpath entry test; verify/verify-sep.mjs, verify.go, verify_test.go, v2/verify-v2.go and v2/verify_v2_test.go re-pinned on 2026-12-05 for version 2 of the rule: suite class hybrid and the allow-list shorthand hybrid-only; verify/verify-sep.mjs, verify/verify.go and verify/v2/verify-v2.go re-pinned on 2026-12-05: the number floor raises its own error type, and step 4 reports it as the structural failure it follows, so that verifier_exception is left to any other error",
   "files": {
     "aga-receipt-spec/.gitignore": "5f9a14fe0b83d4693464d0ac4036fe7abcab8e573890b05df52d21be568bf510",
     "aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md": "cdcbbcba2010c7b1d92fef03fb08dc8194d8691341d771cb5e3d9b065e866858",
     "aga-receipt-spec/LICENSE": "44a5833859b46a88f39a11df29d60cfd261b196eb26e186c71bbfa4f15c8a7bd",
-    "aga-receipt-spec/README.md": "35a33e2ff17d333d58cb68725e668083b9f7bf771082671b0d02664009042931",
+    "aga-receipt-spec/README.md": "d69c33d0b193e0759c80b11af3baf868a59dee0ae142ec9515c2d476bbe3e18f",
     "aga-receipt-spec/examples/bundle.json": "6f9916eb0970393913fd1533cf12bd16aa4b3eeedf4b0c06f89e23b90d78364b",
     "aga-receipt-spec/examples/chain.json": "f2b7b6d9b77f40101596d4bc58741414275f82628e670301b067eca4d2428407",
     "aga-receipt-spec/examples/passthrough_denied.json": "5f9b9bf1ad832546626e62d6ca645790223f56a6d49264098296e296a0a9938e",
@@ -17,9 +17,9 @@
     "aga-receipt-spec/examples/receipt.json": "fbd9cf468b03fcd1a5f41d2d501c0d11ca929543b3a6a951d203a853a1363ceb",
     "aga-receipt-spec/examples/system_egress.json": "180ff953bf4ce70336e6da0679d07fc87da83c4bf9df1dcd37ad5cff36e0bd87",
     "aga-receipt-spec/examples/ts-evidence-bundle.json": "032b2373c555384a90ab4a9a3bc24b84fafae4172030ad72bb6c37d4516cdf8a",
-    "aga-receipt-spec/schema/evidence-bundle.schema.json": "d445df1eef7ecd2198005bb87035229ddac21976c757d5ae65bee175b3a0d7cf",
+    "aga-receipt-spec/schema/evidence-bundle.schema.json": "439a93a05cb2cc2d0ec0940986a879a934c931fe70d3c6e0e6bf7d40b5fa7c80",
     "aga-receipt-spec/schema/receipt.schema.json": "05e052e584bc1b68be2966cf70776ed0120c62daf60e1c71967e51ccec2eddd5",
-    "aga-receipt-spec/schema/validate.py": "10066578e11135dfd0b3e02d8dfa0d3faec34a16b90474db36041ad07a17a5da",
+    "aga-receipt-spec/schema/validate.py": "82cef905374519ee09ea20a5c8a64436a4d921f30fad68223cec4e57944021df",
     "aga-receipt-spec/spec.md": "93300f3cce69e3ea2c611feafeadff4bec566a81753af83bc449440f945d689e",
     "aga-receipt-spec/vectors/aga_evidence_bundle_vectors.json": "c7808278d8378665387f7860cb9bc3378684108f0d5593dd71d66469bf44c71a",
     "aga-receipt-spec/vectors/aga_test_vectors.json": "00ef291af040046c813fb1a1b99774c9072809a250856d7dc1aaa3441851c142",
@@ -28,9 +28,11 @@
     "aga-receipt-spec/verify/conformance.test.mjs": "b9072643f1458cfcb6d31152339fd3989cdcd12d2b7d20be3f888f1942b90712",
     "aga-receipt-spec/verify/v2/go.mod": "47347d890ee22d8472cdca328afd36b2ce7e829eceb739309e95bce57f417228",
     "aga-receipt-spec/verify/v2/go.sum": "63cb5d0ce0c0a0a358413663972b5256492e8afc046f2df8749d3346059ba3a6",
-    "aga-receipt-spec/verify/v2/verify-v2.go": "d9a33f393cd5dfb0c31bfc527338f6db4afe440293d5475c78a5d570c4c7e77a",
-    "aga-receipt-spec/verify/verify-sep.mjs": "6c3dea4c8ff2306322ea47bfa4da6158f62713f504b3a916e21e74037987f617",
-    "aga-receipt-spec/verify/verify.go": "6e4e14e003a1d2b685da5cea92acf1c227d84412fbfa795e119c22500f9959fc",
-    "aga-receipt-spec/verify/verify.py": "d83ac50806d05fc56e92b70188a073973a7d81ebfbf0e40a14f57762ea790b9e"
+    "aga-receipt-spec/verify/v2/verify-v2.go": "d6883dde49e5aedb8389d0c74ab0baced0858f22c132594fd44f0a3e25e776f3",
+    "aga-receipt-spec/verify/v2/verify_v2_test.go": "7a8aff2d97116736af34f2ebe6ae4f3fa53c1610c1ae4630e42440e8c4bcc96e",
+    "aga-receipt-spec/verify/verify-sep.mjs": "d990ec9729bf190bfe759e2a69712a9a72980dd65644a85511428e48e2ce9585",
+    "aga-receipt-spec/verify/verify.go": "0e7dab05bba557d4fbfdb19d3cc54e2f3ee3b5d4cedcd47c816c2bc8384c785d",
+    "aga-receipt-spec/verify/verify.py": "d83ac50806d05fc56e92b70188a073973a7d81ebfbf0e40a14f57762ea790b9e",
+    "aga-receipt-spec/verify/verify_test.go": "5d1cdc4e206c9be564f4aef1adfec4bac3244266731f75811698adde99218d85"
   }
 }
