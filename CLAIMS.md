@@ -6,7 +6,7 @@ Every line of the statement "What signs what" in [`SECURITY.md`](SECURITY.md) ha
 
 The `claims` workflow runs this on every pull request and every push to `main` that touches these files, the anchors or the reference verifiers, and again every Monday. When a line goes false, for example after a release, the run fails until the statement is re-dated. A line rewritten or withdrawn before the statement is re-dated is named, with the day of the change, in the note above the statement in `SECURITY.md`. GitHub stops scheduled runs in a repository that has had no activity for 60 days, so the weekly run is not a guarantee on its own.
 
-To run one section by hand, run the setup first. S11 and S23 restate other sections through `requires`, which reads the results the script records, so run those two through the script.
+To run one section by hand, run the setup first. S11 and S24 rely on other sections through `requires`, which reads the results the script records, so run those two through the script.
 
 VerifyBundle's source is not public. Its sections check what VerifyBundle publishes: its pages, its published sample record and its key set.
 
@@ -21,8 +21,8 @@ npm_unpack() {
   mkdir -p "$W/$2"
   (cd "$W/$2"; npm pack --silent "$1" > /dev/null; tar -xzf ./*.tgz)
 }
-npm_unpack @attested-intelligence/aga-mcp-server@3.6.7 mcp
-npm_unpack @attested-intelligence/aga-verify@2.2.3 verify
+npm_unpack @attested-intelligence/aga-mcp-server@4.0.0 mcp
+npm_unpack @attested-intelligence/aga-verify@3.0.0 verify
 AGA_VERIFY="$W/verify/package/dist/aga-verify.mjs"
 sdist="$(curl -fsS https://pypi.org/pypi/aga-governance/0.3.2/json | python3 -c 'import json,sys; print([f["url"] for f in json.load(sys.stdin)["urls"] if f["packagetype"] == "sdist"][0])')"
 mkdir -p "$W/py"
@@ -102,13 +102,13 @@ PY
 
 ## S1
 
-> This statement covers the current releases of aga-mcp-server (3.6.7 on npm), aga-verify (2.2.3 on npm) and aga-governance (0.3.2 on PyPI), and three services the company operates in public: the reference gateway, VerifyBundle and attestedintelligence.com; earlier releases are not covered.
+> This statement covers the current releases of aga-mcp-server (4.0.0 on npm), aga-verify (3.0.0 on npm) and aga-governance (0.3.2 on PyPI), and three services the company operates in public: the reference gateway, VerifyBundle and attestedintelligence.com; earlier releases are not covered.
 
 The named versions are the ones npm's `latest` tag and PyPI's current release point to, and the three services answer.
 
 ```sh
-test "$(npm view @attested-intelligence/aga-mcp-server dist-tags.latest)" = 3.6.7
-test "$(npm view @attested-intelligence/aga-verify dist-tags.latest)" = 2.2.3
+test "$(npm view @attested-intelligence/aga-mcp-server dist-tags.latest)" = 4.0.0
+test "$(npm view @attested-intelligence/aga-verify dist-tags.latest)" = 3.0.0
 test "$(curl -fsS https://pypi.org/pypi/aga-governance/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')" = 0.3.2
 python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["gateway_id"] == "aga-demo-001"' "$W/gateway-health.json"
 curl -fsS -o /dev/null https://verifybundle.com/
@@ -152,7 +152,7 @@ PY
 
 ## S4
 
-> The two commands that aga-mcp-server 3.6.7 installs sign with Ed25519 only: each signs receipts and checkpoints under the profile `Ed25519-SHA256-JCS`, and `aga-mcp-server` also signs policy artifacts, chain events and interaction receipts with three Ed25519 keys it generates when it starts.
+> The two commands that aga-mcp-server 4.0.0 installs sign with Ed25519 only: each signs receipts and checkpoints under the profile `Ed25519-SHA256-JCS`, and `aga-mcp-server` also signs policy artifacts, chain events and interaction receipts with three Ed25519 keys it generates when it starts.
 
 The package's two commands are its two `bin` entries. Both build their receipt and checkpoint signer from the Ed25519 functions in `sep/crypto.js`. Every key pair the package generates comes from one Ed25519 function, except in the composite module; only two files call Node's signing function, both with Ed25519 keys; and only the composite module and its re-export name a composite signer. The command reads the published code; it does not run the server.
 
@@ -177,7 +177,7 @@ test "$(cd "$D"; grep -rlE 'hybridSignerFromSeeds|generateHybridSigner|signHybri
 
 > The package also contains the composite profile `ML-DSA-65+Ed25519-SHA256-JCS` (ML-DSA-65 and Ed25519 together): code that imports `@attested-intelligence/aga-mcp-server/sep` can sign with it, and `aga-proxy verify` accepts it, but neither command signs with it.
 
-`aga-proxy verify` calls `verifySepBundle` without options, so it accepts every profile in `ALL_PROFILES`. That neither command signs with the composite profile is the last check of S4. The command reads the published code; running `aga-proxy verify` would need the package's dependencies installed.
+`aga-proxy verify` calls `verifySepBundleText` with the allow-list `legacy-ok` unless `--allow` names another, and `legacy-ok` holds both profiles; the library checks a bundle against the profiles in `ALL_PROFILES` unless its caller names others. That neither command signs with the composite profile is the last check of S4. The command reads the published code; running `aga-proxy verify` would need the package's dependencies installed.
 
 ```sh
 D="$W/mcp/package/dist"
@@ -185,15 +185,17 @@ has "export const ALG_HYBRID = 'ML-DSA-65+Ed25519-SHA256-JCS';" < "$D/sep/hybrid
 python3 -c 'import json,sys; e=json.load(open(sys.argv[1]))["exports"]["./sep"]; assert e["default"] == "./dist/sep/index.js", e' "$W/mcp/package/package.json"
 has "export { verifyHybrid, verifyHybridBytes, signHybrid, signHybridBytes, hybridSignerFromSeeds, generateHybridSigner," < "$D/sep/index.js"
 has "export const ALL_PROFILES = [ALG_ED25519, ALG_HYBRID];" < "$D/sep/profiles.js"
-has "const supported = opts?.supportedProfiles ?? ALL_PROFILES;" < "$D/sep/verify.js"
-has "const result = verifySepBundle(bundle, opts.pin);" < "$D/proxy/index.js"
+has "const supported = suiteList(opts?.supportedProfiles ?? ALL_PROFILES, 'supportedProfiles');" < "$D/sep/verify.js"
+has "'legacy-ok': [ALG_ED25519, ALG_HYBRID]," < "$D/sep/verify.js"
+has "const allow = parseAllowList(opts.allow ?? 'legacy-ok');" < "$D/proxy/index.js"
+has "const result = verifySepBundleText(raw, opts.pin, { allow });" < "$D/proxy/index.js"
 ```
 
 ## S6
 
 > The reference gateway `aga-demo-001` at <https://aga-mcp-gateway.attested-intelligence.workers.dev> signs its receipts and checkpoint with `Ed25519-SHA256-JCS` under the public key its `/health` endpoint publishes; the bundle envelope around them carries no signature of its own.
 
-The live bundle labels every receipt and the checkpoint with the profile, and aga-verify 2.2.3 verifies them under the published key. The envelope has no member that holds a signature: its other members, such as `bundle_id` and `schema_version`, are covered by no signature, and aga-verify compares only `gateway_id`, `generated_at` and `merkle_root` with signed or recomputed values.
+The live bundle labels every receipt and the checkpoint with the profile, and aga-verify 3.0.0 verifies them under the published key. The envelope has no member that holds a signature: its other members, such as `bundle_id` and `schema_version`, are covered by no signature. aga-verify compares the envelope's `gateway_id`, `generated_at`, `merkle_root` and `public_key` with signed or recomputed values, and reads `algorithm` and `schema_version` to decide how to verify; it compares `bundle_id` with nothing.
 
 ```sh
 python3 - "$W/gateway-bundle.json" "$W/gateway-health.json" "$GATEWAY_KEY" <<'PY'
@@ -215,7 +217,7 @@ has 'OVERALL: VERIFIED (provenance verified)' < "$W/s6.out"
 
 > attestedintelligence.com serves two sample bundles signed with `Ed25519-SHA256-JCS` under keys that are not the reference gateway's key: a static one at `/api/demo-bundle` and `/sample-bundle.json` that names the gateway `aga-demo-001`, and a recorded `aga-proxy` run on `/boundary`.
 
-Both addresses of the static bundle serve the same bundle, and the API says it is serving the static sample. The `/boundary` page embeds its bundle and the key it pins. aga-verify 2.2.3 verifies each bundle under its own key, and neither key is the gateway's. The API can also mint bundles under a configured key; the header shows it is not doing so.
+Both addresses of the static bundle serve the same bundle, and the API says it is serving the static sample. The `/boundary` page embeds its bundle and the key it pins. aga-verify 3.0.0 verifies each bundle under its own key, and neither key is the gateway's. The API can also mint bundles under a configured key; the header shows it is not doing so.
 
 ```sh
 curl -fsS -D "$W/demo.headers" https://attestedintelligence.com/api/demo-bundle -o "$W/demo-bundle.json"
@@ -325,7 +327,7 @@ PY
 
 ## S11
 
-> Within what S1 covers, and by the company's own count, the emitters that sign with a classical algorithm alone, with no post-quantum signature beside it, are both commands of aga-mcp-server 3.6.7, its library when called with `Ed25519-SHA256-JCS`, the reference gateway, the website's sample bundles, aga-governance 0.3.2 and VerifyBundle's time service.
+> Within what S1 covers, and by the company's own count, the emitters that sign with a classical algorithm alone, with no post-quantum signature beside it, are both commands of aga-mcp-server 4.0.0, its library when called with `Ed25519-SHA256-JCS`, the reference gateway, the website's sample bundles, aga-governance 0.3.2 and VerifyBundle's time service.
 
 This line sorts the emitters of S4 to S10: the classical ones are those of S4, S6, S7, S8 and S10, and the library signs classically under the Ed25519 profile it also offers (S5). VerifyBundle's records (S9) carry ML-DSA-65 beside Ed25519. The list is complete only as far as the company's own enumeration of what it releases and operates.
 
@@ -335,26 +337,32 @@ requires S1 S4 S5 S6 S7 S8 S9 S10
 
 ## S12
 
-> aga-verify 2.2.3 implements only `Ed25519-SHA256-JCS`: it verifies the reference gateway's bundle under the published key, fails a bundle whose `algorithm` member names any other profile, and fails VerifyBundle's sample record.
+> aga-verify 3.0.0 implements `Ed25519-SHA256-JCS` and, on Node.js 24.6.0 or later, `ML-DSA-65+Ed25519-SHA256-JCS`: it verifies the reference gateway's bundle under the published key and the composite bundle of S14 under its pinned key, reports a bundle whose well-formed `algorithm` or `schema_version` it does not implement as unsupported, with exit code 3, unless a pin given for a profile it implements is not a key of that profile, and fails VerifyBundle's sample record, which has no `schema_version`.
 
-The command changes only the bundle's `algorithm` member, once to the composite profile and once to an unregistered name, and both copies fail on that member. aga-verify does not compare each receipt's `algorithm` member with the bundle's; it fails VerifyBundle's record on the bundle's member before reading its format, which aga-verify does not implement either.
+The command reads the two profile names, the two format versions and the Node.js condition in the published code, then runs it. The composite bundle is S14's, from the pinned corpus whose hash the setup checks; the workflow runs Node.js 24, whose current release provides ML-DSA. Two copies of the gateway's bundle each change one member, `algorithm` to an unregistered name and `schema_version` to a version this verifier does not implement, and aga-verify reports both as unsupported with exit code 3. VerifyBundle's record is in its own format and has no `schema_version` member; aga-verify fails it on that member, the second it reads, with exit code 1.
 
 ```sh
-grep -qxF 'var ALGORITHM = "Ed25519-SHA256-JCS";' "$AGA_VERIFY"
-has 'if (b.algorithm !== ALGORITHM) return `algorithm must be "${ALGORITHM}"`;' < "$AGA_VERIFY"
+grep -qxF 'var S1 = "Ed25519-SHA256-JCS";' "$AGA_VERIFY"
+grep -qxF 'var S2 = "ML-DSA-65+Ed25519-SHA256-JCS";' "$AGA_VERIFY"
+grep -qxF 'var FORMAT_VERSIONS = ["1.0", "2.0"];' "$AGA_VERIFY"
+has 'needs Node.js 24.6.0 or later' < "$AGA_VERIFY"
 node "$AGA_VERIFY" "$W/gateway-bundle.json" --pubkey "$GATEWAY_KEY" > "$W/s12.out"
 has 'OVERALL: VERIFIED (provenance verified)' < "$W/s12.out"
-for alg in ML-DSA-65+Ed25519-SHA256-JCS Example-Profile-1; do
-  python3 -c 'import json,sys; b=json.load(open(sys.argv[1])); b["algorithm"]=sys.argv[2]; json.dump(b, open(sys.argv[3], "w"))' "$W/gateway-bundle.json" "$alg" "$W/s12-alg.json"
+node "$AGA_VERIFY" "$W/v2.json" --pubkey "$(cat "$W/v2.pin")" > "$W/s12.out"
+has 'OVERALL: VERIFIED (provenance verified)' < "$W/s12.out"
+python3 -c 'import json,sys; b=json.load(open(sys.argv[1])); b[sys.argv[2]]=sys.argv[3]; json.dump(b, open(sys.argv[4], "w"))' "$W/gateway-bundle.json" algorithm Example-Profile-1 "$W/s12-alg.json"
+python3 -c 'import json,sys; b=json.load(open(sys.argv[1])); b[sys.argv[2]]=sys.argv[3]; json.dump(b, open(sys.argv[4], "w"))' "$W/gateway-bundle.json" schema_version 9.0 "$W/s12-fv.json"
+for f in s12-alg s12-fv; do
   rc=0
-  node "$AGA_VERIFY" "$W/s12-alg.json" --pubkey "$GATEWAY_KEY" > "$W/s12.out" 2>&1 || rc=$?
-  test "$rc" = 1
-  has 'algorithm must be "Ed25519-SHA256-JCS"' < "$W/s12.out"
+  node "$AGA_VERIFY" "$W/$f.json" --pubkey "$GATEWAY_KEY" > "$W/s12.out" 2>&1 || rc=$?
+  test "$rc" = 3
+  has 'OVERALL: UNSUPPORTED_PROFILE' < "$W/s12.out"
 done
 rc=0
 node "$AGA_VERIFY" "$W/vb-sample.json" > "$W/s12.out" 2>&1 || rc=$?
 test "$rc" = 1
-has 'algorithm must be "Ed25519-SHA256-JCS"' < "$W/s12.out"
+has 'OVERALL: FAILED' < "$W/s12.out"
+has '"schema_version" is absent or malformed' < "$W/s12.out"
 ```
 
 ## S13
@@ -429,15 +437,38 @@ test "$rc" = 3
 has 'OVERALL: UNSUPPORTED_PROFILE' < "$W/s14.out"
 ```
 
+## S22
+
+> The library of aga-mcp-server 4.0.0, and `aga-proxy verify` through it, report a bundle whose well-formed `algorithm` or `schema_version` they do not implement as unsupported, not as failed, unless a pin given for a profile they implement is not a key of that profile, and `aga-proxy verify` exits with code 3 on such a bundle.
+
+Until 2026-12-08 this line described work that was not released; aga-verify 3.0.0's part of it is in S12. The library decides in the order `VERIFICATION_RULE.md` gives: a missing or malformed `algorithm` or `schema_version` fails, a well-formed one it does not implement is unsupported, and only then does the allow-list apply. The command reads the published code; running `aga-proxy verify` would need the package's dependencies installed.
+
+```sh
+D="$W/mcp/package/dist"
+has "export const FORMAT_VERSIONS = ['1.0', '2.0'];" < "$D/sep/verify.js"
+has "UNSUPPORTED_PROFILE: this verifier does not implement suite" < "$D/sep/verify.js"
+has "if (!FORMAT_VERSIONS.includes(formatVersion)) {" < "$D/sep/verify.js"
+has "UNSUPPORTED_PROFILE: this verifier does not implement format version" < "$D/sep/verify.js"
+python3 - "$D/sep/verify.js" <<'PY'
+import sys
+source = open(sys.argv[1], encoding="utf-8").read()
+order = ["'FAILED: schema_version is absent or malformed'", "UNSUPPORTED_PROFILE: this verifier does not implement suite", "UNSUPPORTED_PROFILE: this verifier does not implement format version", "if (!allow.includes(algorithm)) {"]
+at = [source.find(s) for s in order]
+assert -1 not in at and at == sorted(at), at
+PY
+has "const result = verifySepBundleText(raw, opts.pin, { allow });" < "$D/proxy/index.js"
+has ": result.verdict === 'UNSUPPORTED_PROFILE' ? 3" < "$D/proxy/index.js"
+```
+
 ## S15
 
-> npm's registry signs the tarballs of aga-mcp-server 3.6.7 and aga-verify 2.2.3 with the ECDSA P-256 key `SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U`, and each of those signatures verifies.
+> npm's registry signs the tarballs of aga-mcp-server 4.0.0 and aga-verify 3.0.0 with the ECDSA P-256 key `SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U`, and each of those signatures verifies.
 
 The key comes from npm's published key set, where it has no expiry. A tarball can carry more than one registry signature under the key, and every one is checked: each covers `name@version:integrity` as npm defines it, and a changed message does not verify.
 
 ```sh
 K='SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U'
-for p in @attested-intelligence/aga-mcp-server@3.6.7 @attested-intelligence/aga-verify@2.2.3; do
+for p in @attested-intelligence/aga-mcp-server@4.0.0 @attested-intelligence/aga-verify@3.0.0; do
   npm view "$p" --json > "$W/manifest.json"
   python3 - "$W" "$K" <<'PY'
 import base64, json, sys
@@ -458,19 +489,20 @@ done
 
 ## S16
 
-> aga-mcp-server 3.6.7 carries two npm attestations, SLSA provenance signed with the ECDSA P-256 key of a Sigstore certificate and npm's publish attestation signed with the registry key of S15, and aga-verify 2.2.3 carries none.
+> aga-mcp-server 4.0.0 and aga-verify 3.0.0 each carry two npm attestations, SLSA provenance signed with the ECDSA P-256 key of a Sigstore certificate and npm's publish attestation signed with the registry key of S15.
 
-Each attestation names the tarball by its SHA-512, and each signature verifies under its key over the DSSE encoding of the attestation. The command does not check the certificate's chain to Sigstore's root or the transparency log entry; `npm audit signatures` does both.
+For each package, each attestation names the tarball by its SHA-512, and each signature verifies under its key over the DSSE encoding of the attestation. The command does not check the certificate's chain to Sigstore's root or the transparency log entry; `npm audit signatures` does both.
 
 ```sh
 K='SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U'
-curl -fsS 'https://registry.npmjs.org/-/npm/v1/attestations/@attested-intelligence%2faga-mcp-server@3.6.7' -o "$W/npm-attestations.json"
-npm view @attested-intelligence/aga-mcp-server@3.6.7 dist.integrity > "$W/integrity.txt"
-python3 - "$W" "$K" <<'PY'
+for p in aga-mcp-server@4.0.0 aga-verify@3.0.0; do
+  curl -fsS "https://registry.npmjs.org/-/npm/v1/attestations/@attested-intelligence%2f$p" -o "$W/npm-attestations.json"
+  npm view "@attested-intelligence/$p" dist.integrity > "$W/integrity.txt"
+  python3 - "$W" "$K" "$p" <<'PY'
 import base64, json, sys
 sys.path.insert(0, sys.argv[1])
 import sigs
-w, keyid = sys.argv[1], sys.argv[2]
+w, keyid, package = sys.argv[1], sys.argv[2], sys.argv[3]
 SLSA = "https://slsa.dev/provenance/v1"
 PUBLISH = "https://github.com/npm/attestation/tree/main/specs/publish/v0.1"
 atts = {a["predicateType"]: a["bundle"] for a in json.load(open(w + "/npm-attestations.json"))["attestations"]}
@@ -487,11 +519,12 @@ for kind, bundle in atts.items():
     env = bundle["dsseEnvelope"]
     body = base64.b64decode(env["payload"])
     subject = json.loads(body)["subject"]
-    assert subject == [{"name": "pkg:npm/%40attested-intelligence/aga-mcp-server@3.6.7", "digest": {"sha512": digest}}], subject
+    assert subject == [{"name": "pkg:npm/%40attested-intelligence/" + package, "digest": {"sha512": digest}}], subject
     assert len(env["signatures"]) == 1
-    sigs.checked("ecdsa", keys[kind], sigs.pae(env["payloadType"], body), base64.b64decode(env["signatures"][0]["sig"]), kind)
+    sigs.checked("ecdsa", keys[kind], sigs.pae(env["payloadType"], body), base64.b64decode(env["signatures"][0]["sig"]), package + " " + kind)
+print(package, "carries both attestations, and each verifies")
 PY
-test "$(curl -s -o /dev/null -w '%{http_code}' 'https://registry.npmjs.org/-/npm/v1/attestations/@attested-intelligence%2faga-verify@2.2.3')" = 404
+done
 ```
 
 ## S17
@@ -594,67 +627,40 @@ grep -qxF '        os: [ubuntu-latest, macos-latest]' .github/workflows/claims.y
 grep -qxF '          ln -s /usr/bin/openssl "$RUNNER_TEMP/system-openssl/openssl"' .github/workflows/claims.yml
 ```
 
-## S22
-
-> aga-verify gains the composite profile (where the Node.js runtime provides ML-DSA), and aga-verify and the aga-mcp-server library report a well-formed profile name or bundle `schema_version` they do not implement as unsupported, not as failed; today aga-verify 2.2.3 reports a bundle under the composite profile as failed.
-
-This line describes work that is not released, so its command checks only the clause about today: aga-verify 2.2.3 fails the valid composite bundle of S14 on its `algorithm` member. The reference verifiers this line named until T1.2 merged are now in S14. When the new aga-verify is released, S1 fails until this statement is re-dated; S12's command reads aga-verify 2.2.3, so it keeps passing.
-
-```sh
-rc=0
-node "$AGA_VERIFY" "$W/v2.json" > "$W/s22.out" 2>&1 || rc=$?
-test "$rc" = 1
-has 'OVERALL: FAILED' < "$W/s22.out"
-has 'algorithm must be "Ed25519-SHA256-JCS"' < "$W/s22.out"
-```
-
-## S23
-
-> The two commands of aga-mcp-server and the reference gateway keep their default signature until the verifiers named in S22 are released, and the verifier in aga-governance is not among those verifiers; today all three sign with `Ed25519-SHA256-JCS`.
-
-This line describes work that is not released, so its command checks only the clause about today, which S4 and S6 establish.
-
-```sh
-requires S4 S6
-```
-
 ## S24
 
-> Checkpoints gain the previous checkpoint's digest and a sequence number under a new value of the bundle's `schema_version`, which aga-verify 2.2.3 and aga-governance 0.3.2 will report as failed, not as unsupported; today aga-mcp-server 3.6.7 writes `2.0` and the reference gateway `1.0`, neither verifier reads the member, and both fail a checkpoint with any member beyond `algorithm`, `gateway_id`, `generated_at`, `head_leaf_hash`, `leaf_count`, `merkle_root` and `signature`.
+> Checkpoints gain the previous checkpoint's digest and a sequence number under a new value of the bundle's `schema_version`; today aga-mcp-server 4.0.0 writes `2.0` and the reference gateway `1.0`, aga-verify 3.0.0 and the library of aga-mcp-server 4.0.0 implement `1.0` and `2.0` and treat any other well-formed value as S12 and S22 say, and aga-governance 0.3.2 does not read the member and fails a checkpoint with any member beyond `algorithm`, `gateway_id`, `generated_at`, `head_leaf_hash`, `leaf_count`, `merkle_root` and `signature`.
 
-This line describes work that is not released, so its command checks only the clause about today: the two values, that neither verifier's code mentions `schema_version`, and that both compare the checkpoint's members with exactly those seven. Because neither reads the version, a chained checkpoint reaches that comparison and fails there.
+This line describes work that is not released, so its command checks only the clause about today: the two values written; the two versions each JavaScript verifier implements; that aga-verify reports a copy of the gateway's bundle marked `3.0`, under the gateway's own key as pin, as unsupported with exit code 3 (the library's report is S22's); that aga-governance's verifier never mentions `schema_version`; and that it compares the checkpoint's members with exactly those seven. Because aga-governance does not read the version, a chained checkpoint reaches that comparison and fails there.
 
 ```sh
+requires S22
 has "schema_version: '2.0'," < "$W/mcp/package/dist/sep/bundle.js"
 python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["schema_version"] == "1.0"' "$W/gateway-bundle.json"
+grep -qxF 'var FORMAT_VERSIONS = ["1.0", "2.0"];' "$AGA_VERIFY"
+has "export const FORMAT_VERSIONS = ['1.0', '2.0'];" < "$W/mcp/package/dist/sep/verify.js"
+python3 -c 'import json,sys; b=json.load(open(sys.argv[1])); b["schema_version"]="3.0"; json.dump(b, open(sys.argv[2], "w"))' "$W/gateway-bundle.json" "$W/s24.json"
+rc=0
+node "$AGA_VERIFY" "$W/s24.json" --pubkey "$GATEWAY_KEY" > "$W/s24.out" 2>&1 || rc=$?
+test "$rc" = 3
+has 'OVERALL: UNSUPPORTED_PROFILE' < "$W/s24.out"
 A="$W/py/aga_governance-0.3.2/src/aga/bundle/verify.py"
 rc=0
-grep -F schema_version "$AGA_VERIFY" "$A" || rc=$?
+grep -F schema_version "$A" || rc=$?
 test "$rc" = 1
-has 'if (hasExactKeys(cp, SEP_CHECKPOINT_FIELDS)) {' < "$AGA_VERIFY"
-python3 - "$AGA_VERIFY" <<'PY'
-import re, sys
-source = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(r"var SEP_CHECKPOINT_FIELDS = \[([^\]]*)\];", source)
-assert m, "no checkpoint field list"
-fields = re.findall(r'"([a-z_]+)"', m.group(1))
-assert fields == ["algorithm", "gateway_id", "generated_at", "head_leaf_hash", "leaf_count", "merkle_root", "signature"], fields
-PY
 has 'if not _has_exact_keys(cp, _CHECKPOINT_FIELDS):' < "$A"
 has '"algorithm", "gateway_id", "generated_at", "head_leaf_hash", "leaf_count", "merkle_root", "signature",' < "$A"
 ```
 
 ## S25
 
-> `aga-proxy` gains a command that attaches an RFC 3161 token and an OpenTimestamps proof to a checkpoint, with no default authority; today aga-mcp-server 3.6.7 contains no RFC 3161 or OpenTimestamps code.
+> `aga-proxy` gains a command that attaches an RFC 3161 token and an OpenTimestamps proof to a checkpoint, with no default authority; today aga-mcp-server 4.0.0 contains no RFC 3161 or OpenTimestamps code.
 
-This line describes work that is not released, so its command checks only the clause about today: no file in the package mentions a time-stamp request or reply, RFC 3161 or OpenTimestamps.
+This line describes work that is not released, so its command checks only the clause about today: no file in the package mentions a time-stamp request or reply, RFC 3161 or OpenTimestamps, except the package's `SECURITY.md`, which carries this repository's statement and so names both.
 
 ```sh
-test -d "$W/mcp/package"
-rc=0
-grep -rliE 'timestamp-query|timestamp-reply|rfc ?3161|opentimestamps' "$W/mcp/package" || rc=$?
-test "$rc" = 1
+test -d "$W/mcp/package/dist"
+test "$(cd "$W/mcp/package"; grep -rliE 'timestamp-query|timestamp-reply|rfc ?3161|opentimestamps' . | sort | tr '\n' ' ')" = "./SECURITY.md "
 ```
 
 ## S26
