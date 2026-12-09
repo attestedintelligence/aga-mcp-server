@@ -74,6 +74,19 @@ describe('verifyChainIntegrity: signatures, genesis and sequence', () => {
     expect(verifyChainIntegrity(events).valid).toBe(false);
   });
 
+  it('an event whose sequence number skips is refused, though signed by the chain key', () => {
+    const g = createGenesisEvent(kp, spec);
+    // appendEvent numbers from prev.sequence_number + 1 and links to prev.leaf_hash, so this
+    // event links to the genesis event and carries sequence number 5.
+    const skipped = appendEvent('ATTESTATION', { idx: 1 }, { ...g, sequence_number: 4 }, kp);
+    const chain = [g, skipped];
+    expect(skipped.sequence_number).toBe(5);
+    expect(hashesAndLinksHold(chain)).toBe(true); // control
+    const r = verifyChainIntegrity(chain);
+    expect(r.valid).toBe(false);
+    expect(r.brokenAt).toBe(5);
+  });
+
   it('an empty chain and a missing signature are refused', () => {
     expect(verifyChainIntegrity([]).valid).toBe(false);
     const events = chainOf(kp, 1);
