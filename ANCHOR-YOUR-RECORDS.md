@@ -2,7 +2,7 @@
 
 A record from AGA or VerifyBundle is signed, and today every such signature rests on Ed25519, alone or beside ML-DSA-65 (see the statement in [`SECURITY.md`](SECURITY.md)). A signature shows who signed. It does not fix when, and if its algorithm is broken later, a forger could make a new record that looks just as valid. Anchoring gets third parties to attest now that the exact bytes of your file existed, so a record anchored before a break stays distinguishable from one forged after it.
 
-This procedure uses stock tools: OpenSSL (or LibreSSL, as macOS ships it), curl, CPython 3.11 or later and the OpenTimestamps reference client. It needs no account and no Attested Intelligence key. The commands are for a POSIX shell on Linux or macOS; on Windows, run them in WSL. This repository runs every command block from "The tools" through section 2, in order, on a sample record in its `claims` workflow: on Linux, on macOS with OpenSSL, and on macOS with the LibreSSL it ships as `/usr/bin/openssl`, so a change that breaks them fails there. The block under "A few hours later" waits on Bitcoin and is not run there.
+This procedure uses stock tools: OpenSSL 3 or later, curl, CPython 3.11 or later and the OpenTimestamps reference client. It needs no account and no Attested Intelligence key. The commands are for a POSIX shell on Linux or macOS; on Windows, run them in WSL. On macOS, put an OpenSSL from Homebrew first on your `PATH`: the LibreSSL 3.3.6 that macOS ships as `/usr/bin/openssl` failed the verify command in section 1 on a FreeTSA token on 2026-12-15, the last time this repository tried it. This repository runs every command block from "The tools" through section 2, in order, on a sample record in its `anchoring` workflow, on Linux and on macOS with OpenSSL, and schedules it every week. The block under "A few hours later" waits on Bitcoin and is not run there.
 
 ## What to anchor
 
@@ -29,7 +29,7 @@ python3 -m venv ots-venv
 python3 -m pip install --no-deps --only-binary :all: --require-hashes -r ots-requirements.txt
 ```
 
-The requirements list a hash for every wheel PyPI publishes for these versions, so pip finds a wheel it can check on Linux (x86_64 and aarch64, glibc and musl), macOS and Windows; the `claims` workflow installs it on Linux x86_64 and macOS. In a later shell, run `. ots-venv/bin/activate` again before using `ots` or the checker.
+The requirements list a hash for every wheel PyPI publishes for these versions, so pip finds a wheel it can check on Linux (x86_64 and aarch64, glibc and musl), macOS and Windows; the `anchoring` workflow installs it on Linux x86_64 and macOS. In a later shell, run `. ots-venv/bin/activate` again before using `ots` or the checker.
 
 ## 1. An RFC 3161 time-stamp token
 
