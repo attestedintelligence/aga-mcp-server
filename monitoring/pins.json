@@ -32,6 +32,6 @@
   "sample_record": "https://verifybundle.com/sample-record.vbundle",
   "sentences": {
     "S9": {"url": "https://verifybundle.com/", "text": "A new key pair signs each record in your browser using ML-DSA-65 and Ed25519."},
-    "S10": {"url": "https://verifybundle.com/standard", "text": "not an accredited timestamping authority, covering the sealed content"}
+    "S10": {"url": "https://verifybundle.com/standard", "text": "not an accredited timestamping authority"}
   }
 }
