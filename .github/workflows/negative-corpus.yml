@@ -18,6 +18,7 @@ on:
       - 'src/server.ts'
       - 'independent-verifier/**'
       - 'aga-receipt-spec/verify/**'
+      - 'scripts/measure-record.mjs'
       - 'package-lock.json'
       - '.github/workflows/negative-corpus.yml'
   push:
@@ -32,6 +33,7 @@ on:
       - 'src/server.ts'
       - 'independent-verifier/**'
       - 'aga-receipt-spec/verify/**'
+      - 'scripts/measure-record.mjs'
       - 'package-lock.json'
       - '.github/workflows/negative-corpus.yml'
   workflow_dispatch:
@@ -198,6 +200,11 @@ jobs:
         run: |
           set -euo pipefail
           npm run conformance:cross-stack-v2
+      - name: A record of 12,000 calls, how large it is and what checking it takes
+        if: matrix.node == 24
+        run: |
+          set -euo pipefail
+          node scripts/measure-record.mjs | tee -a "$GITHUB_STEP_SUMMARY"
 
   mutation:
     # The mutation job (fixtures/negative/mutate.mjs, VERIFICATION_RULE.md section 7): for one
