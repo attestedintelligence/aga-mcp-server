@@ -3,9 +3,10 @@
     python3 monitoring/self_test.py
 
 Every address is answered from a table of made-up pages, with one thing wrong at
-a time. S6, S10, S15, S16 and S17 check signatures, which made-up pages do not
-carry: each of those has its control inside the check, changed data that must not
-verify, in every run.
+a time. S6, S7 (the run on /boundary), S10, S15, S16 and S17 check signatures,
+which made-up pages do not carry: each of those has its control inside the check,
+changed data that must not verify, in every run. The control of the check of
+/boundary is itself tried here, with stand-ins for the reference verifier.
 """
 import hashlib
 import io
@@ -20,7 +21,7 @@ import check
 import statement as st
 
 PINS = {"gateway": {"gateway_id": "aga-demo-001", "public_key": "aa", "bundle_url": "gateway"},
-        "site": "site", "sample_record": "record", "sentences": {"S9": {"url": "home", "text": "signed in your browser"}}}
+        "site": "site", "boundary_key": "cc", "sample_record": "record", "sentences": {"S9": {"url": "home", "text": "signed in your browser"}}}
 SDK = {
     "receipt/model.py": 'ALGORITHM = "Ed25519-SHA256-JCS"\n',
     "receipt/generator.py": "Receipt(algorithm=ALGORITHM, tool=tool)\n",
@@ -35,11 +36,16 @@ SDK = {
 
 def bundle(key, gateway="aga-demo-001", profile=st.CLASSICAL, version="1.0"):
     return json.dumps({"schema_version": version, "algorithm": profile, "gateway_id": gateway, "public_key": key,
-                       "receipts": [{"algorithm": profile}], "checkpoint": {"algorithm": profile}})
+                       "receipts": [{"algorithm": profile, "reason": "allowed"}], "checkpoint": {"algorithm": profile}})
+
+
+def recorded(profile=st.CLASSICAL):
+    """The bundle of /boundary as that page writes it, spaced in its own way."""
+    return bundle("cc", "aga-proxy", profile).replace(": ", ":")
 
 
 def boundary(profile=st.CLASSICAL):
-    return 'const PINNED_KEY = "cc";\nconst BUNDLE  = ' + bundle("cc", "aga-proxy", profile) + ";"
+    return 'const PINNED_KEY = "cc";\nconst BUNDLE  = ' + recorded(profile) + ";"
 
 
 def record(profile=st.COMPOSITE):
@@ -80,6 +86,15 @@ def outcome(fn, *args):
     return "passed"
 
 
+def judged(verifier, pinned="cc"):
+    """What the check of /boundary makes of a verifier that answers this way."""
+    real, st.verifier_exit = st.verifier_exit, verifier
+    try:
+        return outcome(st.boundary_verifies, {**PINS, "boundary_key": pinned}, web())
+    finally:
+        st.verifier_exit = real
+
+
 def answered(*codes):
     """What check.get makes of these answers in turn, and how many of them it took."""
     left = list(codes)
@@ -117,7 +132,18 @@ def main():
         ("the gateway writes another schema_version", st.checkpoint_today, web(gateway=bundle("aa", version="2.0")), "schema_version 2.0"),
         ("the SDK's verifier reads schema_version", st.checkpoint_today, web(sdist=archive({"bundle/verify.py": "schema_version"})), "names schema_version"),
     )]
+
+    def same_text(raw, key):
+        return 0 if (raw, key) == (recorded().encode(), "cc") else 1
+
+    def same_data(raw, key):
+        return 0 if (json.loads(raw), key) == (json.loads(recorded()), "cc") else 1
+
     results += [
+        ("a verifier that accepts the text of /boundary only", judged(same_text), "passed"),
+        ("a verifier that accepts what /boundary says, however it is written", judged(same_data), "passed"),
+        ("another key is pinned for /boundary", judged(same_data, pinned="dd"), "exits 1 on the bundle on /boundary under its pinned key"),
+        ("a verifier that accepts a changed receipt", judged(lambda raw, key: 0), "control: the reference verifier exits 0"),
         ("a candidate sorts before its release", str(st.order("4.1.0-rc.1") < st.order("4.1.0") < st.order("4.10.0")), "True"),
         ("two 503 answers, then the page", str(answered(503, 503, 200)), "('passed', 3)"),
         ("three 503 answers", str(answered(503, 503, 503)), "HTTP Error 503: planted', 3)"),

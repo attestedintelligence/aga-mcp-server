@@ -1,5 +1,5 @@
 {
-  "_comment": "Expected values for monitoring/check.py and monitoring/statement.py. Measured on 2026-12-04 UTC, those from bundle_url, site, npm_registry_key, sample_record and sentences on 2026-12-23 UTC. A legitimate change (a new verifier, a rotated key, a reworded page) is made here by pull request; until then the monitor reports the drift.",
+  "_comment": "Expected values for monitoring/check.py and monitoring/statement.py. Measured on 2026-12-04 UTC, those from bundle_url, site, boundary_key, npm_registry_key, sample_record and sentences on 2026-12-23 UTC. A legitimate change (a new verifier, a rotated key, a reworded page) is made here by pull request; until then the monitor reports the drift.",
   "home_pages": [
     {"url": "https://attestedintelligence.com/", "marker": "<title>Verifiable decision records for AI agents | AGA</title>"},
     {"url": "https://verifybundle.com/", "marker": "<title>Portable file and note records"}
@@ -28,6 +28,7 @@
   "security_txt_min_days": 30,
   "publish_environment": "publish",
   "site": "https://attestedintelligence.com",
+  "boundary_key": "0399fff8aac95e58f2a7df8c7b26642969179fcd071c7db0ae6d0763f927cf5a",
   "npm_registry_key": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
   "sample_record": "https://verifybundle.com/sample-record.vbundle",
   "sentences": {

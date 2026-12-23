@@ -235,6 +235,16 @@ def verifier_exit(raw, key):
         return subprocess.run(["node", verifier, d + "/bundle.json", "--pubkey", key], capture_output=True).returncode
 
 
+def accepts_only_unchanged(raw, key, what):
+    """The reference verifier accepts these bytes under the key, and refuses them with one receipt changed."""
+    code = verifier_exit(raw, key)
+    need(code == 0, f"the reference verifier exits {code} on {what} under its pinned key")
+    b = json.loads(raw)
+    b["receipts"][0]["reason"] += "."
+    code = verifier_exit(json.dumps(b).encode(), key)
+    need(code == 1, f"control: the reference verifier exits {code} on {what} with one receipt changed")
+
+
 def gateway_bundle(pins, fetch):
     pin = pins["gateway"]
     raw = fetch(pin["bundle_url"])
@@ -244,11 +254,7 @@ def gateway_bundle(pins, fetch):
     need(b["public_key"] == health["public_key"] == pin["public_key"], "the gateway's key differs from the pin")
     need("signature" in b["checkpoint"] and all("signature" in r for r in b["receipts"]), "a receipt or the checkpoint is unsigned")
     need(not [k for k in b if "sig" in k], f"the envelope's members: {sorted(b)}")
-    code = verifier_exit(raw, pin["public_key"])
-    need(code == 0, f"the reference verifier exits {code} on the bundle under the pinned key")
-    b["receipts"][0]["reason"] += "."
-    code = verifier_exit(json.dumps(b).encode(), pin["public_key"])
-    need(code == 1, f"control: the reference verifier exits {code} on a changed receipt")
+    accepts_only_unchanged(raw, pin["public_key"], "the gateway's bundle")
     return f"{len(b['receipts'])} receipts and the checkpoint verify under the pinned key; a changed receipt does not"
 
 
@@ -257,18 +263,31 @@ def after(page, mark):
     return page.split(mark, 1)[1]
 
 
+def embedded(page):
+    """The bundle in the script of /boundary: the text as the page writes it, and what it says."""
+    text = after(page, "const BUNDLE  = ")
+    b, end = json.JSONDecoder().raw_decode(text)
+    return text[:end], b
+
+
 def site_samples(pins, fetch):
     """Reads the labels and the keys. It does not verify the signatures."""
     sample = json.loads(fetch(pins["site"] + "/sample-bundle.json"))
     need(json.loads(fetch(pins["site"] + "/api/demo-bundle")) == sample, "the two addresses serve different bundles")
     page = fetch(pins["site"] + "/boundary").decode()
-    boundary, _ = json.JSONDecoder().raw_decode(after(page, "const BUNDLE  = "))
+    _, boundary = embedded(page)
     need(after(page, 'const PINNED_KEY = "').startswith(boundary["public_key"] + '"'), "/boundary pins a key that is not its bundle's")
     need((sample["gateway_id"], boundary["gateway_id"]) == (pins["gateway"]["gateway_id"], "aga-proxy"), "a sample names another gateway")
     for where, b in (("the static sample", sample), ("/boundary", boundary)):
         need(profiles(b) == {CLASSICAL}, f"{where}: profiles {sorted(profiles(b))}")
         need(b["public_key"] != pins["gateway"]["public_key"], f"{where} is signed under the gateway's key")
     return f"both name {CLASSICAL} and keys that are not the gateway's (signatures not verified here)"
+
+
+def boundary_verifies(pins, fetch):
+    text, _ = embedded(fetch(pins["site"] + "/boundary").decode())
+    accepts_only_unchanged(text.encode(), pins["boundary_key"], "the bundle on /boundary")
+    return "the recorded run on /boundary verifies under its pinned key; a changed receipt does not"
 
 
 def sample_record(pins, fetch):
@@ -334,6 +353,7 @@ CHECKS = [
     ("S1 npm's latest versions", npm_latest),
     ("S6 the reference gateway's bundle", gateway_bundle),
     ("S7 the website's sample bundles", site_samples),
+    ("S7 the recorded run on /boundary verifies", boundary_verifies),
     ("S8 aga-governance signs with Ed25519 only", sdk_signs),
     ("S9 VerifyBundle's sample record", seal_record),
     ("S10 VerifyBundle's time attestation", time_attestation),
