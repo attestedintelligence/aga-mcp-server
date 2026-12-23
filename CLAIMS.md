@@ -148,9 +148,10 @@ The live bundle labels every receipt and the checkpoint with the profile, and th
 > attestedintelligence.com serves two sample bundles signed with `Ed25519-SHA256-JCS` under keys that are not the reference gateway's key: a static one at `/api/demo-bundle` and `/sample-bundle.json` that names the gateway `aga-demo-001`, and a recorded `aga-proxy` run on `/boundary`.
 
 Scheduled check: `monitoring/statement.py`, "S7 the website's sample bundles".
+Scheduled check: `monitoring/statement.py`, "S7 the website's static sample verifies".
 Scheduled check: `monitoring/statement.py`, "S7 the recorded run on /boundary verifies".
 
-Both addresses of the static bundle serve the same bundle, and the `/boundary` page embeds its bundle and the key it pins. The first check reads the profile labels, the gateway names and the keys, and neither key is the gateway's. The second verifies the bundle on `/boundary` under its pinned key with this repository's JavaScript reference verifier, and fails a copy with one receipt changed. The static bundle's signatures are not verified.
+Both addresses of the static bundle serve the same bundle, and the `/boundary` page embeds its bundle and the key it pins. The first check reads the profile labels, the gateway names and the keys, and neither key is the gateway's. The second and the third verify the static bundle and the one on `/boundary`, each under its pinned key with this repository's JavaScript reference verifier, and fail a copy with one receipt changed.
 
 ## S8
 

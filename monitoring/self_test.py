@@ -3,7 +3,7 @@
     python3 monitoring/self_test.py
 
 Every address is answered from a table of made-up pages, with one thing wrong at
-a time. S6, S7 (the run on /boundary), S10, S15, S16 and S17 check signatures,
+a time. S6, S7 (both of its bundles), S10, S15, S16 and S17 check signatures,
 which made-up pages do not carry: each of those has its control inside the check,
 changed data that must not verify, in every run. The control of the check of
 /boundary is itself tried here, with stand-ins for the reference verifier.

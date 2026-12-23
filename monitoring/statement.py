@@ -284,6 +284,11 @@ def site_samples(pins, fetch):
     return f"both name {CLASSICAL} and keys that are not the gateway's (signatures not verified here)"
 
 
+def site_sample_verifies(pins, fetch):
+    accepts_only_unchanged(fetch(pins["site"] + "/sample-bundle.json"), pins["sample_key"], "the static sample")
+    return "the static sample verifies under its pinned key; a changed receipt does not"
+
+
 def boundary_verifies(pins, fetch):
     text, _ = embedded(fetch(pins["site"] + "/boundary").decode())
     accepts_only_unchanged(text.encode(), pins["boundary_key"], "the bundle on /boundary")
@@ -353,6 +358,7 @@ CHECKS = [
     ("S1 npm's latest versions", npm_latest),
     ("S6 the reference gateway's bundle", gateway_bundle),
     ("S7 the website's sample bundles", site_samples),
+    ("S7 the website's static sample verifies", site_sample_verifies),
     ("S7 the recorded run on /boundary verifies", boundary_verifies),
     ("S8 aga-governance signs with Ed25519 only", sdk_signs),
     ("S9 VerifyBundle's sample record", seal_record),
