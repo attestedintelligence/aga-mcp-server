@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "description": "Verifiable decision records for AI agents: signed receipts for calls to its own governed tools.",
+  "repository": {
+    "url": "https://github.com/attestedintelligence/aga-mcp-server",
+    "source": "github",
+    "id": "1262439522"
+  },
+  "websiteUrl": "https://attestedintelligence.com",
+  "packages": [
+    {
+      "registryType": "npm",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "AGA_GATEWAY_KEY",
+          "description": "Ed25519 seed, 64 hex characters, that signs this server's evidence-bundle receipts and checkpoint, so gateway_public_key (get_server_info) is the same after a restart and can be pinned. Set in your MCP client's configuration, the seed sits inside the governed client's trust domain. Receipts are kept in memory only; save a generate_evidence_bundle result before the server stops. Invalid, or unset or empty with no AGA_GATEWAY_KEY_FILE: a new key each start, warned on stderr. When it holds a value, even an invalid one, AGA_GATEWAY_KEY_FILE is not read.",
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "AGA_GATEWAY_KEY_FILE",
+          "description": "Path to a file holding the 64-hex Ed25519 seed; read only when AGA_GATEWAY_KEY is unset or empty, with the same effect. A stdio server started by your MCP client runs as the client's OS user, so the file sits inside the governed client's trust domain. Missing, unreadable or invalid: a new key each start, warned on stderr.",
+          "format": "filepath"
+        }
+      ]
+    }
+  ]
+}
