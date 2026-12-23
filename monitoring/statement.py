@@ -1,0 +1,345 @@
+"""The lines of the statement in SECURITY.md that a clone cannot decide.
+
+monitoring/check.py runs these on a schedule beside its own checks. Each is named
+by the identifier of its line, and CLAIMS.md gives that name in the line's
+section, so scripts/check_claims.py fails when a line loses its check. A check
+takes the pins and a function that fetches a public address, and returns the
+detail to report or raises: any exception is a failed check.
+
+They need the standard library, the openssl command and, for S6, node.
+monitoring/self_test.py shows, offline, that wrong input fails them.
+"""
+import base64
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import tarfile
+import tempfile
+import textwrap
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CLASSICAL = "Ed25519-SHA256-JCS"
+COMPOSITE = "ML-DSA-65+Ed25519-SHA256-JCS"
+NPM = "https://registry.npmjs.org/"
+SLSA = "https://slsa.dev/provenance/v1"
+PUBLISH = "https://github.com/npm/attestation/tree/main/specs/publish/v0.1"
+
+
+def need(condition, why):
+    if not condition:
+        raise ValueError(why)
+
+
+# Signatures, checked with openssl. Each carries a control that must fail.
+
+def pem(der):
+    body = "\n".join(textwrap.wrap(base64.b64encode(der).decode(), 64))
+    return "-----BEGIN PUBLIC KEY-----\n" + body + "\n-----END PUBLIC KEY-----\n"
+
+
+def openssl(args, data=None):
+    return subprocess.run(["openssl"] + args, input=data, capture_output=True)
+
+
+def sigstore_key(der):
+    """The P-256 key of a certificate that names Sigstore as its issuer. The chain to Sigstore's root is not checked."""
+    text = openssl(["x509", "-inform", "DER", "-noout", "-text"], der)
+    key = openssl(["x509", "-inform", "DER", "-noout", "-pubkey"], der)
+    need(text.returncode == key.returncode == 0, "the certificate does not parse")
+    shown = text.stdout.decode()
+    # OpenSSL 3.0 prints "O = sigstore.dev", later versions "O=sigstore.dev".
+    need("NIST CURVE: P-256" in shown and re.search(r"O ?= ?sigstore\.dev", shown), "not a P-256 certificate from Sigstore")
+    return key.stdout.decode()
+
+
+def pae(payload_type, body):
+    t = payload_type.encode()
+    return b"DSSEv1 %d %s %d %s" % (len(t), t, len(body), body)
+
+
+def checked(kind, key, data, sig, what):
+    args = {
+        "ecdsa": ["dgst", "-sha256", "-verify", "@key.pem", "-signature", "@sig", "@data"],
+        "ed25519": ["pkeyutl", "-verify", "-pubin", "-inkey", "@key.pem", "-rawin", "-in", "@data", "-sigfile", "@sig"],
+    }[kind]
+
+    def verifies(message):
+        with tempfile.TemporaryDirectory() as d:
+            for name, value in (("key.pem", key.encode()), ("data", message), ("sig", sig)):
+                with open(d + "/" + name, "wb") as f:
+                    f.write(value)
+            return openssl([a.replace("@", d + "/") for a in args]).returncode == 0
+
+    need(verifies(data), what + ": the signature does not verify")
+    need(not verifies(data + b"x"), what + ": control: changed data still verifies")
+
+
+# npm
+
+def packages():
+    """The name and version of each npm package, as this repository's two package.json files give them."""
+    for path in ("package.json", "independent-verifier/package.json"):
+        with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+            p = json.load(f)
+        yield p["name"], p["version"]
+
+
+def manifest(fetch, name):
+    return json.loads(fetch(NPM + name.replace("/", "%2f") + "/latest"))
+
+
+def order(version):
+    """X.Y.Z sorts by number, and X.Y.Z-pre before X.Y.Z."""
+    core, _, pre = version.partition("-")
+    return [int(n) for n in core.split(".")], not pre, pre
+
+
+def npm_latest(pins, fetch):
+    """A version that is on main but not yet npm's latest is a release in progress; the reverse is a failure."""
+    said = []
+    for name, here in packages():
+        latest = manifest(fetch, name)["version"]
+        need(order(latest) <= order(here), f"npm's latest {name} is {latest}, newer than the {here} this repository names")
+        said.append(f"{name} {latest}" + ("" if latest == here else f" (this repository names {here}, not npm's latest yet)"))
+    return ", ".join(said)
+
+
+def registry_key(pins, fetch):
+    found = [k for k in json.loads(fetch(NPM + "-/npm/v1/keys"))["keys"] if k["keyid"] == pins["npm_registry_key"]]
+    need(len(found) == 1, f"npm publishes {len(found)} keys named {pins['npm_registry_key']}")
+    need(found[0]["keytype"] == found[0]["scheme"] == "ecdsa-sha2-nistp256" and found[0]["expires"] is None, f"npm's key changed: {found[0]}")
+    key = pem(base64.b64decode(found[0]["key"]))
+    need(b"NIST CURVE: P-256" in openssl(["pkey", "-pubin", "-noout", "-text"], key.encode()).stdout, "npm's key is not P-256")
+    return key
+
+
+def npm_signatures(pins, fetch):
+    key, said = registry_key(pins, fetch), []
+    for name, _ in packages():
+        m = manifest(fetch, name)
+        found = m["dist"]["signatures"]
+        need(found and all(s["keyid"] == pins["npm_registry_key"] for s in found), f"{name}: signatures {found}")
+        message = f"{m['name']}@{m['version']}:{m['dist']['integrity']}".encode()
+        for s in found:
+            checked("ecdsa", key, message, base64.b64decode(s["sig"]), name)
+        said.append(f"{name} {m['version']}: {len(found)}")
+    return "registry signatures that verify: " + ", ".join(said)
+
+
+def npm_attestations(pins, fetch):
+    said = []
+    for name, _ in packages():
+        m = manifest(fetch, name)
+        package = f"{m['name'].replace('@', '%40')}@{m['version']}"
+        url = f"{NPM}-/npm/v1/attestations/{m['name'].replace('/', '%2f')}@{m['version']}"
+        found = {a["predicateType"]: a["bundle"] for a in json.loads(fetch(url))["attestations"]}
+        need(sorted(found) == sorted([SLSA, PUBLISH]), f"{package} carries {sorted(found)}")
+        integrity = m["dist"]["integrity"]
+        need(integrity.startswith("sha512-"), integrity)
+        digest = base64.b64decode(integrity[len("sha512-"):]).hex()
+        need(found[PUBLISH]["verificationMaterial"]["publicKey"]["hint"] == pins["npm_registry_key"], f"{package}: another key signed the publish attestation")
+        keys = {
+            SLSA: sigstore_key(base64.b64decode(found[SLSA]["verificationMaterial"]["certificate"]["rawBytes"])),
+            PUBLISH: registry_key(pins, fetch),
+        }
+        for kind, bundle in found.items():
+            envelope = bundle["dsseEnvelope"]
+            body = base64.b64decode(envelope["payload"])
+            subject = json.loads(body)["subject"]
+            need(subject == [{"name": "pkg:npm/" + package, "digest": {"sha512": digest}}], f"{kind} names {subject}")
+            need(len(envelope["signatures"]) == 1, f"{kind} carries {len(envelope['signatures'])} signatures")
+            checked("ecdsa", keys[kind], pae(envelope["payloadType"], body), base64.b64decode(envelope["signatures"][0]["sig"]), f"{package} {kind}")
+        said.append(f"{name} {m['version']}")
+    return "provenance and publish attestation name the tarball and verify: " + ", ".join(said)
+
+
+# aga-governance on PyPI
+
+def sdk(fetch):
+    return json.loads(fetch("https://pypi.org/pypi/aga-governance/json"))
+
+
+def sdk_source(fetch):
+    """The version of the current release, and the text of each .py file in its source archive."""
+    project = sdk(fetch)
+    version = project["info"]["version"]
+    archive = [u for u in project["urls"] if u["packagetype"] == "sdist"]
+    need(len(archive) == 1, f"aga-governance {version} has {len(archive)} source archives")
+    body = fetch(archive[0]["url"])
+    need(hashlib.sha256(body).hexdigest() == archive[0]["digests"]["sha256"], "the source archive differs from the hash PyPI lists")
+    top = f"aga_governance-{version}/src/aga/"
+    with tarfile.open(fileobj=io.BytesIO(body)) as t:
+        return version, {m.name[len(top):]: t.extractfile(m).read().decode() for m in t
+                         if m.isfile() and m.name.startswith(top) and m.name.endswith(".py")}
+
+
+def holds(source, path, *texts):
+    for text in texts:
+        need(text in source[path], f"{path} does not hold: {text}")
+
+
+def sdk_signs(pins, fetch):
+    version, source = sdk_source(fetch)
+    holds(source, "receipt/model.py", f'ALGORITHM = "{CLASSICAL}"\n')
+    holds(source, "receipt/generator.py", "algorithm=ALGORITHM,")
+    holds(source, "crypto/ed25519.py", "from nacl.signing import SigningKey, VerifyKey\n")
+    signing = sorted(path for path, text in source.items() if ".sign(" in text)
+    need(signing == ["crypto/ed25519.py"], f"files that sign: {signing}")
+    libraries = {m.group(0) for text in source.values() for m in re.finditer(r"^(?:from|import) (?:nacl|cryptography|ecdsa|Crypto)[a-z.]*", text, re.M)}
+    need(libraries == {"from nacl.exceptions", "from nacl.signing"}, f"signing libraries: {sorted(libraries)}")
+    return f"aga-governance {version} signs in one file, with PyNaCl's Ed25519"
+
+
+def sdk_verifies(pins, fetch):
+    version, source = sdk_source(fetch)
+    holds(source, "bundle/verify.py", f'SUPPORTED_ALGORITHMS = ["{CLASSICAL}"]\n',
+          'if bundle.get("algorithm") not in SUPPORTED_ALGORITHMS:', f'if receipt.get("algorithm") != "{CLASSICAL}":')
+    return f"aga-governance {version} accepts {CLASSICAL} only"
+
+
+def pypi_attestations(pins, fetch):
+    project = sdk(fetch)
+    version = project["info"]["version"]
+    files = {u["filename"]: u["digests"]["sha256"] for u in project["urls"]}
+    need(len(files) == 2, f"aga-governance {version} has {len(files)} files")
+    for name, digest in files.items():
+        url = f"https://pypi.org/integrity/aga-governance/{version}/{name}/provenance"
+        bundles = json.loads(fetch(url, "application/vnd.pypi.integrity.v1+json"))["attestation_bundles"]
+        found = [a for b in bundles for a in b["attestations"]]
+        need(found, f"{name} carries no attestation")
+        for a in found:
+            body = base64.b64decode(a["envelope"]["statement"])
+            subject = json.loads(body)["subject"]
+            need(subject == [{"name": name, "digest": {"sha256": digest}}], f"{name}: the attestation names {subject}")
+            key = sigstore_key(base64.b64decode(a["verification_material"]["certificate"]))
+            checked("ecdsa", key, pae("application/vnd.in-toto+json", body), base64.b64decode(a["envelope"]["signature"]), name)
+    return f"the attestations of both files of aga-governance {version} verify"
+
+
+# The services
+
+def profiles(bundle):
+    return {bundle["algorithm"], bundle["checkpoint"]["algorithm"]} | {r["algorithm"] for r in bundle["receipts"]}
+
+
+def verifier_exit(raw, key):
+    """The exit code of this repository's JavaScript reference verifier (VERIFICATION_RULE.md, section 6)."""
+    with tempfile.TemporaryDirectory() as d:
+        with open(d + "/bundle.json", "wb") as f:
+            f.write(raw)
+        verifier = os.path.join(ROOT, "aga-receipt-spec", "verify", "verify-sep.mjs")
+        return subprocess.run(["node", verifier, d + "/bundle.json", "--pubkey", key], capture_output=True).returncode
+
+
+def gateway_bundle(pins, fetch):
+    pin = pins["gateway"]
+    raw = fetch(pin["bundle_url"])
+    b, health = json.loads(raw), json.loads(fetch(pin["url"]))
+    need(profiles(b) == {CLASSICAL}, f"profiles: {sorted(profiles(b))}")
+    need(b["gateway_id"] == b["checkpoint"]["gateway_id"] == health["gateway_id"] == pin["gateway_id"], "the gateway's name differs from the pin")
+    need(b["public_key"] == health["public_key"] == pin["public_key"], "the gateway's key differs from the pin")
+    need("signature" in b["checkpoint"] and all("signature" in r for r in b["receipts"]), "a receipt or the checkpoint is unsigned")
+    need(not [k for k in b if "sig" in k], f"the envelope's members: {sorted(b)}")
+    code = verifier_exit(raw, pin["public_key"])
+    need(code == 0, f"the reference verifier exits {code} on the bundle under the pinned key")
+    b["receipts"][0]["reason"] += "."
+    code = verifier_exit(json.dumps(b).encode(), pin["public_key"])
+    need(code == 1, f"control: the reference verifier exits {code} on a changed receipt")
+    return f"{len(b['receipts'])} receipts and the checkpoint verify under the pinned key; a changed receipt does not"
+
+
+def after(page, mark):
+    need(mark in page, f"the page no longer holds: {mark}")
+    return page.split(mark, 1)[1]
+
+
+def site_samples(pins, fetch):
+    """Reads the labels and the keys. It does not verify the signatures."""
+    sample = json.loads(fetch(pins["site"] + "/sample-bundle.json"))
+    need(json.loads(fetch(pins["site"] + "/api/demo-bundle")) == sample, "the two addresses serve different bundles")
+    page = fetch(pins["site"] + "/boundary").decode()
+    boundary, _ = json.JSONDecoder().raw_decode(after(page, "const BUNDLE  = "))
+    need(after(page, 'const PINNED_KEY = "').startswith(boundary["public_key"] + '"'), "/boundary pins a key that is not its bundle's")
+    need((sample["gateway_id"], boundary["gateway_id"]) == (pins["gateway"]["gateway_id"], "aga-proxy"), "a sample names another gateway")
+    for where, b in (("the static sample", sample), ("/boundary", boundary)):
+        need(profiles(b) == {CLASSICAL}, f"{where}: profiles {sorted(profiles(b))}")
+        need(b["public_key"] != pins["gateway"]["public_key"], f"{where} is signed under the gateway's key")
+    return f"both name {CLASSICAL} and keys that are not the gateway's (signatures not verified here)"
+
+
+def sample_record(pins, fetch):
+    return json.loads(zipfile.ZipFile(io.BytesIO(fetch(pins["sample_record"]))).read("bundle.json"))
+
+
+def says(pins, fetch, ident):
+    page = pins["sentences"][ident]
+    need(page["text"] in fetch(page["url"]).decode(), f"{page['url']} no longer says: {page['text']}")
+
+
+def seal_record(pins, fetch):
+    record, found = sample_record(pins, fetch), set()
+
+    def walk(value):
+        if isinstance(value, dict):
+            if "algorithm" in value:
+                found.add(value["algorithm"])
+            value = list(value.values())
+        if isinstance(value, list):
+            for v in value:
+                walk(v)
+
+    walk(record)
+    need(record["profile"] == "vb-seal/1" and "schema_version" not in record, "the sample record's format changed")
+    need(found == {COMPOSITE}, f"profiles: {sorted(found)}")
+    says(pins, fetch, "S9")
+    return f"the sample record is vb-seal/1, every algorithm in it is {COMPOSITE}, and the home page says how a record is signed"
+
+
+def canon(value):
+    if isinstance(value, dict):
+        return "{" + ",".join(json.dumps(k) + ":" + canon(value[k]) for k in sorted(value)) + "}"
+    need(isinstance(value, str), f"unexpected {type(value).__name__}")
+    return json.dumps(value)
+
+
+def time_attestation(pins, fetch):
+    (key,) = pins["time_keys"]["keys"]
+    (receipt,) = sample_record(pins, fetch)["receipts"]
+    u = receipt["timestamps"]["universal"]
+    need(u["kid"] == key["kid"], f"the attestation names the key {u['kid']}")
+    commit = hashlib.sha256(canon({"subject": receipt["subject"], "nonce": u["nonce"]}).encode()).hexdigest()
+    need(commit == u["commit"], "the commitment does not match the sealed subject")
+    ed25519 = pem(bytes.fromhex("302a300506032b6570032100" + key["public_key_hex"]))
+    message = canon({"kid": u["kid"], "value": u["value"], "commit": u["commit"]}).encode()
+    checked("ed25519", ed25519, message, bytes.fromhex(u["sig"]), "time attestation")
+    says(pins, fetch, "S10")
+    return f"the sample record's attestation verifies under {key['kid']}, and the standard page says what it is"
+
+
+def checkpoint_today(pins, fetch):
+    written = json.loads(fetch(pins["gateway"]["bundle_url"]))["schema_version"]
+    need(written == "1.0", f"the reference gateway writes schema_version {written}")
+    version, source = sdk_source(fetch)
+    need("schema_version" not in source["bundle/verify.py"], f"aga-governance {version}'s verifier names schema_version")
+    holds(source, "bundle/verify.py", "if not _has_exact_keys(cp, _CHECKPOINT_FIELDS):",
+          '"algorithm", "gateway_id", "generated_at", "head_leaf_hash", "leaf_count", "merkle_root", "signature",')
+    return f"the gateway writes 1.0; aga-governance {version} reads no schema_version and takes exactly seven checkpoint members"
+
+
+CHECKS = [
+    ("S1 npm's latest versions", npm_latest),
+    ("S6 the reference gateway's bundle", gateway_bundle),
+    ("S7 the website's sample bundles", site_samples),
+    ("S8 aga-governance signs with Ed25519 only", sdk_signs),
+    ("S9 VerifyBundle's sample record", seal_record),
+    ("S10 VerifyBundle's time attestation", time_attestation),
+    ("S13 aga-governance's verifier", sdk_verifies),
+    ("S15 npm's registry signatures", npm_signatures),
+    ("S16 npm's attestations", npm_attestations),
+    ("S17 PyPI's attestations", pypi_attestations),
+    ("S24 what the gateway and aga-governance do today", checkpoint_today),
+]
