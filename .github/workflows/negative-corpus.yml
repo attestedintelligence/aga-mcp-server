@@ -72,6 +72,10 @@ jobs:
           # A 32-bit build, where int has 32 bits.
           (cd aga-receipt-spec/verify && GOARCH=386 go test verify.go verify_test.go)
           (cd aga-receipt-spec/verify/v2 && GOARCH=386 go test ./...)
+      - name: The canonical form is RFC 8785, with planted faults that must fail
+        run: |
+          set -euo pipefail
+          node --test fixtures/negative/jcs-check.test.mjs
       - name: The committed vectors equal a fresh generation
         run: |
           set -euo pipefail
