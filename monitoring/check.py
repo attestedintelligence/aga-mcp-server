@@ -1,8 +1,9 @@
-"""Check the public surfaces against monitoring/pins.json (program AI-2027, task T0.8).
+"""Check the public surfaces against monitoring/pins.json, and the lines of the
+statement in SECURITY.md that a clone cannot decide (monitoring/statement.py).
 
 Standard library only, plus the gh CLI for the one GitHub question (runs waiting
-on the publish environment). Prints one line per check, writes a Markdown report,
-and exits 1 if any check fails.
+on the publish environment), and openssl and node for the statement. Prints one
+line per check, writes a Markdown report, and exits 1 if any check fails.
 
     python3 monitoring/check.py --report monitor-report.md [--force-failure]
 
@@ -10,14 +11,19 @@ and exits 1 if any check fails.
 failure reaches the owner.
 """
 import datetime as dt
+import functools
 import hashlib
+import http.client
 import json
 import os
 import socket
 import ssl
 import subprocess
 import sys
+import time
 import urllib.request
+
+import statement
 
 UA = "aga-surface-monitor (+https://github.com/attestedintelligence/aga-mcp-server)"
 NOW = dt.datetime.now(dt.timezone.utc)
@@ -25,10 +31,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 results = []
 
 
-def get(url):
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.status, r.read()
+@functools.lru_cache(maxsize=None)
+def get(url, accept=None):
+    """One answer per address and run. A lost connection, a 429 or a 5xx is asked again twice, so that a blip opens no issue."""
+    req = urllib.request.Request(url, headers={"User-Agent": UA, **({"Accept": accept} if accept else {})})
+    for wait in (5, 20, None):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, r.read()
+        except (OSError, http.client.HTTPException) as e:
+            refused = 400 <= getattr(e, "code", 0) < 500 and e.code != 429
+            if refused or wait is None:
+                raise
+            time.sleep(wait)
 
 
 def days_until(when):
@@ -138,6 +153,8 @@ def main(argv):
     for u in pins["security_txt"]:
         check(f"security.txt {u}", lambda u=u: security_txt(u, pins["security_txt_min_days"]))
     check(f"pending deployments to {pins['publish_environment']}", lambda: pending_publish(pins["publish_environment"]))
+    for name, fn in statement.CHECKS:
+        check(name, lambda fn=fn: (True, fn(pins, lambda url, accept=None: get(url, accept)[1])))
     if "--force-failure" in argv or os.environ.get("FORCE_FAILURE") == "1":
         check("forced failure", lambda: (False, "a deliberate failure, to test that an alert reaches the owner"))
     failed = [r for r in results if not r[1]]

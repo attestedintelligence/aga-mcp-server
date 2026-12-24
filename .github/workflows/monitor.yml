@@ -1,12 +1,15 @@
 name: monitor
 
-# Program AI-2027, task T0.8. Every hour, checks the public surfaces against
-# monitoring/pins.json: both home pages, the offline verifier's hash, the
-# time-key set, the gateway's health, certificate, domain and security.txt
-# expiry, and any run waiting on the publish environment. A failure opens one
+# Checks the public surfaces against monitoring/pins.json: both home pages, the
+# offline verifier's hash, the time-key set, the gateway's health, certificate,
+# domain and security.txt expiry, and any run waiting on the publish environment.
+# It also checks the lines of the statement in SECURITY.md that a clone cannot
+# decide (monitoring/statement.py): what npm and PyPI serve, the gateway's bundle,
+# the website's samples and VerifyBundle's record. A failure on main opens one
 # issue titled "Monitor failure", or comments on the open one when the set of
-# failing checks changes. GitHub pauses scheduled workflows in a public
-# repository after 60 days without activity.
+# failing checks changes; a run started by hand on another branch opens none. The
+# schedule asks for a run every hour. GitHub starts fewer, and pauses scheduled
+# workflows in a public repository after 60 days without activity.
 
 on:
   schedule:
@@ -30,7 +33,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -42,7 +45,7 @@ jobs:
           FORCE_FAILURE: ${{ inputs.force_failure && '1' || '' }}
         run: python3 monitoring/check.py --report monitor-report.md
       - name: Open the issue, or comment when the failing set changed
-        if: failure() && steps.check.outcome == 'failure'
+        if: failure() && steps.check.outcome == 'failure' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

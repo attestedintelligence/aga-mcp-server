@@ -3,25 +3,30 @@
 
 1. Every line of the statement (between the statement markers) is one sentence
    that ends in an identifier such as [S3]; headings are allowed, nothing else.
-2. CLAIMS.md has a section for every identifier and for no other, each section
-   quotes its line exactly, and each has exactly one sh block.
-3. No block uses a construct that lets a failing command pass unnoticed: an
-   && list, || without an explicit failure or `rc=$?` on its right, a bare
-   negation, `set +e` and the like, an early `exit 0` or `return`, or `export`
-   or `local` of a command substitution.
-4. The Setup block runs once, then each section's command runs with bash in its
+2. CLAIMS.md has a section for every identifier and for no other, and each
+   section quotes its line exactly. For what a clone of this repository decides
+   it has one sh block; for the rest it names a scheduled check, which must be
+   in the file it gives. A section has one, the other or both.
+3. Neither the statement nor CLAIMS.md types a release number: package.json and
+   independent-verifier/package.json hold the only ones.
+4. No block reaches outside the clone, or uses a construct that lets a failing
+   command pass unnoticed: an && list, || without an explicit failure or
+   `rc=$?` on its right, a bare negation, `set +e` and the like, an early
+   `exit 0` or `return`, or `export` or `local` of a command substitution.
+5. The Setup block runs once, then each section's command runs with bash in its
    own subshell with errexit, nounset, pipefail and inherit_errexit. A command
    passes when it exits 0. Each result is recorded so that `requires` can read
    it, and the commands run in the statement's order.
 
 Usage:
     python3 scripts/check_claims.py              # check, then run every command
-    python3 scripts/check_claims.py --check      # check only (1 to 3)
+    python3 scripts/check_claims.py --check      # check only (1 to 4)
     python3 scripts/check_claims.py --self-test  # each defect above must be caught
     python3 scripts/check_claims.py --procedure ANCHOR-YOUR-RECORDS.md
         # lint, then run that file's "sh step" blocks in order, in a new
         # directory holding independent-verifier/example-bundle.json as record.json
 """
+import json
 import os
 import re
 import shutil
@@ -50,6 +55,11 @@ SWALLOWS = (
 )
 # Checked on the line before quotes are removed, since the substitution is usually quoted.
 HIDDEN_STATUS = re.compile(r"\b(?:export|local|declare|readonly)\s+\w+=[\"']?\$\(")
+SCHEDULED = re.compile(r'^Scheduled check: `([^`]+)`, "([^"]+)"')
+OUTSIDE = re.compile(r"\b(?:curl|wget|npm|npx|pip3?|gh|git)\s|https?://|\burllib\b|\bsocket\b|-mod=mod\b")
+# X.Y.Z, alone or in a name such as pkg@X.Y.Z; not a longer dotted number, and
+# not the version of Node.js that a line asks for.
+RELEASE = re.compile(r"(?<!Node\.js )(?<![\w.])v?(\d+\.\d+\.\d+(?:-[\w.]*\w)?)(?!\.?\d)")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -137,12 +147,42 @@ def claims(text):
             raise Defect(f"section {name} has {len(blocks)} sh blocks; only one would run, so merge them")
         if blocks:
             lint(name, blocks[0])
-        parsed[name] = (quote, blocks[0] if blocks else None)
+            m = OUTSIDE.search(blocks[0])
+            if m:
+                raise Defect(f"{name} reaches outside the clone ({m.group(0).strip()}); name a scheduled check instead")
+        parsed[name] = (quote, blocks[0] if blocks else None, [m.groups() for m in map(SCHEDULED.match, body) if m])
     return parsed
+
+
+def typed_release(where, text):
+    """A release number typed by hand is false after the next release, if not today."""
+    m = RELEASE.search(text)
+    if not m:
+        return
+    named = {}
+    for path in ("package.json", "independent-verifier/package.json"):
+        with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+            named[path] = json.load(f)["version"]
+    same = [path for path, version in named.items() if version == m.group(1)]
+    raise Defect(f"{where} types the release number {m.group(1)} by hand; " + (
+        f"leave it to {same[0]}, which holds it" if same
+        else "it disagrees with " + " and ".join(f"{path} ({version})" for path, version in named.items())))
+
+
+def has_check(path, name):
+    try:
+        with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+            return any(name in line for line in f if not line.lstrip().startswith("#"))
+    except OSError:
+        return False
 
 
 def plan(security_text, claims_text):
     lines = statement(security_text)
+    # From the heading above the statement, so that the note before its lines is read too.
+    before, rest = security_text.split(BEGIN, 1)
+    typed_release("the statement", before[before.rfind("\n## ") + 1:] + rest.split(END, 1)[0])
+    typed_release("CLAIMS.md", claims_text)
     sections = claims(claims_text)
     if not (sections.get("Setup") or (None, None))[1]:
         raise Defect("CLAIMS.md needs a Setup section with an sh block")
@@ -154,12 +194,16 @@ def plan(security_text, claims_text):
     if extra:
         raise Defect("CLAIMS.md has sections the statement does not: " + ", ".join(extra))
     for ident, sentence in lines.items():
-        quote, block = sections[ident]
+        quote, block, scheduled = sections[ident]
         if quote != sentence:
             raise Defect(f"{ident}: the quote in CLAIMS.md differs from the line in SECURITY.md")
-        if not block:
-            raise Defect(f"{ident}: the section has no sh block")
-    return sections["Setup"][1], [(i, sections[i][1]) for i in lines]
+        if not block and not scheduled:
+            raise Defect(f"{ident}: the section has no sh block and names no scheduled check")
+        for path, name in scheduled:
+            if not name.startswith(ident + " ") or not has_check(path, name):
+                raise Defect(f"{ident}: {path} has no check of this line named \"{name}\"")
+    return (sections["Setup"][1], [(i, sections[i][1]) for i in lines if sections[i][1]],
+            [check for i in lines for check in sections[i][2]])
 
 
 def run(setup, rows, cwd, capture=False):
@@ -216,6 +260,15 @@ def self_test():
     def with_s1(cmd):
         return claims_doc([("S1", "Alpha holds.", cmd)])
 
+    def scheduled(name):
+        return claims_doc([]) + "\n## S1\n\n> Alpha holds.\n\n" + (f'Scheduled check: `monitoring/statement.py`, "{name}".\n' if name else "")
+
+    def says(sentence):
+        return doc([f"- {sentence} [S1]"]), claims_doc([("S1", sentence, "true")])
+
+    with open(os.path.join(ROOT, "package.json"), encoding="utf-8") as f:
+        ours = json.load(f)["version"]
+    # A third member is words the defect must be reported with, so that it is caught for that reason.
     expect_defect = {
         "a line without an identifier": (doc(["- Alpha holds. [S1]", "- Gamma has none."]), claims_doc(good[:1])),
         "two sentences on one line": (doc(["- One. Two. [S1]"]), claims_doc([("S1", "One. Two.", "true")])),
@@ -231,15 +284,36 @@ def self_test():
         "an early exit 0": (one, with_s1("exit 0\nfalse")),
         "export of a command substitution": (one, with_s1('export X="$(false)"')),
         "an && list in the setup": (one, claims_doc([good[0]], setup=SELF_SETUP + "\nfalse && true")),
+        "today's release number typed by hand": (*says(f"Alpha {ours} holds."), "leave it to package.json"),
+        "a release number that disagrees with package.json": (*says("Alpha 0.0.1 holds."), "disagrees with package.json"),
+        "a release number at the end of a sentence": (*says("Alpha holds in pkg@0.0.1-rc.2."), "disagrees with package.json"),
+        "a release number in the note above the statement": ("## Alpha\n\nReplaces 0.0.1.\n\n" + one, with_s1("true"), "the statement types"),
+        "a release number in a command": (one, with_s1("test 0.0.1 = 0.0.1"), "CLAIMS.md types"),
+        "a command that asks another server": (one, with_s1("curl -fsS https://example.com/ > page"), "outside the clone"),
+        "a line with neither a command nor a scheduled check": (one, scheduled(None), "names no scheduled check"),
+        "a scheduled check that is not in its file": (one, scheduled("S1 no such check"), "has no check"),
+        "a scheduled check of another line": (one, scheduled("S6 the reference gateway's bundle"), "has no check"),
     }
     failures = 0
-    for name, (s, c) in expect_defect.items():
+    for name, (s, c, *words) in expect_defect.items():
         try:
             plan(s, c)
             print(f"self-test FAIL: {name} was not caught")
             failures += 1
-        except Defect:
-            pass
+        except Defect as e:
+            if words and words[0] not in str(e):
+                print(f"self-test FAIL: {name} was caught for another reason: {e}")
+                failures += 1
+    expect_none = {
+        "a Node.js version, a two-part number and a longer dotted number": says("Alpha holds on Node.js 24.6.0 with format 2.0 and OID 1.2.3.4.1."),
+        "a scheduled check that is in its file": (one, scheduled("S1 npm's latest versions")),
+    }
+    for name, (s, c) in expect_none.items():
+        try:
+            plan(s, c)
+        except Defect as e:
+            print(f"self-test FAIL: {name} was reported: {e}")
+            failures += 1
     expect_rc = {
         "the good pair passes": (good, SELF_SETUP, 0, ["PASS S1", "PASS S2"]),
         "a failing command fails": ([("S1", "Alpha holds.", "false"), good[1]], SELF_SETUP, 1, ["FAIL S1", "FAIL S2"]),
@@ -251,13 +325,13 @@ def self_test():
         "a failing setup runs no command": (good, SELF_SETUP + "\nfalse", 1, ["SETUP FAILED at line "]),
     }
     for name, (rows, setup_text, want_rc, want_lines) in expect_rc.items():
-        setup, planned = plan(sec, claims_doc(rows, setup=setup_text))
+        setup, planned, _ = plan(sec, claims_doc(rows, setup=setup_text))
         rc, out = run(setup, planned, ROOT, capture=True)
         got = out.splitlines()
         if rc != want_rc or any(not any(g == w or (w.endswith(" ") and g.startswith(w)) for g in got) for w in want_lines):
             print(f"self-test FAIL: {name} (exit {rc}; output {out.splitlines()})")
             failures += 1
-    total = len(expect_defect) + len(expect_rc)
+    total = len(expect_defect) + len(expect_none) + len(expect_rc)
     if failures:
         print(f"self-test: {failures} of {total} cases misbehaved")
         return 1
@@ -297,11 +371,13 @@ def main(argv):
             security_text = f.read()
         with open(os.path.join(ROOT, "CLAIMS.md"), encoding="utf-8") as f:
             claims_text = f.read()
-        setup, rows = plan(security_text, claims_text)
-        print(f"statement: {len(rows)} lines, each with its section in CLAIMS.md")
+        setup, rows, scheduled = plan(security_text, claims_text)
+        print(f"statement: {len(statement(security_text))} lines, each with its section in CLAIMS.md", flush=True)
         if argv == ["--check"]:
             return 0
         rc, _ = run(setup, rows, ROOT)
+        for path, name in scheduled:
+            print(f"not decided here: {name} ({path})")
         print("claims: " + ("every command passes" if rc == 0 else "at least one command FAILED"))
         return rc
     except Defect as e:
