@@ -31,6 +31,14 @@ runs **only** through GitHub Actions OIDC trusted publishing (no stored token, n
      enforces it for a public repo).
 3. Deprecate superseded lines if needed: `npm deprecate "@attested-intelligence/aga-mcp-server@<range>" "<reason>"`.
 4. Verify: `npm view "@attested-intelligence/aga-mcp-server" version dist-tags` and `npm audit signatures`.
+5. Publish the MCP registry entry once npm's `latest` is the new version. Read
+   `config/mcp-registry-entry.json` against the release first, because a published entry cannot be
+   changed. Then run the **registry** workflow on `main`
+   (`gh workflow run registry.yml -R attestedintelligence/aga-mcp-server`) and approve its `publish`
+   job. A waiting run publishes the entry of its own commit: if the text has changed on `main` since,
+   reject that run and start a new one. The run takes the version from `package.json`, refuses one
+   npm does not have, and reads the registry back. The run that the version bump itself starts on
+   `main` publishes nothing, because npm does not have the version yet.
 
 ## Provenance hardening (recommended for the next release)
 

@@ -1,0 +1,154 @@
+name: registry
+
+# Keeps this package's entry in the official MCP registry (registry.modelcontextprotocol.io) in step
+# with npm. The entry's text is config/mcp-registry-entry.json; scripts/registry-entry.mjs adds the
+# names and the version from package.json.
+# The `entry` job holds no credentials. It builds the entry, has the registry's own publisher check it,
+# and compares it with npm and the registry. A pull request stops there.
+# On main, an entry the registry does not list yet goes on to the `publish` job. That job waits for
+# approval in the protected `publish` environment and signs in to the registry with the run's GitHub
+# identity (OIDC), so the repository holds no registry token. On a push, an entry already listed asks
+# for no approval.
+# A version bump reaches main before npm has the version. That run publishes nothing; start this
+# workflow by hand after the npm release.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/registry.yml
+      - config/mcp-registry-entry.json
+      - package.json
+      - scripts/registry-entry.mjs
+      - scripts/registry-entry.test.mjs
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/registry.yml
+      - config/mcp-registry-entry.json
+      - package.json
+      - scripts/registry-entry.mjs
+      - scripts/registry-entry.test.mjs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A run that may be writing to the registry is not cancelled by a newer one.
+concurrency:
+  group: registry-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # mcp-publisher v1.8.41 for Linux on amd64, release asset 907090113. The SHA-256 was computed from
+  # the download on 2026-12-23 and equals the one in the release's checksum file.
+  PUBLISHER_URL: https://github.com/modelcontextprotocol/registry/releases/download/v1.8.41/mcp-publisher_linux_amd64.tar.gz
+  PUBLISHER_SHA256: 19c312e8ca959461cdcd66dd64439a0cbfba0ba0ad546faf9ab2b69d66955821
+
+jobs:
+  entry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      state: ${{ steps.plan.outputs.state }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: The checks of the entry script, each with a wrong input that must fail
+        run: node --test scripts/registry-entry.test.mjs
+      - name: Build the entry from package.json
+        run: |
+          set -euo pipefail
+          node scripts/registry-entry.mjs build "$RUNNER_TEMP/server.json"
+          { echo '```json'; cat "$RUNNER_TEMP/server.json"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Fetch the registry's publisher, checked by hash
+        run: |
+          set -euo pipefail
+          curl -sSfL --max-time 60 -o "$RUNNER_TEMP/mcp-publisher.tgz" "$PUBLISHER_URL"
+          printf '%s  %s\n' "$PUBLISHER_SHA256" "$RUNNER_TEMP/mcp-publisher.tgz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/mcp-publisher.tgz" -C "$RUNNER_TEMP" mcp-publisher
+      - name: The publisher accepts the entry, and refuses it with a wrong version (control)
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/mcp-publisher" validate "$RUNNER_TEMP/server.json"
+          sed 's/"version": "[^"]*"/"version": "latest"/' "$RUNNER_TEMP/server.json" > "$RUNNER_TEMP/wrong.json"
+          if "$RUNNER_TEMP/mcp-publisher" validate "$RUNNER_TEMP/wrong.json" > "$RUNNER_TEMP/wrong.txt" 2>&1; then
+            echo "control FAILED: an entry whose version is \"latest\" was accepted"; exit 1
+          fi
+          cat "$RUNNER_TEMP/wrong.txt"
+          if ! grep -qF 'Validation failed with' "$RUNNER_TEMP/wrong.txt"; then
+            echo "control FAILED: the wrong entry was refused, but not by the registry's rules"; exit 1
+          fi
+          echo "control OK: the registry's rules refuse the wrong entry"
+      # A run started by hand is meant to publish, so there a version npm does not have is a failure.
+      - name: Compare with npm and the registry
+        id: plan
+        env:
+          NPM_REQUIRED: ${{ github.event_name == 'workflow_dispatch' && '--npm-required' || '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$NPM_REQUIRED" ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::only main can publish; start this workflow on main"; exit 1
+          fi
+          node scripts/registry-entry.mjs plan "$RUNNER_TEMP/server.json" $NPM_REQUIRED
+
+  publish:
+    needs: entry
+    # A run started by hand gets here even when the entry is listed, to repeat the last step.
+    if: >-
+      github.repository == 'attestedintelligence/aga-mcp-server' && github.ref == 'refs/heads/main' &&
+      (needs.entry.outputs.state == 'publish' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    # The owner approves every publication in this protected environment, which admits branch main only.
+    environment: publish
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Build the entry again, and refuse a version npm does not have
+        run: |
+          set -euo pipefail
+          node scripts/registry-entry.mjs build "$RUNNER_TEMP/server.json"
+          node scripts/registry-entry.mjs plan "$RUNNER_TEMP/server.json" --npm-required
+      - name: Fetch the registry's publisher, checked by hash
+        run: |
+          set -euo pipefail
+          curl -sSfL --max-time 60 -o "$RUNNER_TEMP/mcp-publisher.tgz" "$PUBLISHER_URL"
+          printf '%s  %s\n' "$PUBLISHER_SHA256" "$RUNNER_TEMP/mcp-publisher.tgz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/mcp-publisher.tgz" -C "$RUNNER_TEMP" mcp-publisher
+      # --skip-existing succeeds on a version already listed only if it is active and identical.
+      - name: Sign in with this run's GitHub identity, and publish
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish --skip-existing "$RUNNER_TEMP/server.json"
+      - name: Read the registry back, and compare
+        run: node scripts/registry-entry.mjs readback "$RUNNER_TEMP/server.json"
+      # 3.6.2 is the version the registry listed before 4.0.0. If the registry refuses, this step says
+      # so and does not fail: the entry above is already published. A sign-in lasts five minutes and
+      # only the publish command renews it, hence the second one. Once 3.6.2 is marked, this step can go.
+      - name: Mark 3.6.2 deprecated
+        env:
+          OLD: '3.6.2'
+          MESSAGE: 'Affected by security advisories that 4.0.0 fixes. Use 4.0.0.'
+        run: |
+          set -euo pipefail
+          marked() { node scripts/registry-entry.mjs deprecated "$OLD" "$MESSAGE"; }
+          if marked; then exit 0; fi
+          name="$(node -p 'require("./package.json").mcpName')"
+          if "$RUNNER_TEMP/mcp-publisher" login github-oidc &&
+             "$RUNNER_TEMP/mcp-publisher" status --status deprecated --message "$MESSAGE" "$name" "$OLD" &&
+             marked; then exit 0; fi
+          say="The MCP registry did not mark $OLD deprecated. The entry above is published all the same."
+          echo "::warning::$say"
+          echo "$say" >> "$GITHUB_STEP_SUMMARY"
