@@ -11,7 +11,7 @@
  *     alone denies; the record only decides whether the input is captured.
  * (a) and (c) are behaviour by design that a published sentence overstated. The tests below pin
  *     that behaviour so a change to it is deliberate; the sentence is corrected in the tool
- *     description, and a stricter delegation is the first item of the next release.
+ *     description.
  */
 import { describe, it, expect } from 'vitest';
 import { generateKeyPair } from '../../src/crypto/sign.js';
@@ -54,10 +54,18 @@ describe('PF-15 (b): non-finite TTL fails closed', () => {
     expect(isExpired(new Date().toISOString(), NaN)).toBe(true);
     expect(isExpired('not a time', 3600)).toBe(true);
   });
+  it('isExpired treats an infinite TTL, or one whose end time overflows, as expired', () => {
+    expect(isExpired(new Date().toISOString(), Infinity)).toBe(true);
+    expect(isExpired(new Date().toISOString(), Number.MAX_VALUE)).toBe(true);
+  });
   it('isWithinPeriod treats an unparseable bound as outside the period', () => {
     const now = new Date().toISOString();
     expect(isWithinPeriod(now, 'not a time')).toBe(false);
     expect(isWithinPeriod(now, '2000-01-01T00:00:00Z', 'not a time')).toBe(false);
+  });
+  it('isWithinPeriod treats an unparseable now as outside the period', () => {
+    expect(isWithinPeriod('not a time', '2000-01-01T00:00:00Z')).toBe(false);
+    expect(isWithinPeriod('not a time', '2000-01-01T00:00:00Z', '2099-01-01T00:00:00Z')).toBe(false);
   });
   it('controls: a finite TTL still derives and clamps; ordinary times behave as before', () => {
     const r = deriveArtifact(parent(kp), req(1800), kp);

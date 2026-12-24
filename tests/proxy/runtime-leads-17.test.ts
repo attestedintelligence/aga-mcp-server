@@ -29,6 +29,30 @@ function send(port: number, line: string): Promise<{ reply: Record<string, unkno
   });
 }
 
+/** Send each line on one connection, the next only after the previous reply; `between` runs before each next line. */
+function exchange(port: number, lines: string[], between: () => void): Promise<Array<Record<string, unknown>>> {
+  return new Promise((resolve, reject) => {
+    const replies: Array<Record<string, unknown>> = [];
+    let buf = Buffer.alloc(0);
+    const socket = net.createConnection({ port }, () => socket.write(lines[0] + '\n'));
+    socket.on('data', (c: Buffer) => {
+      buf = Buffer.concat([buf, c]);
+      let nl = buf.indexOf(0x0a);
+      while (nl >= 0) {
+        replies.push(JSON.parse(buf.subarray(0, nl).toString('utf8')) as Record<string, unknown>);
+        buf = buf.subarray(nl + 1);
+        if (replies.length === lines.length) { clearTimeout(t); socket.destroy(); resolve(replies); return; }
+        between();
+        socket.write(lines[replies.length] + '\n');
+        nl = buf.indexOf(0x0a);
+      }
+    });
+    socket.on('close', () => { clearTimeout(t); resolve(replies); });
+    socket.on('error', () => { /* reported through close */ });
+    const t = setTimeout(() => { socket.destroy(); reject(new Error('timeout')); }, 20000);
+  });
+}
+
 function listen(handler: http.RequestListener): Promise<{ server: http.Server; url: string }> {
   const server = http.createServer(handler);
   return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/` })));
@@ -78,6 +102,21 @@ describe('PF-17 f2: an accepted reply at the byte limit is answered, not dropped
     const { reply } = await send(port, JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'resources/read', params: { uri: 'file:///x' } }));
     expect(reply).not.toBeNull();
     expect(reply!.id).toBe(2);
+  });
+
+  it('that reply is the -32603 error, not the result, and the connection then answers another request', async () => {
+    size = MAX_MESSAGE_BYTES;
+    const replies = await exchange(port, [
+      JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'file:///x' } }),
+      JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'file:///x' } }),
+    ], () => { size = 4096; });
+    expect(replies).toHaveLength(2);
+    expect(replies[0].id).toBe(4);
+    expect(replies[0].result).toBeUndefined();
+    expect((replies[0].error as { code: number }).code).toBe(-32603);
+    expect(replies[1].id).toBe(5);
+    expect(replies[1].error).toBeUndefined();
+    expect((replies[1].result as { pad: string }).pad.length).toBeGreaterThan(0);
   });
 
   it('control: a reply well under the limit is relayed whole', async () => {
