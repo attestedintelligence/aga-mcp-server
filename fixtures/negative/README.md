@@ -10,6 +10,7 @@ Vectors for [`VERIFICATION_RULE.md`](../../VERIFICATION_RULE.md): for each case,
 | [`run.mjs`](run.mjs) | Runs every verifier's command line on every vector and writes `RESULTS.md` and `results.json`. |
 | [`component-control.mjs`](component-control.mjs) | Shows that the S2 component vectors fail a verifier that checks only one component: two copies of the JavaScript reference, each skipping one component, return VERIFIED on the vectors whose wrong component they skip. |
 | [`gate-control.mjs`](gate-control.mjs) | Shows that the gate can fail: a changed expected cell fails it and a deleted one stops the run. |
+| [`jcs-check.test.mjs`](jcs-check.test.mjs) | Compares every canonicalizer with a second implementation written from the text of RFC 8785, on the RFC's published examples, every Unicode character, member names, integers and doubles; planted faults must fail. |
 | [`mutate.mjs`](mutate.mjs) | The mutation job: for one verifier, disables each rule check in turn by a source patch, rebuilds the verifier, runs the corpus and reports which patches change no vector's verdict. |
 | [`mutants.mjs`](mutants.mjs) | Its catalogue: the rule's checks, each with its clause, and for each verifier the patch that disables each one, or the reason it has no separate code for it. |
 | [`vectors/`](vectors/) | The generated bundles, `pins.json` (the pin passed with each, or null) and `vectors.sha256`. |
