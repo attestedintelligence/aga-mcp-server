@@ -3,19 +3,26 @@
     python3 monitoring/self_test.py
 
 Every address is answered from a table of made-up pages, with one thing wrong at
-a time. S6, S7 (the run on /boundary), S10, S15, S16 and S17 check signatures,
-which made-up pages do not carry: each of those has its control inside the check,
-changed data that must not verify, in every run. The control of the check of
-/boundary is itself tried here, with stand-ins for the reference verifier.
+a time. The npm pages of S15 and S16 are signed here, with openssl and keys made
+for the run. S6, S7 (the run on /boundary), S10 and S17 check signatures too, and
+their made-up pages carry none: each of those has its control inside the check,
+changed data that must not verify, in every run. The controls of the check of
+/boundary, which S6 shares, are tried here with stand-ins for the reference
+verifier. Last, check.py must run every registered check, and fail when one fails.
 """
+import base64
+import contextlib
 import hashlib
 import io
 import json
+import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.error
 import urllib.request
 import zipfile
+from unittest import mock
 
 import check
 import statement as st
@@ -73,9 +80,89 @@ def web(npm=None, sdist=None, **changes):
              "https://pypi.org/pypi/aga-governance/json": json.dumps({"info": {"version": "1.2.3"}, "urls": [
                  {"packagetype": "sdist", "url": "archive", "digests": {"sha256": hashlib.sha256(sdist).hexdigest()}}]})}
     for name, here in st.packages():
-        pages[st.NPM + name.replace("/", "%2f") + "/latest"] = json.dumps({"version": npm or here})
+        pages[st.NPM + name.replace("/", "%2f") + "/latest"] = json.dumps({"name": name, "version": npm or here})
     pages.update(changes)
     return lambda url, accept=None: pages[url] if isinstance(pages[url], bytes) else pages[url].encode()
+
+
+def tool(*args, data=None):
+    return subprocess.run(["openssl", *args], input=data, capture_output=True, check=True).stdout
+
+
+def made_keys(d):
+    """Files in d: two P-256 keys, a certificate whose issuer is Sigstore by name, and one of which only the subject is."""
+    with open(d + "/config", "w", encoding="utf-8") as f:
+        f.write("[req]\ndistinguished_name = name\n[name]\n")
+    for name in ("npm", "sigstore"):
+        tool("ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", f"{d}/{name}.pem")
+    for cert, issuer, subject in (("right", "/O=sigstore.dev/CN=stand-in", "/CN=leaf"), ("wrong", "/O=other/CN=stand-in", "/O=sigstore.dev/CN=leaf")):
+        tool("req", "-x509", "-new", "-config", d + "/config", "-key", d + "/npm.pem", "-subj", issuer, "-out", f"{d}/{cert}-ca.pem")
+        tool("req", "-new", "-config", d + "/config", "-key", d + "/sigstore.pem", "-subj", subject, "-out", d + "/request.pem")
+        tool("x509", "-req", "-in", d + "/request.pem", "-CA", f"{d}/{cert}-ca.pem", "-CAkey", d + "/npm.pem", "-set_serial", "1",
+             "-outform", "DER", "-out", f"{d}/{cert}.der")
+
+
+def registry(d, wrong=None):
+    """npm's answers about both packages, signed with the keys in d, except for the one thing `wrong` names.
+    Returns the pins and the answers."""
+    def b64(value):
+        return base64.b64encode(value).decode()
+
+    def sign(key, message):
+        return b64(tool("dgst", "-sha256", "-sign", f"{d}/{key}.pem", data=message))
+
+    def public(key):
+        return tool("ec", "-in", f"{d}/{key}.pem", "-pubout", "-outform", "DER")
+
+    point = public("npm")[-65:]
+    fields = b"\0\0\0\x13ecdsa-sha2-nistp256" + b"\0\0\0\x08nistp256" + b"\0\0\0\x41" + point
+    keyid = "SHA256:" + b64(hashlib.sha256(fields).digest()).rstrip("=")
+    npm = "sigstore" if wrong == "key" else "npm"
+    with open(f"{d}/{'wrong' if wrong == 'issuer' else 'right'}.der", "rb") as f:
+        certificate = b64(f.read())
+    pages = {st.NPM + "-/npm/v1/keys": {"keys": [{"keyid": keyid, "keytype": "ecdsa-sha2-nistp256", "scheme": "ecdsa-sha2-nistp256",
+                                                  "expires": None, "key": b64(public(npm))}]}}
+    for name, version in st.packages():
+        says = "other" if wrong == "name" else name
+        tarball = f"{'https://planted.example/' if wrong == 'address' else st.NPM}{name}/-/x.tgz"
+        digest = hashlib.sha512(b"tarball").digest()
+        integrity = "sha512-" + b64(digest)
+        pages[st.NPM + name.replace("/", "%2f") + "/latest"] = {"name": says, "version": version, "dist": {
+            "tarball": tarball, "integrity": integrity, "signatures": [{"keyid": keyid, "sig": sign(npm, f"{says}@{version}:{integrity}".encode())}]}}
+        pages[tarball] = b"changed" if wrong == "tarball" else b"tarball"
+
+        def attestation(kind, key, material):
+            statement = json.dumps({
+                "_type": "https://planted.example/" if wrong == "type" else "https://in-toto.io/Statement/v1",
+                "predicateType": "https://planted.example/" if wrong == "predicate" else kind,
+                "subject": [{"name": f"pkg:npm/{name.replace('@', '%40')}@{version}", "digest": {"sha512": digest.hex()}}]}).encode()
+            payload = "text/plain" if wrong == "payload" else "application/vnd.in-toto+json"
+            return {"predicateType": kind, "bundle": {"verificationMaterial": material, "dsseEnvelope": {
+                "payload": b64(statement), "payloadType": payload, "signatures": [{"sig": sign(key, st.pae(payload, statement))}]}}}
+
+        both = [attestation(st.SLSA, "sigstore", {"certificate": {"rawBytes": certificate}}), attestation(st.PUBLISH, npm, {"publicKey": {"hint": keyid}})]
+        pages[f"{st.NPM}-/npm/v1/attestations/{name.replace('/', '%2f')}@{version}"] = {"attestations": both + both[:1] if wrong == "twice" else both}
+    return ({**PINS, "npm_registry_key": keyid},
+            lambda url, accept=None: pages[url] if isinstance(pages[url], bytes) else json.dumps(pages[url]).encode())
+
+
+def monitored(broken=None):
+    """What check.py's main returns when only the check named `broken` fails, and the statement's checks it ran.
+    Every check that asks another server is a stand-in here."""
+    ran = []
+
+    def stand_in(name):
+        def run(pins, fetch):
+            ran.append(name)
+            st.need(name != broken, "planted")
+            return "stand-in"
+        return name, run
+
+    outside = {name: lambda *args: (True, "stand-in") for name in
+               ("home_page", "verifier", "time_keys", "gateway", "tls", "domain", "security_txt", "pending_publish")}
+    with (mock.patch.multiple(check, results=[], **outside), mock.patch.object(st, "CHECKS", [stand_in(name) for name, _ in st.CHECKS]),
+          mock.patch.dict(check.os.environ, {"FORCE_FAILURE": ""}), contextlib.redirect_stdout(io.StringIO())):
+        return check.main([]), ran
 
 
 def outcome(fn, *args):
@@ -133,18 +220,59 @@ def main():
         ("the SDK's verifier reads schema_version", st.checkpoint_today, web(sdist=archive({"bundle/verify.py": "schema_version"})), "names schema_version"),
     )]
 
+    valid = [(json.loads(recorded()), "cc")] + [(json.loads(raw), key) for raw, key in map(st.corpus_vector, ("s1-valid-pinned", "s1-one-receipt"))]
+    receipt_wrong, checkpoint_wrong = map(st.corpus_vector, ("s1-receipt-signature-flipped", "s2-relabel-s1-ed-half-checkpoint"))
+
+    def right(raw, key):
+        return 0 if (json.loads(raw), key) in valid else 1
+
     def same_text(raw, key):
         return 0 if (raw, key) == (recorded().encode(), "cc") else 1
 
-    def same_data(raw, key):
-        return 0 if (json.loads(raw), key) == (json.loads(recorded()), "cc") else 1
+    def any_key(raw, key):
+        return 0 if json.loads(raw) in [b for b, _ in valid] else 1
+
+    def any_reason(raw, key):
+        b = json.loads(raw)
+        b["receipts"][0]["reason"] = b["receipts"][0]["reason"].rstrip(".")
+        return right(json.dumps(b), key)
 
     results += [
-        ("a verifier that accepts the text of /boundary only", judged(same_text), "passed"),
-        ("a verifier that accepts what /boundary says, however it is written", judged(same_data), "passed"),
-        ("another key is pinned for /boundary", judged(same_data, pinned="dd"), "exits 1 on the bundle on /boundary under its pinned key"),
-        ("a verifier that accepts a changed receipt", judged(lambda raw, key: 0), "control: the reference verifier exits 0"),
-        ("a candidate sorts before its release", str(st.order("4.1.0-rc.1") < st.order("4.1.0") < st.order("4.10.0")), "True"),
+        ("a verifier that accepts what the valid bundles say, however it is written", judged(right), "passed"),
+        ("a verifier that accepts the text of /boundary only", judged(same_text), "exits 1, not 0, on the bundle on /boundary written another way"),
+        ("a verifier that ignores the pinned key", judged(any_key), "exits 0, not 1, on the bundle on /boundary under another key"),
+        ("a verifier that accepts a changed receipt", judged(any_reason), "exits 0, not 1, on the bundle on /boundary with one receipt changed"),
+        ("a verifier that does not check a receipt's signature", judged(lambda raw, key: 0 if (raw, key) == receipt_wrong else right(raw, key)),
+         "exits 0, not 1, on the corpus vector s1-receipt-signature-flipped"),
+        ("a verifier that does not check the checkpoint's signature", judged(lambda raw, key: 0 if (raw, key) == checkpoint_wrong else right(raw, key)),
+         "exits 0, not 1, on the corpus vector s2-relabel-s1-ed-half-checkpoint"),
+        ("a verifier that refuses the corpus's valid vectors", judged(lambda raw, key: right(raw, key) if key == "cc" else 1),
+         "exits 1, not 0, on the corpus vector s1-valid-pinned"),
+        ("another key is pinned for /boundary", judged(right, pinned="dd"), "exits 1, not 0, on the bundle on /boundary under its pinned key"),
+    ]
+
+    with tempfile.TemporaryDirectory() as d:
+        made_keys(d)
+        results += [(f"npm's pages: {wrong or 'right'}, {fn.__name__}", outcome(fn, *registry(d, wrong)), words) for wrong, fn, words in (
+            (None, st.npm_signatures, "passed"),
+            (None, st.npm_attestations, "passed"),
+            ("key", st.npm_signatures, "the key npm publishes as"),
+            ("name", st.npm_signatures, "npm answers for other"),
+            ("address", st.npm_signatures, "the tarball is at"),
+            ("tarball", st.npm_signatures, "the tarball's hash is"),
+            ("twice", st.npm_attestations, "carries"),
+            ("predicate", st.npm_attestations, "is the label of a signed"),
+            ("payload", st.npm_attestations, "is a text/plain"),
+            ("type", st.npm_attestations, "of type https://planted.example/"),
+            ("issuer", st.npm_attestations, "not a certificate from Sigstore"),
+        )]
+
+    names = [name for name, _ in st.CHECKS]
+    results.append(("check.py runs every registered check", str(monitored() == (0, names)), "True"))
+    results += [(f"check.py fails when this check fails: {name}", str(monitored(name) == (1, names)), "True") for name in names]
+    ordered = ["4.1.0-1", "4.1.0-rc", "4.1.0-rc.2", "4.1.0-rc.10", "4.1.0-rc.beta", "4.1.0", "4.10.0"]
+    results += [
+        ("versions sort as Semantic Versioning says", str(sorted(reversed(ordered), key=st.order) == ordered), "True"),
         ("two 503 answers, then the page", str(answered(503, 503, 200)), "('passed', 3)"),
         ("three 503 answers", str(answered(503, 503, 503)), "HTTP Error 503: planted', 3)"),
         ("a 404 answer is not asked again", str(answered(404, 200)), "HTTP Error 404: planted', 1)"),

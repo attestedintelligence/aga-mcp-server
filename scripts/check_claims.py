@@ -6,10 +6,12 @@
 2. CLAIMS.md has a section for every identifier and for no other, and each
    section quotes its line exactly. For what a clone of this repository decides
    it has one sh block; for the rest it names a scheduled check, which must be
-   in the file it gives. A section has one, the other or both.
+   in the file it gives (in its CHECKS list, when that file is a Python one). A
+   section has one, the other or both.
 3. Neither the statement nor CLAIMS.md types a release number: package.json and
    independent-verifier/package.json hold the only ones.
-4. No block reaches outside the clone, or uses a construct that lets a failing
+4. No block names a tool or an address that reaches outside the clone (a first
+   check, on the words OUTSIDE lists), or uses a construct that lets a failing
    command pass unnoticed: an && list, || without an explicit failure or
    `rc=$?` on its right, a bare negation, `set +e` and the like, an early
    `exit 0` or `return`, or `export` or `local` of a command substitution.
@@ -26,6 +28,7 @@ Usage:
         # lint, then run that file's "sh step" blocks in order, in a new
         # directory holding independent-verifier/example-bundle.json as record.json
 """
+import ast
 import json
 import os
 import re
@@ -56,6 +59,9 @@ SWALLOWS = (
 # Checked on the line before quotes are removed, since the substitution is usually quoted.
 HIDDEN_STATUS = re.compile(r"\b(?:export|local|declare|readonly)\s+\w+=[\"']?\$\(")
 SCHEDULED = re.compile(r'^Scheduled check: `([^`]+)`, "([^"]+)"')
+# A list of words, so a first check only: a command can reach a network without
+# them. The claims workflow runs every command in a network namespace of its own,
+# and that is what keeps the network out.
 OUTSIDE = re.compile(r"\b(?:curl|wget|npm|npx|pip3?|gh|git)\s|https?://|\burllib\b|\bsocket\b|-mod=mod\b")
 # X.Y.Z, alone or in a name such as pkg@X.Y.Z; not a longer dotted number, and
 # not the version of Node.js that a line asks for.
@@ -172,9 +178,15 @@ def typed_release(where, text):
 def has_check(path, name):
     try:
         with open(os.path.join(ROOT, path), encoding="utf-8") as f:
-            return any(name in line for line in f if not line.lstrip().startswith("#"))
+            text = f.read()
     except OSError:
         return False
+    if path.endswith(".py"):
+        # The first member of each entry of the file's CHECKS list, not any other text of the file.
+        lists = [node.value.elts for node in ast.parse(text).body
+                 if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == "CHECKS"]
+        return any(ast.literal_eval(entry.elts[0]) == name for entries in lists for entry in entries)
+    return any(name in line for line in text.splitlines() if not line.lstrip().startswith("#"))
 
 
 def plan(security_text, claims_text):
@@ -292,6 +304,7 @@ def self_test():
         "a command that asks another server": (one, with_s1("curl -fsS https://example.com/ > page"), "outside the clone"),
         "a line with neither a command nor a scheduled check": (one, scheduled(None), "names no scheduled check"),
         "a scheduled check that is not in its file": (one, scheduled("S1 no such check"), "has no check"),
+        "a part of a scheduled check's name": (one, scheduled("S1 npm's latest"), "has no check"),
         "a scheduled check of another line": (one, scheduled("S6 the reference gateway's bundle"), "has no check"),
     }
     failures = 0
