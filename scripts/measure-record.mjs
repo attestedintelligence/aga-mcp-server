@@ -4,9 +4,10 @@
 //   node scripts/measure-record.mjs S1:5000 S2:200     other sizes
 //
 // For each size it signs made-up decisions with the public test keys of fixtures/negative, exports one
-// bundle and gives it to every verifier in this repository, with the key pinned. It fails unless each
-// answers VERIFIED, and unless each answers FAILED once one character of one receipt is changed. The
-// sizes are exact. The times and the memory are what this machine showed, not a promise.
+// bundle and gives it to the five verifiers that the gate of fixtures/negative holds, with the key
+// pinned; the Python one is not among them. It fails unless each answers VERIFIED, and unless each
+// answers FAILED once one character of one receipt is changed. The sizes are the same on every run,
+// and are shown rounded. The times and the memory are what this machine showed, not a promise.
 //
 // Needs `npm run build` at the root and in independent-verifier/, go 1.27 or later on PATH, and
 // Node.js 24.6.0 or later for S2.
@@ -90,12 +91,13 @@ for (const { suite, count } of runs) {
   const recordSeconds = (performance.now() - start) / 1000;
   start = performance.now();
   const bundle = gateway.exportBundle();
+  if (bundle.receipts.length !== count) throw new Error(`the bundle holds ${bundle.receipts.length} receipts, not ${count}`);
   const text = JSON.stringify(bundle);
   const exportSeconds = (performance.now() - start) / 1000;
   const file = join(work, `${suite}-${count}.json`);
   writeFileSync(file, text);
 
-  // One line and one flush for each receipt, as a record that must survive a crash needs.
+  // One line and one flush for each of the first 1,000 receipts, as a record that must survive a crash needs.
   const lines = bundle.receipts.slice(0, 1000).map((r) => `${JSON.stringify(r)}\n`);
   const log = openSync(join(work, 'lines'), 'a');
   const flushes = lines.map((line) => {
@@ -129,7 +131,7 @@ for (const { suite, count } of runs) {
 }
 
 console.log(`Node.js ${process.version}, ${process.platform} ${process.arch}\n`);
-console.log('| Suite | Receipts | Bundle, MB | Receipts, MB | Proofs, MB | Bundle with gzip, MB | Signing, s | Export, s | Flush, ms, median / 99th |');
+console.log('| Suite | Receipts | Bundle, MB | Receipts, MB | Proofs, MB | Bundle with gzip, MB | Signing, s | Export, s | One flush of the first 1,000, ms, median / 99th |');
 console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|');
 for (const r of results) {
   console.log(`| ${r.suite} | ${r.count} | ${mb(r.bytes)} | ${mb(r.receipts)} | ${mb(r.proofs)} | ${mb(r.gzip)} | ${r.recordSeconds.toFixed(2)} | ${r.exportSeconds.toFixed(2)} | ${r.flushMedian.toFixed(2)} / ${r.flush99.toFixed(2)} |`);
@@ -141,4 +143,4 @@ for (const r of results) {
   console.log(`| ${r.suite} | ${r.count} | ${Object.values(r.checks).map((c) => `${c.seconds.toFixed(2)}${c.megabytes === null ? '' : `, ${Math.round(c.megabytes)}`}`).join(' | ')} |`);
 }
 if (fail.length) { console.error(`\n${fail.join('\n')}`); process.exit(1); }
-console.log('\nEvery verifier answered VERIFIED, and FAILED with one character of one receipt changed.');
+console.log('\nEach of the five verifiers answered VERIFIED, and FAILED with one character of one receipt changed.');
