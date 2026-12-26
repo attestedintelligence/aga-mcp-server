@@ -1,12 +1,19 @@
-// Is this repository's canonical JSON RFC 8785 (JCS)? For every input below that the RFC has a form for,
-// each canonicalizer must give the RFC's bytes, or refuse the input where the table says so. A refusal
-// limits what can be signed; only other bytes for an input that is accepted would be another form.
+// Is the canonical JSON of receipts and checkpoints RFC 8785 (JCS)? For every input below that the RFC has
+// a form for, each of the six canonicalizers named below must give the RFC's bytes, or refuse the input
+// where the table says so. A refusal limits what can be signed; only other bytes for an input that is
+// accepted would be another form. The six do not refuse all that the RFC does: it asks for I-JSON, which
+// excludes the 66 Unicode noncharacters (RFC 7493 section 2.1), and they write those as they are.
 //
-// The expected forms are the ones the RFC publishes and, for every other input, what a second
-// implementation gives, written below from the RFC's text. It uses neither JSON.stringify nor the
-// default sort. The JavaScript canonicalizers use both, and so does the npm package `canonicalize`,
-// which tests/sep/jcs-rfc8785-conformance.test.ts compares with. Each control plants one fault, and
-// the same comparison must find it.
+// Two others in the runtime and the verifiers are left out: the one in the Python reference verifier
+// (aga-receipt-spec/verify/verify.py), because VERIFICATION_RULE.md does not yet hold that verifier, and
+// src/utils/canonical.ts, which writes the internal continuity format and not this one, as its own
+// comment says.
+//
+// The expected forms are the ones the RFC publishes, one written out by hand, those that INPUTS marks as
+// not the RFC's and, for every other input, what a second implementation gives, written below from the
+// RFC's text. It uses neither JSON.stringify nor the default sort. The JavaScript canonicalizers use both,
+// and so does the npm package `canonicalize`, which tests/sep/jcs-rfc8785-conformance.test.ts compares
+// with. Each control plants one fault, and the same comparison must find it.
 //
 // Needs `npm run build` at the root and in independent-verifier/, and go 1.27 or later on PATH.
 // Run: node --test fixtures/negative/jcs-check.test.mjs
@@ -81,10 +88,10 @@ function rfc8785(v) {
 
 // ---- The inputs ----------------------------------------------------------------------------------
 
-// The canonicalizers. `runtime` is what the gateway signs and hashes with and aga-proxy verify checks
-// with. `arguments` makes arguments_hash, which no verifier recomputes. The four others belong to the
-// verifiers that read a bundle's text. They refuse every number but a safe integer: a receipt and a
-// checkpoint hold no other.
+// The six canonicalizers. `runtime` is what the gateway signs and hashes with and aga-proxy verify checks
+// with. `arguments` makes arguments_hash, which no verifier recomputes. The four others belong to
+// aga-verify and to the JavaScript and Go reference verifiers. They refuse every number but a safe
+// integer: a receipt and a checkpoint hold no other.
 const EMITTER = ['runtime', 'arguments'];
 const ALL = [...EMITTER, 'aga-verify', 'js-reference', 'go-reference', 'go-v2'];
 
@@ -119,7 +126,10 @@ const APPENDIX_B = [...`
   becbf647612f3696 -0.0000033333333333333333  43143ff3c1cb0959 1424953923781206.2
 `.matchAll(/(\w{16}) (\S+)/g)].map(([, bits, text]) => [doubleOf(BigInt(`0x${bits}`)), text]);
 
-// Every Unicode character once: all code points but the surrogates, noncharacters included.
+// Every Unicode character once: all code points but the surrogates. The 66 noncharacters are included,
+// though the I-JSON that RFC 8785 section 3.1 asks for excludes them: here, and with two of them in PARTS
+// below, the test asks for a form that the RFC does not allow. INPUTS names two more such cases, for
+// `arguments` alone.
 let everyCharacter = '';
 for (let c = 0; c <= 0x10ffff; c++) if (c < 0xd800 || c > 0xdfff) everyCharacter += String.fromCodePoint(c);
 
@@ -144,26 +154,36 @@ for (let bits = 1n, n = 0; n < 5000; n++) {
   if (Number.isFinite(doubleOf(bits))) DOUBLES.push(doubleOf(bits));
 }
 
-const nested = (arrays) => '['.repeat(arrays) + ']'.repeat(arrays);
-// [label, who accepts it, the JSON text, its form if the RFC publishes it or has none]. The canonicalizers
-// not named must refuse the input.
+// Objects in objects and in arrays, their names out of order at every level, and arrays whose order must
+// stay. The RFC publishes no such example, so the form is written out here, by its section 3.2.3.
+const NESTED = ['nested objects', ALL,
+  '{ "b": [ { "y": 5, "x": { "h": [], "g": { "j": 7, "i": {} } } }, { "z": 0, "a": [ { "d": 1, "c": "" }, [ { "f": 3, "e": 4 } ], "b", "a" ] } ], "a": { "l": { "n": 9, "m": 10 }, "k": null } }',
+  '{"a":{"k":null,"l":{"m":10,"n":9}},"b":[{"x":{"g":{"i":{},"j":7},"h":[]},"y":5},{"a":[{"c":"","d":1},[{"e":4,"f":3}],"b","a"],"z":0}]}'];
+
+const below100 = (inner) => '[{"":'.repeat(50) + inner + '}]'.repeat(50);
+// [label, who accepts it, the JSON text, its form if it is published, written out or not the RFC's]. The
+// canonicalizers not named must refuse the input.
 const INPUTS = [
   ...PUBLISHED,
+  NESTED,
   ['the string and the literals of section 3.2.2', ALL, PUBLISHED[0][2].replace(/"numbers":\[[^\]]*\],/, '')],
-  ['every character', ALL, rfcString(everyCharacter)],
+  ['every character', ALL, `{${rfcString(everyCharacter)}:${rfcString(everyCharacter)}}`],
   ['names', ALL, `{${NAMES.map((name, i) => `${rfcString(name)}:${i}`).join(',')}}`],
   ['integers', ALL, `[${INTEGERS.join(',')}]`],
-  ['100 levels below the top', ALL, nested(101)],
+  ['100 levels below the top', ALL, below100('[]')],
   // Limits: the RFC has a form for each of these.
-  ['101 levels below the top', [], nested(102)],
+  ['101 levels below the top', [], below100('[[]]')],
   ['doubles', EMITTER, `[${DOUBLES.map((v) => v.toExponential(20)).join(',')}]`], // 21 digits read back as v
   ...['9007199254740992', '-9007199254740993', '0.5', '1e21'].map((text) => [text, EMITTER, text]),
-  // Not limits: for these the RFC requires an error. canonicalizeArguments writes two of them as
-  // JSON.stringify does; src/sep/canonical.ts says why.
+  // Not limits: for these the RFC requires an error. canonicalizeArguments writes the first two
+  // kinds as JSON.stringify does; src/sep/canonical.ts says why.
   ['a number beyond the doubles', ['arguments'], '1e400', 'null'],
-  ['an unpaired surrogate in a name', ['arguments'], String.raw`{"\ud800":1}`, String.raw`{"\ud800":1}`],
-  ['an unpaired surrogate in a string', [], String.raw`"\ude00\ud83d"`],
+  ...['\\ud83d', '\\ude00'].flatMap((half) => [
+    [`${half} alone in a name`, ['arguments'], `{"${half}":1}`, `{"${half}":1}`],
+    [`${half} alone in a string`, [], `"${half}"`]]),
+  ['a surrogate pair in the wrong order', [], String.raw`"\ude00\ud83d"`],
   ['a repeated name', [], String.raw`{"a":1,"\u0061":2}`],
+  ['a repeated name in a nested object', [], String.raw`[{"b":{"a":1,"\u0061":2}}]`],
 ];
 const FORMS = INPUTS.map(([, accepts, text, form]) => (accepts.length === 0 ? '' : form ?? rfc8785(JSON.parse(text))));
 
@@ -184,12 +204,14 @@ const GO = {
 const GO_TEST = String.raw`package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
 )
 
-// One JSON text on each line of in.txt; its canonical form, or nothing for a refusal, in out.txt.
+// One JSON text on each line of in.txt; in out.txt its canonical form, nothing for a refusal, or
+// "crashed: " and the panic. The canonicalizers' own panics begin with "canon: ".
 func TestJCSCheck(t *testing.T) {
 	in, err := os.ReadFile("in.txt")
 	if err != nil {
@@ -206,8 +228,8 @@ func TestJCSCheck(t *testing.T) {
 
 func jcsForm(text string) (form string) {
 	defer func() {
-		if recover() != nil {
-			form = ""
+		if r := recover(); r != nil && !strings.HasPrefix(fmt.Sprint(r), "canon: ") {
+			form = fmt.Sprintf("crashed: %q", fmt.Sprint(r))
 		}
 	}()
 	v, err := parseBundleText([]byte(text))
@@ -221,7 +243,10 @@ func jcsForm(text string) (form string) {
 const work = mkdtempSync(join(tmpdir(), 'aga-jcs-'));
 after(() => rmSync(work, { recursive: true, force: true }));
 
-/** What canonicalizer `id` gives for each input: the form, or '' for a refusal. */
+// The messages with which the JavaScript sources refuse inputs like these. Any other error is a crash.
+const REFUSAL = /^(?:canon|canonicalize): |^Invalid or ambiguous JSON$/;
+
+/** What canonicalizer `id` gives for each input: the form, '' for a refusal, or 'crashed: ' and the error. */
 async function outputs(id, edit = (source) => source) {
   const texts = INPUTS.map(([, , text]) => text);
   const dir = mkdtempSync(join(work, 'copy-'));
@@ -233,7 +258,9 @@ async function outputs(id, edit = (source) => source) {
 export { ${write} as jcsWrite };
 export { parseUnambiguousJson as jcsRead }${from};\n`);
     const { jcsRead, jcsWrite } = await import(pathToFileURL(copy).href);
-    return texts.map((text) => { try { return jcsWrite(jcsRead(text)); } catch { return ''; } });
+    return texts.map((text) => {
+      try { return jcsWrite(jcsRead(text)); } catch (e) { return REFUSAL.test(e?.message) ? '' : `crashed: ${e}`; }
+    });
   }
   const [folder, files, args] = GO[id];
   for (const file of files) {
@@ -256,7 +283,7 @@ function differences(id, got) {
     if (got[i] === want) return;
     let at = 0;
     while (at < want.length && got[i][at] === want[at]) at++;
-    const show = (s) => (s === '' ? 'refused' : JSON.stringify(s.slice(at, at + 24)));
+    const show = (s) => (s === '' ? 'refused' : s.startsWith('crashed: ') ? s : JSON.stringify(s.slice(at, at + 24)));
     found[label] = `at ${at}: ${show(got[i])}, not ${show(want)}`;
   });
   return found;
@@ -268,8 +295,9 @@ function differences(id, got) {
 const missed = (write) => [...PUBLISHED.map(([where, , text, form]) => [JSON.parse(text), form, where]), ...APPENDIX_B]
   .filter(([v, form]) => write(v) !== form).map(([, form, where = form]) => where);
 
-test('the second implementation gives what the RFC publishes', () => {
+test('the second implementation gives what the RFC publishes, and the form written out for nested objects', () => {
   assert.deepEqual(missed(rfc8785), []);
+  assert.equal(rfc8785(JSON.parse(NESTED[2])), NESTED[3]);
   for (const v of [NaN, Infinity]) assert.throws(() => rfc8785(v), /not a JSON number/);
 });
 test('control: a writer that does not sort misses the three examples whose order it keeps', () => {
@@ -277,12 +305,14 @@ test('control: a writer that does not sort misses the three examples whose order
 });
 
 for (const id of ALL) {
-  test(`${id}: the RFC's bytes wherever the RFC has a form, and no refusal but the table's`, async () => {
+  test(`${id}: on every input the bytes the table asks for, and no refusal but the table's`, async () => {
     assert.deepEqual(differences(id, await outputs(id)), {});
   });
 }
 
-// [the fault, the canonicalizer, the text replaced in its copy, the replacement, an input that must show it]
+// [the fault, the canonicalizer, the text replaced in its copy, the replacement, an input that must show it,
+// and how: by default with other bytes, neither refused nor crashed]
+const OTHER_BYTES = /^at \d+: "/, CRASH = /^at 0: crashed: /;
 const BY_BYTE = '.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))';
 const WRITE = 'JSON.stringify(';
 const CUT = "((v) => JSON.stringify(typeof v === 'number' ? Number(v.toPrecision(16)) : v))(";
@@ -293,19 +323,26 @@ const FAULTS = [
   ['numbers cut to 16 digits', 'runtime', WRITE, CUT, 'doubles'],
   ['numbers cut to 16 digits', 'arguments', WRITE, CUT, 'doubles'],
   ['names in the order of their bytes', 'aga-verify', '.sort()', BY_BYTE, 'names'],
+  ['only the outermost names sorted', 'js-reference', '.sort()', '.sort(depth === 0 ? undefined : () => 0)',
+    'nested objects'],
+  ['a crash where it should refuse', 'js-reference',
+    "throw new NumberFloorError('canonicalize: number is not a JS-safe integer')", 'null.floor', '0.5', CRASH],
   ['U+2028 written as an escape', 'js-reference', WRITE,
     String.raw`((v) => JSON.stringify(v).replace('\u2028', '\\u2028'))(`, 'every character'],
   ['names in the order of their bytes', 'go-reference',
     'sort.Slice(keys, func(i, j int) bool { return lessUTF16(keys[i], keys[j]) })', 'sort.Strings(keys)', 'names'],
   ['integers left as they were spelled', 'go-v2', 'return strconv.FormatInt(i, 10)', 'return lit', 'integers'],
+  ['a crash where it should refuse', 'go-v2',
+    'panic(numberFloorPanic("canon: number is not a JS-safe integer (non-integral)"))', '_ = []int{}[int(f)]',
+    '0.5', CRASH],
 ];
-for (const [fault, id, text, replacement, input] of FAULTS) {
+for (const [fault, id, text, replacement, input, shows = OTHER_BYTES] of FAULTS) {
   test(`control: ${id} with ${fault} is caught`, async () => {
     const found = differences(id, await outputs(id, (source) => {
       assert.ok(source.includes(text), `the control is stale: the source of ${id} no longer holds ${text}`);
       return source.replaceAll(text, () => replacement);
     }));
-    assert.ok(found[input], `not caught on "${input}"; differences: ${JSON.stringify(found)}`);
+    assert.ok(shows.test(found[input]), `not caught as it should be on "${input}"; differences: ${JSON.stringify(found)}`);
   });
 }
 
