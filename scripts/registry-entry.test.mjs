@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildEntry, isDeprecated, plan, readBack } from './registry-entry.mjs';
+import { buildEntry, oldVersion, plan, readBack } from './registry-entry.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -24,20 +24,25 @@ const listed = (server = ENTRY, official = { status: 'active', isLatest: true })
   ({ status: 200, body: { server, _meta: { 'io.modelcontextprotocol.registry/official': official } } });
 
 /** Plays both services. Any other address is an error, so a read of the wrong one cannot pass. */
-const world = ({ npm = ON_NPM, registry = NONE }) => async (url) => {
+const LISTING = `https://registry.modelcontextprotocol.io/v0.1/servers/${encodeURIComponent(PKG.mcpName)}/versions/${PKG.version}?include_deleted=true`;
+const world = ({ npm = ON_NPM, latest = npm, registry = NONE }) => async (url) => {
   if (url === `https://registry.npmjs.org/${encodeURIComponent(PKG.name)}/${PKG.version}`) return npm;
-  if (url === `https://registry.modelcontextprotocol.io/v0.1/servers/${encodeURIComponent(PKG.mcpName)}/versions/${PKG.version}?include_deleted=true`) return registry;
+  if (url === `https://registry.npmjs.org/${encodeURIComponent(PKG.name)}/latest`) return latest;
+  if (url === LISTING) return registry;
   throw new Error(`unexpected address ${url}`);
 };
+const OTHER_LATEST = { status: 200, body: { ...ON_NPM.body, version: '99.0.0' } };
 
-/** Gives the answers in turn, then keeps giving the last one. */
+/** The registry's answers in turn, then the last one again and again. It counts the reads. */
 const inTurn = (...answers) => {
-  let next = 0;
-  return async () => {
-    const answer = answers[Math.min(next++, answers.length - 1)];
+  const get = async (url) => {
+    assert.equal(url, LISTING);
+    const answer = answers[Math.min(get.reads++, answers.length - 1)];
     if (answer instanceof Error) throw answer;
     return answer;
   };
+  get.reads = 0;
+  return get;
 };
 
 /** The same value with the keys of every object in reverse order, as a store may return them. */
@@ -48,14 +53,11 @@ const reversed = (value) => {
 };
 
 test('the entry takes its names and versions from package.json, and its text from the source', () => {
-  assert.equal(ENTRY.name, PKG.mcpName);
-  assert.equal(ENTRY.version, PKG.version);
-  assert.equal(ENTRY.packages[0].identifier, PKG.name);
-  assert.equal(ENTRY.packages[0].version, PKG.version);
-  assert.equal(ENTRY.description, SOURCE.description);
-  assert.deepEqual(ENTRY.packages[0].environmentVariables, PACKAGE.environmentVariables);
-  const next = buildEntry(SOURCE, { ...PKG, version: '99.0.0' });
-  assert.deepEqual([next.version, next.packages[0].version], ['99.0.0', '99.0.0']);
+  for (const { name, mcpName, version } of [PKG, { name: '@other/package', mcpName: 'io.github.other/server', version: '99.0.0' }]) {
+    assert.deepEqual(buildEntry(SOURCE, { name, mcpName, version }), {
+      ...SOURCE, name: mcpName, version, packages: [{ ...PACKAGE, identifier: name, version }],
+    });
+  }
 });
 
 for (const [name, source, pkg, message] of [
@@ -71,14 +73,21 @@ for (const [name, source, pkg, message] of [
   test(`build refuses ${name}`, () => assert.throws(() => buildEntry(source, pkg), message));
 }
 
-test('plan tells an entry to publish from one already listed and from one npm does not have', async () => {
-  assert.equal(await plan(ENTRY, { get: world({}), npmRequired: true }), 'publish');
-  assert.equal(await plan(ENTRY, { get: world({ registry: listed(reversed(ENTRY)) }), npmRequired: true }), 'listed');
-  assert.equal(await plan(ENTRY, { get: world({ npm: NONE }) }), 'not-on-npm');
+test("plan tells an entry to publish from one already listed and from one that is not npm's latest", async () => {
+  const state = async (answers, npmRequired) => (await plan(ENTRY, { get: world(answers), npmRequired })).state;
+  assert.equal(await state({}, true), 'publish');
+  assert.equal(await state({ registry: listed(reversed(ENTRY)) }, true), 'listed');
+  assert.equal(await state({ npm: NONE }), 'not-on-npm');
+  assert.equal(await state({ latest: OTHER_LATEST }), 'not-latest');
+  assert.equal(await state({ latest: OTHER_LATEST, registry: listed() }), 'listed');
 });
 
 for (const [name, answers, message] of [
   ['a version npm does not have', { npm: NONE }, /npm does not have/],
+  ['a version npm does not have, though the registry lists it', { npm: NONE, registry: listed() }, /npm does not have/],
+  ["a version that is not npm's latest", { latest: OTHER_LATEST }, /npm's latest is 99\.0\.0, not/],
+  ["a version that is not npm's latest, though the registry lists it", { latest: OTHER_LATEST, registry: listed() }, /npm's latest is 99\.0\.0, not/],
+  ["an error from npm about its latest", { latest: { status: 503, body: null } }, /npm answered 503 for .* latest/],
   ['an npm package that names another server', { npm: { status: 200, body: { ...ON_NPM.body, mcpName: 'io.github.other/server' } } }, /names the server/],
   ['an npm answer about another version', { npm: { status: 200, body: { ...ON_NPM.body, version: '99.0.0' } } }, /npm answered with/],
   ['an error from npm', { npm: { status: 503, body: null } }, /npm answered 503/],
@@ -92,26 +101,34 @@ for (const [name, answers, message] of [
   test(`plan fails on ${name}`, () => assert.rejects(plan(ENTRY, { get: world(answers), npmRequired: true }), message));
 }
 
-test('readback waits for the entry, past a version not listed yet and a failed read', async () => {
-  const get = inTurn(NONE, new Error('connection reset'), listed());
-  assert.equal((await readBack(ENTRY, { get, tries: 3, pause: 0 })).isLatest, true);
+const NOT_LATEST = listed(ENTRY, { status: 'active', isLatest: false });
+test('readback waits for the entry, past a version not listed yet, a failed read and one not the latest yet', async () => {
+  const get = inTurn(NONE, new Error('connection reset'), NOT_LATEST, listed(), NONE);
+  assert.equal((await readBack(ENTRY, { get, tries: 9, pause: 0 })).isLatest, true);
+  assert.equal(get.reads, 4);
 });
 
-for (const [name, get, message] of [
-  ['an entry that never appears', inTurn(NONE), /did not show .* in 3 reads \(the version is not listed\)/],
-  ['a registry that cannot be read', inTurn(new Error('connection reset')), /in 3 reads \(connection reset\)/],
-  ['an entry stored with different content', inTurn(listed({ ...ENTRY, websiteUrl: 'https://example.com' }), listed()), /different content \(websiteUrl\)/],
+for (const [name, get, message, reads] of [
+  ['an entry that never appears', inTurn(NONE), /did not show .* in 3 reads \(the version is not listed\)/, 3],
+  ['a registry that cannot be read', inTurn(new Error('connection reset')), /in 3 reads \(connection reset\)/, 3],
+  ['an entry that never becomes the latest', inTurn(NOT_LATEST), /in 3 reads \(the version is listed, but not as the latest\)/, 3],
+  ['an entry stored with different content', inTurn(listed({ ...ENTRY, websiteUrl: 'https://example.com' }), listed()), /different content \(websiteUrl\)/, 1],
 ]) {
-  test(`readback fails on ${name}`, () => assert.rejects(readBack(ENTRY, { get, tries: 3, pause: 0 }), message));
+  test(`readback fails on ${name}`, async () => {
+    await assert.rejects(readBack(ENTRY, { get, tries: 3, pause: 0 }), message);
+    assert.equal(get.reads, reads);
+  });
 }
 
-test('a version counts as deprecated only with that status and that message', async () => {
-  const seen = (answer) => isDeprecated(PKG.mcpName, PKG.version, 'Use the next one.', world({ registry: answer }));
-  assert.equal(await seen(listed(ENTRY, { status: 'deprecated', statusMessage: 'Use the next one.' })), true);
-  assert.equal(await seen(listed(ENTRY, { status: 'deprecated', statusMessage: 'Other.' })), false);
-  assert.equal(await seen(listed(ENTRY, { status: 'deprecated' })), false);
-  assert.equal(await seen(listed()), false);
-  assert.equal(await seen(NONE), false);
+test('an old version is marked only with that status and that message, and is touched only while active without one', async () => {
+  const stands = (answer) => oldVersion(PKG.mcpName, PKG.version, 'Use the next one.', world({ registry: answer }));
+  assert.equal(await stands(listed(ENTRY, { status: 'deprecated', statusMessage: 'Use the next one.' })), 'marked');
+  assert.equal(await stands(listed()), 'active');
+  assert.equal(await stands(listed(ENTRY, { status: 'active', statusMessage: 'Use the next one.' })), 'other');
+  assert.equal(await stands(listed(ENTRY, { status: 'deprecated', statusMessage: 'Other.' })), 'other');
+  assert.equal(await stands(listed(ENTRY, { status: 'deprecated' })), 'other');
+  assert.equal(await stands(listed(ENTRY, { status: 'deleted' })), 'other');
+  assert.equal(await stands(NONE), 'other');
 });
 
 test('the command line writes the entry, and refuses an unknown command, option or argument count', () => {
@@ -129,6 +146,7 @@ test('the command line writes the entry, and refuses an unknown command, option 
     for (const [args, message] of [
       [['publish', file], /usage:/],
       [['plan'], /usage:/],
+      [['old', '1.0.0'], /usage:/],
       [['plan', file, '--npm-require'], /Unknown option/],
     ]) {
       const refused = run(...args);

@@ -5,17 +5,19 @@
  *   node scripts/registry-entry.mjs build <server.json>
  *   node scripts/registry-entry.mjs plan <server.json> [--npm-required]
  *   node scripts/registry-entry.mjs readback <server.json>
- *   node scripts/registry-entry.mjs deprecated <version> <message>
+ *   node scripts/registry-entry.mjs old <version> <message>
  *
  * The text of the entry is config/mcp-registry-entry.json. The server name, the package name and both
  * versions come from package.json, and a version typed in the text is refused, so a release changes
  * the entry without an edit.
- * plan says what is left to do: "publish" (npm has the version, the registry does not), "listed" (the
- * registry already holds exactly this entry, active) or "not-on-npm". Different content under the same
- * version fails, because a published version cannot be changed. With --npm-required, so does an
- * unlisted version that npm does not have.
- * readback fails unless the registry holds exactly this entry, active. deprecated fails unless the
- * registry marks that version deprecated with that message.
+ * plan says what is left to do: "publish" (the version is npm's latest and the registry does not have
+ * it), "listed" (the registry already holds exactly this entry, active), "not-on-npm" or "not-latest"
+ * (npm has the version, and another one is its latest: a release candidate, or a run that waited too
+ * long). Different content under the same version fails, because a published version cannot be changed.
+ * With --npm-required, a version that is not npm's latest fails too, listed or not.
+ * readback fails unless the registry holds exactly this entry, active and as its latest version.
+ * old says where a superseded version stands: "marked" (deprecated with that message), "active" (and
+ * without a message) or "other".
  * Only public reads are made here. Signing in and publishing are left to the registry's own
  * publisher, in .github/workflows/registry.yml. Exits 1 on any failure, a usage error included.
  */
@@ -28,7 +30,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 const NPM = 'https://registry.npmjs.org';
 const REGISTRY = 'https://registry.modelcontextprotocol.io/v0.1/servers';
 const OFFICIAL = 'io.modelcontextprotocol.registry/official';
-const USAGE = 'usage: registry-entry.mjs build <file> | plan <file> [--npm-required] | readback <file> | deprecated <version> <message>';
+const USAGE = 'usage: registry-entry.mjs build <file> | plan <file> [--npm-required] | readback <file> | old <version> <message>';
 
 /** The entry: the text of the source, with the names and versions of package.json. */
 export function buildEntry(source, pkg) {
@@ -56,15 +58,20 @@ async function read(url) {
   return { status: response.status, body: response.status === 200 ? JSON.parse(text) : null };
 }
 
-/** Whether npm has the entry's package at its version, naming the entry's server as the registry requires. */
+/** What npm holds of the entry's package at its version, which must name the entry's server as the registry requires, and npm's latest version. */
 async function onNpm(entry, get) {
   const { identifier, version } = entry.packages[0];
-  const { status, body } = await get(`${NPM}/${encodeURIComponent(identifier)}/${encodeURIComponent(version)}`);
-  if (status === 404) return false;
-  if (status !== 200) throw new Error(`npm answered ${status} for ${identifier} ${version}`);
+  const at = async (which) => {
+    const { status, body } = await get(`${NPM}/${encodeURIComponent(identifier)}/${encodeURIComponent(which)}`);
+    if (status !== 200 && status !== 404) throw new Error(`npm answered ${status} for ${identifier} ${which}`);
+    return body;
+  };
+  const body = await at(version);
+  if (!body) return { state: 'not-on-npm' };
   if (body.name !== identifier || body.version !== version) throw new Error(`npm answered with ${body.name} ${body.version}, not ${identifier} ${version}`);
   if (body.mcpName !== entry.name) throw new Error(`${identifier} ${version} on npm names the server ${body.mcpName}, not ${entry.name}`);
-  return true;
+  const latest = (await at('latest'))?.version;
+  return { state: latest === version ? 'latest' : 'not-latest', latest };
 }
 
 /** The registry's public record of one version, a deleted one included, or null when it has none. */
@@ -85,23 +92,25 @@ function mustMatch(entry, record) {
   if (record.status !== 'active') throw new Error(`the MCP registry lists ${entry.version} as ${record.status}, not active`);
 }
 
-/** What is left to do for the entry: 'publish', 'listed' or 'not-on-npm'. */
+/** What is left to do for the entry: 'publish', 'listed', 'not-on-npm' or 'not-latest', with npm's latest version. */
 export async function plan(entry, { npmRequired = false, get = read } = {}) {
+  const what = `${entry.packages[0].identifier} ${entry.version}`;
+  const npm = await onNpm(entry, get);
+  if (npmRequired && npm.state === 'not-on-npm') throw new Error(`npm does not have ${what}, so its entry is not published`);
+  if (npmRequired && npm.state === 'not-latest') throw new Error(`npm's latest is ${npm.latest}, not ${what}, so its entry is not published`);
   const record = await listing(entry.name, entry.version, get);
-  if (record) {
-    mustMatch(entry, record);
-    return 'listed';
-  }
-  if (await onNpm(entry, get)) return 'publish';
-  if (npmRequired) throw new Error(`npm does not have ${entry.packages[0].identifier} ${entry.version}, so its entry is not published`);
-  return 'not-on-npm';
+  if (record) mustMatch(entry, record);
+  return { state: record ? 'listed' : npm.state === 'latest' ? 'publish' : npm.state, latest: npm.latest };
 }
 
-/** Reads the registry until it holds the entry. A failed read is tried again; different content fails at once. */
+/**
+ * Reads the registry until it holds the entry as its latest version, with pauses that grow to half a
+ * minute, under five minutes in all. A failed read is tried again; different content fails at once.
+ */
 export async function readBack(entry, { get = read, tries = 12, pause = 5_000 } = {}) {
   let last;
   for (let attempt = 1; attempt <= tries; attempt++) {
-    if (attempt > 1) await sleep(pause);
+    if (attempt > 1) await sleep(Math.min(pause * 2 ** (attempt - 2), 30_000));
     let record = null;
     try {
       record = await listing(entry.name, entry.version, get);
@@ -111,16 +120,18 @@ export async function readBack(entry, { get = read, tries = 12, pause = 5_000 } 
     }
     if (record) {
       mustMatch(entry, record);
-      return record;
+      if (record.isLatest === true) return record;
+      last = 'the version is listed, but not as the latest';
     }
   }
-  throw new Error(`the MCP registry did not show ${entry.version} in ${tries} reads (${last}); look at it before any retry`);
+  throw new Error(`the MCP registry did not show ${entry.version} as its latest version in ${tries} reads (${last}); look at it before any retry`);
 }
 
-/** Whether the registry marks the version deprecated with this message. */
-export async function isDeprecated(name, version, message, get = read) {
+/** Where a superseded version stands: 'marked', 'active', or 'other', which is somebody's later word and is left alone. */
+export async function oldVersion(name, version, message, get = read) {
   const record = await listing(name, version, get);
-  return record?.status === 'deprecated' && record.statusMessage === message;
+  if (record?.status === 'deprecated' && record.statusMessage === message) return 'marked';
+  return record?.status === 'active' && !record.statusMessage ? 'active' : 'other';
 }
 
 const load = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -135,33 +146,28 @@ function say(line) {
 async function main(argv) {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { 'npm-required': { type: 'boolean' } } });
   const [command, ...args] = positionals;
-  if (args.length !== (command === 'deprecated' ? 2 : 1)) throw new Error(USAGE);
+  if (args.length !== (command === 'old' ? 2 : 1)) throw new Error(USAGE);
   if (command === 'build') {
     const entry = buildEntry(fromRoot('config/mcp-registry-entry.json'), fromRoot('package.json'));
     writeFileSync(args[0], `${JSON.stringify(entry, null, 2)}\n`);
     console.log(`built the entry of ${entry.name} ${entry.version}`);
   } else if (command === 'plan') {
     const entry = load(args[0]);
-    const state = await plan(entry, { npmRequired: values['npm-required'] });
+    const { state, latest } = await plan(entry, { npmRequired: values['npm-required'] });
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `state=${state}\n`);
     const what = `${entry.packages[0].identifier} ${entry.version}`;
     say({
-      publish: `npm has ${what} and the MCP registry does not list it. There is an entry to publish.`,
+      publish: `npm's latest is ${what} and the MCP registry does not list it. There is an entry to publish.`,
       listed: `The MCP registry already lists ${entry.version} with exactly this content. Nothing to publish.`,
-      'not-on-npm': `npm does not have ${what} yet. Nothing is published. Run this workflow again after the npm release.`,
+      'not-on-npm': `npm does not have ${what} yet. Nothing is published. Run this workflow again once it is npm's latest.`,
+      'not-latest': `npm has ${what}, and its latest is ${latest}. Nothing is published. Run this workflow again once ${entry.version} is npm's latest.`,
     }[state]);
   } else if (command === 'readback') {
     const entry = load(args[0]);
-    const record = await readBack(entry);
-    say(`The MCP registry lists ${entry.version} as active, with exactly this content (latest: ${record.isLatest ? 'yes' : 'no'}): ${REGISTRY}/${encodeURIComponent(entry.name)}/versions`);
-  } else if (command === 'deprecated') {
-    const [version, message] = args;
-    if (await isDeprecated(fromRoot('package.json').mcpName, version, message)) {
-      say(`The MCP registry marks ${version} deprecated: ${message}`);
-    } else {
-      console.log(`the MCP registry does not mark ${version} deprecated with this message`);
-      process.exitCode = 1;
-    }
+    await readBack(entry);
+    say(`The MCP registry lists ${entry.version} as active and latest, with exactly this content: ${REGISTRY}/${encodeURIComponent(entry.name)}/versions`);
+  } else if (command === 'old') {
+    console.log(await oldVersion(fromRoot('package.json').mcpName, ...args));
   } else {
     throw new Error(USAGE);
   }
