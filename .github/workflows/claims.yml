@@ -1,12 +1,13 @@
 name: claims
 
 # Checks the statement "What signs what" in SECURITY.md with the commands in
-# CLAIMS.md. The commands read this clone and nothing else, so a release, or an
-# outage at a service the statement names, cannot fail them. What fails them is a
-# change to this repository that makes a line false, and that change must correct
-# the statement in the same pull request. It runs on every change, since the lines
-# are about the code. The `monitor` and `anchoring` workflows check, on a schedule,
-# the lines a clone cannot decide.
+# CLAIMS.md. The commands read this clone and nothing else, and the last step runs
+# them in a network namespace of their own, where no address answers, so a release,
+# or an outage at a service the statement names, cannot fail them. What fails them
+# is a change to this repository that makes a line false, and that change must
+# correct the statement in the same pull request. It runs on every change, since the
+# lines are about the code. The `monitor` and `anchoring` workflows check, on a
+# schedule, the lines a clone cannot decide.
 
 on:
   pull_request:
@@ -36,5 +37,19 @@ jobs:
         run: python3 scripts/check_claims.py --self-test
       - name: Monitor self-test (each wrong page must fail its check)
         run: python3 monitoring/self_test.py
-      - name: Every statement line has its section, and every command passes
-        run: python3 scripts/check_claims.py
+      - name: Every statement line has its section, and every command passes without a network
+        run: |
+          set -euo pipefail
+          # A new network namespace has no interface that is up. The commands run in one as this
+          # step's user, without its other groups (docker) and unable to gain a privilege (sudo),
+          # so neither of those leads out of it.
+          offline() {
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs \
+              env "PATH=$PATH" "HOME=$HOME" "$@"
+          }
+          # Control: a fetch fails there because no name resolves (6) or no connection opens (7).
+          rc=0
+          offline curl -sS --max-time 30 -o /dev/null https://github.com/ || rc=$?
+          echo "control: the fetch exits $rc"
+          test "$rc" = 6 || test "$rc" = 7
+          offline python3 scripts/check_claims.py

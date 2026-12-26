@@ -66,7 +66,7 @@ We follow coordinated disclosure. Please do not publicly disclose vulnerabilitie
 
 We do not currently operate a bug bounty program.
 
-## What signs what: statement of 2026-12-23
+## What signs what: statement of 2026-12-26
 
 This statement replaces the one of 2026-12-05, which described earlier releases and named them by number. It types no release number: `package.json` and `independent-verifier/package.json` hold the numbers, so a new number alone makes no line false. The `claims` workflow checks, on every pull request and every push to `main`, what a clone of this repository decides; the `monitor` and `anchoring` workflows check on a schedule what depends on a registry, a running service or another party's server; and [`CLAIMS.md`](CLAIMS.md) says for each line which of them checks it.
 
@@ -91,10 +91,10 @@ Lines keep their identifiers. S22 described work that is now released: S12 state
 
 ### What each verifier accepts
 
-- aga-verify implements `Ed25519-SHA256-JCS` and, on Node.js 24.6.0 or later, `ML-DSA-65+Ed25519-SHA256-JCS`: it verifies a bundle of either profile under its pinned key, reports a bundle whose well-formed `algorithm` or `schema_version` it does not implement as unsupported, with exit code 3, unless the bundle's text breaks a reading rule of [`VERIFICATION_RULE.md`](VERIFICATION_RULE.md) section 4 or a pin given for a profile it implements is not a key of that profile, and fails a bundle whose `algorithm` is malformed or whose `schema_version` is malformed or absent. [S12]
+- aga-verify implements `Ed25519-SHA256-JCS` and, on Node.js 24.6.0 or later, `ML-DSA-65+Ed25519-SHA256-JCS`: it verifies a bundle of either profile under its pinned key, reports a bundle as unsupported, with exit code 3, when its `algorithm` and `schema_version` are both present and well-formed and it does not implement one or both of them, unless the bundle's text breaks a reading rule of [`VERIFICATION_RULE.md`](VERIFICATION_RULE.md) section 4 or a pin given for a profile it implements is not a key of that profile, and fails a bundle whose `algorithm` or `schema_version` is malformed or absent. [S12]
 - The verifier in aga-governance accepts only `Ed25519-SHA256-JCS`, for the bundle and for each receipt. [S13]
 - This repository's JavaScript and Go reference verifiers in `aga-receipt-spec/verify`, and the Go verifier in `aga-receipt-spec/verify/v2`, implement the composite profile (the JavaScript one on Node.js 24.6.0 or later, whose `node:crypto` provides ML-DSA), and the Python reference verifier in `aga-receipt-spec/verify` reports a bundle under that profile as unsupported, with exit code 3. [S14]
-- The library of aga-mcp-server, and `aga-proxy verify` through it, report a bundle whose well-formed `algorithm` or `schema_version` they do not implement as unsupported, not as failed, unless the bundle's text breaks a reading rule of [`VERIFICATION_RULE.md`](VERIFICATION_RULE.md) section 4 or a pin given for a profile they implement is not a key of that profile, and `aga-proxy verify` exits with code 3 on such a bundle. [S22]
+- The library of aga-mcp-server, and `aga-proxy verify` through it, report a bundle as unsupported, not as failed, when its `algorithm` and `schema_version` are both present and well-formed and they do not implement one or both of them, unless the bundle's text breaks a reading rule of [`VERIFICATION_RULE.md`](VERIFICATION_RULE.md) section 4 or a pin given for a profile they implement is not a key of that profile, and fail a bundle whose `algorithm` or `schema_version` is malformed or absent; `aga-proxy verify` exits with code 3 on an unsupported bundle. [S22]
 
 ### Signatures others make on what the company ships
 
