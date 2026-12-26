@@ -81,11 +81,12 @@ describe('PF-17 f1: redirects are not followed', () => {
 });
 
 describe('PF-17 f2: an accepted reply at the byte limit is answered, not dropped', () => {
-  let upstream: http.Server; let proxy: GovernanceProxy; let port = 0; let size = 0;
+  let upstream: http.Server; let proxy: GovernanceProxy; let port = 0; let size = 0; let extra = '';
+  const TOO_LARGE = { code: -32603, message: 'Response exceeds the proxy byte limit' };
   beforeAll(async () => {
     const u = await listen(async (req, res) => {
       const b = JSON.parse(await body(req)) as { id: number };
-      const head = JSON.stringify({ jsonrpc: '2.0', id: b.id, result: { pad: '' } });
+      const head = JSON.stringify({ jsonrpc: '2.0', id: b.id, result: { pad: '' } }).replace('"pad":""', `"pad":""${extra}`);
       const out = head.replace('"pad":""', `"pad":"${'x'.repeat(size - head.length)}"`);
       res.setHeader('content-type', 'application/json');
       res.end(out);
@@ -104,7 +105,7 @@ describe('PF-17 f2: an accepted reply at the byte limit is answered, not dropped
     expect(reply!.id).toBe(2);
   });
 
-  it('that reply is the -32603 error, not the result, and the connection then answers another request', async () => {
+  it('that reply says that the response is too large, and the connection then answers another request', async () => {
     size = MAX_MESSAGE_BYTES;
     const replies = await exchange(port, [
       JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'file:///x' } }),
@@ -113,10 +114,20 @@ describe('PF-17 f2: an accepted reply at the byte limit is answered, not dropped
     expect(replies).toHaveLength(2);
     expect(replies[0].id).toBe(4);
     expect(replies[0].result).toBeUndefined();
-    expect((replies[0].error as { code: number }).code).toBe(-32603);
+    expect(replies[0].error).toEqual(TOO_LARGE); // the proxy's own limit, not a refusal of what the upstream sent
     expect(replies[1].id).toBe(5);
     expect(replies[1].error).toBeUndefined();
     expect((replies[1].result as { pad: string }).pad.length).toBeGreaterThan(0);
+  });
+
+  it('a reply under the limit that grows past it when it is written again gets the same answer', async () => {
+    size = MAX_MESSAGE_BYTES - 8;
+    extra = ',"n":1e20'; // four characters, and 21 when they are written out in full
+    try {
+      const { reply } = await send(port, JSON.stringify({ jsonrpc: '2.0', id: 6, method: 'resources/read', params: { uri: 'file:///x' } }));
+      expect(reply!.id).toBe(6);
+      expect(reply!.error).toEqual(TOO_LARGE);
+    } finally { extra = ''; }
   });
 
   it('control: a reply well under the limit is relayed whole', async () => {
