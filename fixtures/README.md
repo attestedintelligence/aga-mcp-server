@@ -40,6 +40,7 @@ The [workflow](../.github/workflows/negative-corpus.yml) runs this on Node.js 22
 - `gate-control.mjs`: a changed or deleted expected result, or output that contradicts the exit code, must fail the run.
 - `cli-matrix.mjs`: no argument list with a tampered bundle may exit 0.
 - `jcs-check.test.mjs`: planted faults in the canonical form must be caught.
+- `schema.test.mjs`: the JSON Schema in `aga-receipt-spec/schema/` must pass every bundle that verifies and refuse the others, except those that the test names because a schema cannot see their fault. Planted faults must be found.
 - `cleanroom/run.mjs`: a verifier written from SPEC.md, before its writer had seen another verifier or an expected result, must give every expected result, and a copy with a planted fault must be reported.
 
 **Mutation** shows what the vectors can detect:

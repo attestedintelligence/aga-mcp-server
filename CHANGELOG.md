@@ -20,7 +20,8 @@ Documents were merged and renamed, and four messages name the new file. No signe
   | `independent-verifier/SECURITY.md` | `independent-verifier/README.md` |
 
 - Seven old paths keep a short file that points to the new document, so that older links and citations still lead there: `VERIFICATION_RULE.md`, `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md`, `KNOWN_LIMITATIONS.md`, `THREAT_BOUNDARY.md`, `DEPLOYMENT.md`, `REPRODUCIBILITY.md` and `REVIEWER_GUIDE.md`. `SKEPTICAL_AUDITOR.md` and `fixtures/negative/FIRST-RUN.md` now point to their own text at commit 8149781.
-- Removed, and kept in git at commit 8149781: `INDEPENDENT_AUDIT_BRIEF.md`, `aga-receipt-spec/spec.md` (an older format that nothing here writes), `docs/qualification/runtime-3.6.6.md` with its `.json`, `fixtures/negative/PREDICTIONS.md`, `fixtures/negative/LEDGER.md`, `sep/0000-governance-receipts.md` and `src/tools/README.md`.
+- One JSON Schema, `aga-receipt-spec/schema/evidence-bundle.schema.json`, states the members of a bundle and their forms as `SPEC.md` does, and a test holds it to the vectors. It replaces two that described two other formats as well. It is in the repository, not in the package.
+- Removed, and kept in git at commit 8149781: `INDEPENDENT_AUDIT_BRIEF.md`, `aga-receipt-spec/spec.md` with `aga-receipt-spec/examples/` (an older format that nothing here writes, and two bundles that verifiers refuse), `docs/qualification/runtime-3.6.6.md` with its `.json`, `fixtures/negative/PREDICTIONS.md`, `fixtures/negative/LEDGER.md`, `sep/0000-governance-receipts.md` and `src/tools/README.md`.
 
 ## 4.0.0 (released 2026-12-08)
 

@@ -17,7 +17,7 @@ on:
       - 'src/proxy/index.ts'
       - 'src/server.ts'
       - 'independent-verifier/**'
-      - 'aga-receipt-spec/verify/**'
+      - 'aga-receipt-spec/**'
       - 'scripts/measure-record.mjs'
       - 'package-lock.json'
       - '.github/workflows/negative-corpus.yml'
@@ -32,7 +32,7 @@ on:
       - 'src/proxy/index.ts'
       - 'src/server.ts'
       - 'independent-verifier/**'
-      - 'aga-receipt-spec/verify/**'
+      - 'aga-receipt-spec/**'
       - 'scripts/measure-record.mjs'
       - 'package-lock.json'
       - '.github/workflows/negative-corpus.yml'
@@ -84,6 +84,8 @@ jobs:
           set -euo pipefail
           npx tsx fixtures/negative/generate.mjs --out "$RUNNER_TEMP/fresh-vectors"
           npx tsx fixtures/negative/generate.mjs --check
+      - name: The JSON Schema agrees with SPEC.md on the vectors, and planted faults in it are found
+        run: node --test fixtures/negative/schema.test.mjs
       - name: Keep the fresh generation
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

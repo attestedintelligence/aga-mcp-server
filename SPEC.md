@@ -44,6 +44,8 @@ A suite identifier is **well-formed** when it is a JSON string of 1 to 128 chara
 
 ## 3. The format
 
+[`evidence-bundle.schema.json`](aga-receipt-spec/schema/evidence-bundle.schema.json) states the members below and their forms as a JSON Schema. Where it differs from this section, this section holds.
+
 ### 3.1 Format versions
 
 The envelope member `schema_version` is the format version. Two values are registered, `"1.0"` and `"2.0"`. Both name the one format of this document. There are two because aga-mcp-server writes `2.0` and the reference gateway that `SECURITY.md` names writes `1.0`. A verifier treats them alike.

@@ -7,8 +7,8 @@
 //
 //	go -C fixtures/kat/go run . -dir <dir fetch.mjs filled> -spec <fixtures/kat> [-plant flip]
 //
-// The runner is its own module, outside the vendored aga-receipt-spec/ tree (frozen by
-// scripts/check-spec-vendor.mjs). Its CIRCL version must be the v2 verifier's; the workflow checks
+// The runner is its own module, outside aga-receipt-spec/, whose files are held to their hashes
+// (scripts/receipt-spec-pins.mjs). Its CIRCL version must be the v2 verifier's; the workflow checks
 // that the two go.mod files name the same one.
 //
 // sigVer: every case; valid ones must verify and invalid ones must be refused. keyGen and

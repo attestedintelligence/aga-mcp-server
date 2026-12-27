@@ -12,7 +12,7 @@ on:
   #
   # All four jobs were run locally on this branch before widening, so this does not hand over a red
   # build: npm test 404/404, npm run build clean, npm audit --omit=dev 0 vulnerabilities,
-  # check-spec-vendor.mjs OK (27 files), zero-AGA-imports PASS, zero-runtime-deps PASS.
+  # zero-AGA-imports PASS, zero-runtime-deps PASS.
   push:
   pull_request:
 
@@ -116,10 +116,9 @@ jobs:
           (cd independent-verifier && npm run build)
           node --test scripts/readme-examples.test.mjs
 
-  spec-vendor-freeze:
-    # CA-05: the vendored aga-receipt-spec/ tree is release-frozen. Any edit to it that does not
-    # come through scripts/sync-spec-vendor.mjs (which rewrites the manifest in the same commit)
-    # fails here — a spec rule change can never be hand-copied inconsistently again.
+  receipt-spec-pins:
+    # Others compare a verifier with the files in aga-receipt-spec/, so none may change by accident: a change
+    # needs the file and its hash in one commit.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -128,9 +127,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - run: node scripts/check-spec-vendor.mjs
-      - name: The vendor sync keeps the reference verifiers unless told to replace them (with a control)
-        run: node --test scripts/sync-spec-vendor.test.mjs
+      - run: node scripts/receipt-spec-pins.mjs
+      - name: The check reports a file that changed, is missing or has no hash
+        run: node --test scripts/receipt-spec-pins.test.mjs
 
   verify-zero-imports:
     runs-on: ubuntu-latest
