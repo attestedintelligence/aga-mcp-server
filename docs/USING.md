@@ -157,7 +157,7 @@ Both programs make their Ed25519 key from a seed of 64 hexadecimal characters. T
 
 With no seed, or one they cannot read, they only warn that the key is EPHEMERAL, and sign with a new one that is gone when they stop. So check the key in use: aga-proxy prints it, and `get_server_info` returns it as `gateway_public_key`.
 
-Keep the seed out of source code, shell history and screenshots. Rotation is not provided: a new seed is a new identity, and whoever checks needs its public key. Bundles made before still verify with the old one.
+Prefer the file to `AGA_GATEWAY_KEY`: a variable reaches every program that is started from the same shell, and can end up in a crash report. Keep the seed out of source code, shell history and screenshots. Rotation is not provided: a new seed is a new identity, and whoever checks needs its public key. Bundles made before still verify with the old one.
 
 ## 5. Options, policy and files of `aga-proxy`
 
@@ -176,7 +176,7 @@ Keep the seed out of source code, shell history and screenshots. Rotation is not
 
 The `--upstream` command is split at spaces and run without a shell, so no argument can hold a space. On Windows it cannot be `npx` or another `.cmd` file: install the tool server and start its script with `node`. Of your environment the tool server gets only `PATH`, `LANG`, `LC_ALL`, `TEMP`, `TMP` and three Windows variables. It gets neither `HOME` nor an API key, and no option adds one: start it through a script of your own that sets what it needs. Without an upstream the proxy answers permitted calls itself.
 
-In a bundle, the tool name `(passthrough)` marks a request other than `tools/call`, which the policy does not check. `(notification)` marks a notification that the proxy refused, and `UNKNOWN` a `tools/call` without a usable tool name, or with arguments that are not an object. The last two are DENIED under every policy, `permissive` included.
+In a bundle, the tool name `(passthrough)` marks a request other than `tools/call`, which the policy does not check. `(notification)` marks a notification that the proxy refused, and `UNKNOWN` a `tools/call` without a usable tool name, or with arguments that are not an object. The last two are DENIED under every policy, `permissive` included. A client can also call a tool by one of these three names; the receipt's `reason` is then the policy's.
 
 ### The policy file
 
