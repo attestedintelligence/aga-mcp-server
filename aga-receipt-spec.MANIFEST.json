@@ -5,7 +5,7 @@
     "aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md": "eeb9534828ea3553f6b5e60ad3f612a3fd949fc0c518a04d7a1f6be571cade29",
     "aga-receipt-spec/LICENSE": "44a5833859b46a88f39a11df29d60cfd261b196eb26e186c71bbfa4f15c8a7bd",
     "aga-receipt-spec/README.md": "bc7b612e0ac072937557301c991039f5e53f244dfa0c0bb7bb86c4cd4c7bc53b",
-    "aga-receipt-spec/schema/evidence-bundle.schema.json": "398560f86d6f562a929da7b2b104d596505175ac47dc447c65e02c59adffc8a3",
+    "aga-receipt-spec/schema/evidence-bundle.schema.json": "c1fe2ed7531c4d712de11a356cc5055d63464b736ae931292e5691019647ff6e",
     "aga-receipt-spec/vectors/aga_evidence_bundle_vectors.json": "c7808278d8378665387f7860cb9bc3378684108f0d5593dd71d66469bf44c71a",
     "aga-receipt-spec/vectors/aga_test_vectors.json": "00ef291af040046c813fb1a1b99774c9072809a250856d7dc1aaa3441851c142",
     "aga-receipt-spec/vectors/gen-evidence-bundle-vectors.mjs": "e811229429fd5558396dda1c6547d1187cf6b4f11517991a8884b962e346895a",

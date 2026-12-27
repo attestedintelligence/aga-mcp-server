@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://attestedintelligence.com/schema/evidence-bundle.schema.json",
   "title": "AGA evidence bundle",
-  "description": "The members of an evidence bundle and the form of each. AGA stands for Attested Governance Artifacts. The specification is SPEC.md in https://github.com/attestedintelligence/aga-mcp-server; where the two differ, SPEC.md holds. A bundle that is VERIFIED passes this schema. A bundle that passes is not thereby verified: this schema does not see how the text is encoded, a member written twice, an unpaired surrogate or the depth. It compares no member with another, computes no hash, checks no signature and no order, and does not refuse the keys that SPEC.md section 5 refuses. For one receipt alone, use #/$defs/receipt.",
+  "description": "The members of an evidence bundle and the form of each. AGA stands for Attested Governance Artifacts. The specification is SPEC.md in https://github.com/attestedintelligence/aga-mcp-server; where the two differ, SPEC.md holds. A bundle that is VERIFIED passes this schema, if numbers are read as SPEC.md section 1 says; a validator that keeps more digits than an IEEE 754 double can refuse one. A bundle that passes is not thereby verified: this schema does not see how the text is encoded, a member written twice, an unpaired surrogate or the depth. It compares no member with another, computes no hash, checks no signature and no order, and does not refuse the keys that SPEC.md section 5 refuses. For one receipt alone, use #/$defs/receipt.",
   "type": "object",
   "required": [
     "schema_version",
@@ -47,10 +47,17 @@
       "description": "Any value, and not signed: no verdict depends on it. Each receipt signs its own."
     },
     "receipts": {
-      "description": "In the order they were signed.",
+      "description": "In the order they were signed. Exactly one, the first, has an empty previous_receipt_hash; that it is the first is not checked here.",
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/receipt" }
+      "items": { "$ref": "#/$defs/receipt" },
+      "contains": {
+        "type": "object",
+        "required": ["previous_receipt_hash"],
+        "properties": { "previous_receipt_hash": { "const": "" } }
+      },
+      "minContains": 1,
+      "maxContains": 1
     },
     "merkle_root": {
       "description": "The root of the tree over the receipts, equal to the checkpoint's.",
@@ -160,7 +167,8 @@
         "leaf_index": {
           "description": "The place of the receipt in receipts, counted from 0.",
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740990
         },
         "siblings": {
           "type": "array",
@@ -201,7 +209,8 @@
         "leaf_count": {
           "description": "The number of receipts.",
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 9007199254740991
         },
         "merkle_root": { "$ref": "#/$defs/hash" },
         "signature": {
@@ -215,15 +224,13 @@
       "enum": ["Ed25519-SHA256-JCS", "ML-DSA-65+Ed25519-SHA256-JCS"]
     },
     "hash": {
-      "description": "64 characters of lowercase hex. The length stands beside each pattern because in some languages $ also matches before a last line feed.",
+      "description": "64 characters of lowercase hex. In some languages $ in a pattern also matches before a last line feed, so each pattern here has a length or another rule beside it that refuses one.",
       "type": "string",
       "pattern": "^[0-9a-f]{64}$",
       "maxLength": 64
     },
     "hashOrEmpty": {
-      "type": "string",
-      "pattern": "^([0-9a-f]{64})?$",
-      "maxLength": 64
+      "anyOf": [{ "const": "" }, { "$ref": "#/$defs/hash" }]
     },
     "timestamp": {
       "description": "SPEC.md section 3.3. YYYY-MM-DDTHH:MM:SS.sssZ, in UTC. The pattern refuses a day that its month does not have.",
@@ -236,7 +243,12 @@
       "type": "string",
       "anyOf": [
         { "pattern": "^[0-9a-f]{64}$", "maxLength": 64 },
-        { "pattern": "^000007a0[0-9a-f]+00000020[0-9a-f]{64}$", "minLength": 3984, "maxLength": 3984 }
+        {
+          "pattern": "^000007a0[0-9a-f]+00000020[0-9a-f]{64}$",
+          "minLength": 3984,
+          "maxLength": 3984,
+          "not": { "pattern": "[^0-9a-f]" }
+        }
       ]
     },
     "signature": {
@@ -244,7 +256,12 @@
       "type": "string",
       "anyOf": [
         { "pattern": "^[0-9a-f]{128}$", "maxLength": 128 },
-        { "pattern": "^00000ced[0-9a-f]+00000040[0-9a-f]{128}$", "minLength": 6762, "maxLength": 6762 }
+        {
+          "pattern": "^00000ced[0-9a-f]+00000040[0-9a-f]{128}$",
+          "minLength": 6762,
+          "maxLength": 6762,
+          "not": { "pattern": "[^0-9a-f]" }
+        }
       ]
     }
   }

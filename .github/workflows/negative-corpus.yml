@@ -19,6 +19,7 @@ on:
       - 'independent-verifier/**'
       - 'aga-receipt-spec/**'
       - 'scripts/measure-record.mjs'
+      - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/negative-corpus.yml'
   push:
@@ -34,6 +35,7 @@ on:
       - 'independent-verifier/**'
       - 'aga-receipt-spec/**'
       - 'scripts/measure-record.mjs'
+      - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/negative-corpus.yml'
   workflow_dispatch:

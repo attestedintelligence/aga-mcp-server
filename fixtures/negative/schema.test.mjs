@@ -57,14 +57,20 @@ function compile(schema) {
   const fail = (message) => { throw new Error(`the validator says: ${message}`); };
   return new Ajv2020({ strict: true, strictTypes: true, strictTuples: true, strictRequired: true, logger: { log: fail, warn: fail, error: fail } }).compile(schema);
 }
+/** The same with each pattern read as Python reads it, where $ also matches before a last line feed. */
+const asPythonReads = (schema) => JSON.parse(JSON.stringify(schema), (name, value) => (name === 'pattern' ? value.replace(/\$$/, '(?=\\n?$)') : value));
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
-const bundle = (id) => JSON.parse(read('fixtures', 'negative', 'vectors', `${id}.json`));
+const bundles = new Map();
+const bundle = (id) => {
+  if (!bundles.has(id)) bundles.set(id, JSON.parse(read('fixtures', 'negative', 'vectors', `${id}.json`)));
+  return bundles.get(id);
+};
 const S1 = bundle('s1-valid-pinned');
 const S2 = bundle('s2-valid-pinned');
 const HASH = 'ab'.repeat(32);
 const NO_STRING = [null, 0, 1, true, {}, []];
-const NO_HASH = [...NO_STRING, HASH.slice(1), `${HASH}a`, HASH.toUpperCase(), `${HASH.slice(1)}g`, ` ${HASH.slice(1)}`, `${HASH}\n`];
+const NO_HASH = [...NO_STRING, '\n', HASH.slice(1), `${HASH}a`, HASH.toUpperCase(), `${HASH.slice(1)}g`, ` ${HASH.slice(1)}`, `${HASH}\n`];
 const NO_TIMESTAMP = [...NO_STRING, '', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00.00Z', '2026-12-04T00:00:00.0000Z', '2026-12-04T00:00:00.000z',
   '2026-12-04t00:00:00.000Z', '2026-12-04T00:00:00.000+00:00', '2026-12-04 00:00:00.000Z', '2026-12-04T00:00:00,000Z', '2026-12-04T24:00:00.000Z',
   '2026-12-04T23:60:00.000Z', '2026-12-04T23:59:60.000Z', '2026-12-04T00:00:00.000Z\n', '٢026-12-04T00:00:00.000Z', '12026-12-04T00:00:00.000Z'];
@@ -72,13 +78,12 @@ const TIMESTAMPS = ['0000-01-01T00:00:00.000Z', '9999-12-31T23:59:59.999Z', '202
 const ANY = [null, 0, '', 'x', false, {}, []];
 const SUITES = [S1.algorithm, S2.algorithm];
 const NO_SUITE = [...NO_STRING, '', 'ed25519-sha256-jcs', 'Ed25519-SHA256-JCS ', 'X-Unregistered-SHA256-JCS'];
-const longer = (hex) => [...NO_STRING, '', hex.slice(2), `${hex}00`, hex.toUpperCase(), `${hex.slice(1)}g`, `${hex}\n`];
+const longer = (hex) => [...NO_STRING, '', '\n', hex.slice(2), `${hex}00`, hex.toUpperCase(), `${hex.slice(1)}g`, `${hex}\n`, `${hex.slice(0, 20)}${hex.slice(21)}\n`];
 const KEYS = [S1.public_key, S2.public_key];
 const NO_KEY = [...longer(S1.public_key), ...longer(S2.public_key), `000007a1${S2.public_key.slice(8)}`, `${S2.public_key.slice(0, 3912)}00000021${S2.public_key.slice(3920)}`];
 const SIGNATURES = [S1.receipts[0].signature, S2.receipts[0].signature];
 const NO_SIGNATURE = [...longer(SIGNATURES[0]), ...longer(SIGNATURES[1]), `00000cee${SIGNATURES[1].slice(8)}`, `${SIGNATURES[1].slice(0, 6626)}00000041${SIGNATURES[1].slice(6634)}`];
 const TEXT = [['', 'x', '\n', 'é'], NO_STRING];
-const HASH_OR_EMPTY = [['', HASH], NO_HASH];
 
 /** For each object of a bundle, its members: the values SPEC.md section 3 takes, and values that it refuses. */
 const MEMBERS = {
@@ -107,15 +112,15 @@ const MEMBERS = {
     decision: [['PERMITTED', 'DENIED'], [...NO_STRING, '', 'permitted', 'ALLOWED', 'DENIED ']],
     reason: TEXT,
     policy_reference: TEXT,
-    arguments_hash: HASH_OR_EMPTY,
-    previous_receipt_hash: HASH_OR_EMPTY,
+    arguments_hash: [['', HASH], NO_HASH],
+    previous_receipt_hash: [[HASH], [...NO_HASH, '']],
     gateway_id: TEXT,
     public_key: [KEYS, NO_KEY],
     signature: [SIGNATURES, NO_SIGNATURE],
   }],
   proof: [(b) => b.merkle_proofs[1], {
     leaf_hash: [[HASH], [...NO_HASH, '']],
-    leaf_index: [[0, 1, 7], ['0', null, true, -1, 0.5, [], {}]],
+    leaf_index: [[0, 1, 7, 9007199254740990], ['0', null, true, -1, 0.5, 9007199254740991, 1e300, [], {}]],
     siblings: [[[], [HASH], [HASH, HASH]], [null, {}, HASH, [''], [null], [HASH, HASH.toUpperCase()]]],
     directions: [[[], ['left'], ['right', 'left']], [null, {}, 'left', [''], ['Left'], ['left', null]]],
     merkle_root: [[HASH], [...NO_HASH, '']],
@@ -125,7 +130,7 @@ const MEMBERS = {
     gateway_id: TEXT,
     generated_at: [TIMESTAMPS, NO_TIMESTAMP],
     head_leaf_hash: [[HASH], [...NO_HASH, '']],
-    leaf_count: [[1, 2, 12000], ['2', null, true, 0, -1, 1.5, [], {}]],
+    leaf_count: [[1, 2, 12000, 9007199254740991], ['2', null, true, 0, -1, 1.5, 9007199254740992, 1e300, [], {}]],
     merkle_root: [[HASH], [...NO_HASH, '']],
     signature: [SIGNATURES, NO_SIGNATURE],
   }],
@@ -136,12 +141,13 @@ const OPTIONAL = {
   identity_metadata: [[null, {}, { any: [] }], [[], '', 0, false]],
 };
 
-/** Everything in which a schema differs from what is written above. */
-function differences(schema) {
-  const passes = compile(schema);
+/** Everything in which a schema differs from what is written above; or, for a control, the first such thing. */
+function differences(schema, onlyFirst = false) {
+  const readers = [['', compile(schema)], [', with $ as Python reads it', compile(asPythonReads(schema))]];
   const found = [];
   const compare = (name, value, wanted) => {
-    if (passes(value) !== wanted) found.push(`${name}: ${wanted ? 'refused' : 'passed'}`);
+    if (onlyFirst && found.length) return;
+    for (const [how, passes] of readers) if (passes(value) !== wanted) found.push(`${name}: ${wanted ? 'refused' : 'passed'}${how}`);
   };
 
   const unseen = new Set(Object.values(UNSEEN).flat());
@@ -180,6 +186,12 @@ function differences(schema) {
         }
       }
     }
+    // The first receipt, and no other, has an empty previous_receipt_hash.
+    for (const [value, wanted] of [['', true], ...[HASH, '0'.repeat(64), ...NO_HASH].map((one) => [one, false])]) {
+      const changed = clone(base);
+      changed.receipts[0].previous_receipt_hash = value;
+      compare(`the first receipt's previous_receipt_hash = ${JSON.stringify(value)}`, changed, wanted);
+    }
     for (const [member, [taken, refused]] of Object.entries(OPTIONAL)) {
       for (const value of taken) compare(`${member} = ${JSON.stringify(value)}`, { ...base, [member]: value }, true);
       for (const value of refused) compare(`${member} = ${JSON.stringify(value)}`, { ...base, [member]: value }, false);
@@ -202,13 +214,6 @@ function differences(schema) {
   for (const y of [1900, 2027, 2028]) for (let m = 0; m <= 13; m++) for (let d = 0; d <= 32; d++) look(y, m, d);
   if (wrong) found.push(`timestamps: ${wrong} days differ`);
 
-  // In JavaScript $ matches at the end only, so the lengths that guard the patterns elsewhere are read, not tried.
-  const walk = (node, path) => {
-    if (typeof node !== 'object' || node === null) return;
-    if (typeof node.pattern === 'string' && !(node.pattern.startsWith('^') && node.pattern.endsWith('$') && Number.isInteger(node.maxLength))) found.push(`${path}: a pattern without both anchors and a maxLength`);
-    for (const [key, value] of Object.entries(node)) walk(value, `${path}/${key}`);
-  };
-  walk(schema, '#');
   return found;
 }
 
@@ -231,7 +236,7 @@ const FAULTS = {
   'a further member in the checkpoint': (s) => { delete s.$defs.checkpoint.additionalProperties; },
   'a receipt without its reason': (s) => { receipt(s).required = receipt(s).required.filter((m) => m !== 'reason'); },
   'an envelope without offline_capable': (s) => { s.required = s.required.filter((m) => m !== 'offline_capable'); },
-  'no receipts': (s) => { delete s.properties.receipts.minItems; },
+  'no receipts': (s) => { delete s.properties.receipts.minItems; s.properties.receipts.minContains = 0; },
   'offline_capable only as a boolean': (s) => { s.properties.offline_capable.type = 'boolean'; },
   'a version 3.0': (s) => { s.properties.schema_version.enum.push('3.0'); },
   'only one version': (s) => { s.properties.schema_version.enum.pop(); },
@@ -240,6 +245,8 @@ const FAULTS = {
   'a request_id of 2^53': (s) => { receipt(s).properties.request_id.anyOf[1].maximum += 1; },
   'a request_id with a fraction': (s) => { receipt(s).properties.request_id.anyOf[1].type = 'number'; },
   'an empty arguments_hash refused': (s) => { receipt(s).properties.arguments_hash.$ref = '#/$defs/hash'; },
+  'a first receipt with a hash': (s) => { s.properties.receipts.minContains = 0; },
+  'a second receipt without a hash': (s) => { delete s.properties.receipts.maxContains; },
   'an empty merkle_root': (s) => { s.properties.merkle_root.$ref = '#/$defs/hashOrEmpty'; },
   'uppercase hex': (s) => { s.$defs.hash.pattern = '^[0-9a-fA-F]{64}$'; },
   'the 30th of February': (s) => { s.$defs.timestamp.pattern = s.$defs.timestamp.pattern.replace('2[0-8]', '2[0-9]|30'); },
@@ -248,8 +255,14 @@ const FAULTS = {
   'a wrong length prefix in a key': (s) => { s.$defs.publicKey.anyOf[1].pattern = '^[0-9a-f]+$'; },
   'only Ed25519 signatures': (s) => { s.$defs.signature.anyOf.pop(); },
   'a leaf_count of 0': (s) => { s.$defs.checkpoint.properties.leaf_count.minimum = 0; },
+  'a leaf_count of 2^53': (s) => { delete s.$defs.checkpoint.properties.leaf_count.maximum; },
+  'a leaf_index of 2^53 - 1': (s) => { s.$defs.proof.properties.leaf_index.maximum += 1; },
   'batch_metadata as an array': (s) => { s.properties.batch_metadata.type = ['array', 'null']; },
-  'a pattern without its length': (s) => { delete s.$defs.hash.maxLength; },
+  'a hash with a line feed, in Python': (s) => { delete s.$defs.hash.maxLength; },
+  'a timestamp with a line feed, in Python': (s) => { delete s.$defs.timestamp.maxLength; },
+  'a line feed for an empty hash, in Python': (s) => { s.$defs.hashOrEmpty = { type: 'string', pattern: '^([0-9a-f]{64})?$', maxLength: 64 }; },
+  'a key with a line feed for a digit, in Python': (s) => { delete s.$defs.publicKey.anyOf[1].not; },
+  'a signature with a line feed for a digit, in Python': (s) => { delete s.$defs.signature.anyOf[1].not; },
 };
 
 test('control: each planted fault is found', () => {
@@ -257,6 +270,6 @@ test('control: each planted fault is found', () => {
     const changed = clone(SCHEMA);
     plant(changed);
     assert.notDeepEqual(changed, SCHEMA, `${name}: nothing was planted`);
-    assert.notEqual(differences(changed).length, 0, `${name}: not found`);
+    assert.notEqual(differences(changed, true).length, 0, `${name}: not found`);
   }
 });
