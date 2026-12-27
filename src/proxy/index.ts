@@ -121,7 +121,7 @@ async function startAction(opts: { port: string; host: string; controlPort: stri
       // which left the shipped binary silent about its own key.
       console.log(`Signing ${proxy!.describeKey()}`);
       if (proxy!.keyIsEphemeral) {
-        console.log('  This key is EPHEMERAL: it rotates on restart, so do not pin it. Set AGA_GATEWAY_KEY or AGA_GATEWAY_KEY_FILE to persist it (see DEPLOYMENT.md).');
+        console.log('  This key is EPHEMERAL: it rotates on restart, so do not pin it. Set AGA_GATEWAY_KEY or AGA_GATEWAY_KEY_FILE to persist it (see docs/USING.md).');
       }
       if (opts.upstream) console.log(`Upstream (stdio): ${opts.upstream}`);
       if (opts.upstreamUrl) console.log(`Upstream (HTTP): ${opts.upstreamUrl}`);

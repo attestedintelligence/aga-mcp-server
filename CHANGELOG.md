@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+Documents were merged and renamed, and four messages name the new file. No signed format, verdict or exit code changes.
+
+- The package carries `LIMITS.md` and `docs/USING.md` in place of `THREAT_BOUNDARY.md` and `DEPLOYMENT.md`, beside `README.md`, `CHANGELOG.md`, `SECURITY.md` and `LICENSE`. The four messages that sent the reader to `DEPLOYMENT.md` now name `docs/USING.md`: two about a signing key that changes at each start, one about an HTTP upstream that can be reached without the proxy, and the error of the retired configuration adapter.
+- `SPEC.md` is the one specification of the format. It replaces `VERIFICATION_RULE.md` (sections 1 to 8 keep their numbers), `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md` and `CORE_VERIFICATION.md`. Where those differed from each other or from the verifiers, it states what the verifiers do. It is in the repository, not in the package.
+- The other documents, by old and new name:
+
+  | Before | Now |
+  |---|---|
+  | `KNOWN_LIMITATIONS.md`, `THREAT_BOUNDARY.md`, the known issues in `README.md` | `LIMITS.md`; the issues keep their numbers |
+  | `DEPLOYMENT.md`, the instructions in `README.md` | `docs/USING.md`; what the proxy does not do is in `LIMITS.md` |
+  | `docs/CRYPTOGRAPHY.md` | `SPEC.md` and `LIMITS.md` |
+  | `REPRODUCIBILITY.md` | `docs/CHECK-A-RELEASE.md` |
+  | `REVIEWER_GUIDE.md` | `docs/CHECK-A-RELEASE.md`; the test vectors are in `fixtures/README.md` |
+  | `fixtures/kat/README.md`, `fixtures/negative/README.md` | `fixtures/README.md` |
+  | `RELEASE_RUNBOOK.md` | `CONTRIBUTING.md` |
+  | `independent-verifier/SECURITY.md` | `independent-verifier/README.md` |
+
+- Seven old paths keep a short file that points to the new document, so that older links and citations still lead there: `VERIFICATION_RULE.md`, `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md`, `KNOWN_LIMITATIONS.md`, `THREAT_BOUNDARY.md`, `DEPLOYMENT.md`, `REPRODUCIBILITY.md` and `REVIEWER_GUIDE.md`. `SKEPTICAL_AUDITOR.md` and `fixtures/negative/FIRST-RUN.md` now point to their own text at commit 8149781.
+- Removed, and kept in git at commit 8149781: `INDEPENDENT_AUDIT_BRIEF.md`, `aga-receipt-spec/spec.md` (an older format that nothing here writes), `docs/qualification/runtime-3.6.6.md` with its `.json`, `fixtures/negative/PREDICTIONS.md`, `fixtures/negative/LEDGER.md`, `sep/0000-governance-receipts.md` and `src/tools/README.md`.
+
 ## 4.0.0 (released 2026-12-08)
 
 Verification applies `VERIFICATION_RULE.md`. Verdict changes are toward FAILED or UNSUPPORTED_PROFILE, with three exceptions: the JavaScript reference verifier and the Go reference `verify.go` now verify the hybrid suite they reported as unsupported; the MCP tool `verify_bundle_offline`, given a bundle as JSON text rather than as an object, now parses the text and verifies it (it failed every bundle given as text); and both Go references now verify a valid bundle whose signed strings hold a backslash before `u2028` or `u2029`, which they canonicalized differently from RFC 8785 and failed:

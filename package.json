@@ -37,8 +37,8 @@
     "CHANGELOG.md",
     "LICENSE",
     "SECURITY.md",
-    "THREAT_BOUNDARY.md",
-    "DEPLOYMENT.md"
+    "LIMITS.md",
+    "docs/USING.md"
   ],
   "bin": {
     "aga-mcp-server": "dist/index.js",
