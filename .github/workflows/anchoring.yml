@@ -67,5 +67,10 @@ jobs:
           set -euo pipefail
           python anchors/check_block_attestations.py --require anchors/0001/statement.txt.ots anchors/0001/freetsa.tsr.ots anchors/0001/digicert.tsr.ots | tee "$RUNNER_TEMP/ots.out"
           grep -F 'summary: 3 attested, 0 pending, 0 failures, 3 proofs' "$RUNNER_TEMP/ots.out"
-          grep -F 'Bitcoin block 978713' "$RUNNER_TEMP/ots.out"
-          grep -F 'Bitcoin block 978715' "$RUNNER_TEMP/ots.out"
+          # Each of the three proofs holds an attestation in both blocks, and none in another.
+          for proof in statement.txt freetsa.tsr digicert.tsr; do
+            for block in 978713 978715; do
+              grep -F "OK   anchors/0001/$proof.ots: Bitcoin block $block," "$RUNNER_TEMP/ots.out"
+            done
+          done
+          test "$(grep -c '^OK   ' "$RUNNER_TEMP/ots.out")" = 6
