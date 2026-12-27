@@ -2,7 +2,7 @@
 """Check the dated statement in SECURITY.md against CLAIMS.md, then run its commands.
 
 1. Every line of the statement (between the statement markers) is one sentence
-   that ends in an identifier such as [S3]; headings are allowed, nothing else.
+   that ends in an identifier such as [S4]; headings are allowed, nothing else.
 2. CLAIMS.md has a section for every identifier and for no other, and each
    section quotes its line exactly. For what a clone of this repository decides
    it has one sh block; for the rest it names a scheduled check, which must be

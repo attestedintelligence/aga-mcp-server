@@ -66,17 +66,16 @@ We follow coordinated disclosure. Please do not publicly disclose vulnerabilitie
 
 We do not currently operate a bug bounty program.
 
-## What signs what: statement of 2026-12-26
+## What signs what: statement of 2026-12-27
 
 This statement replaces the one of 2026-12-05, which described earlier releases and named them by number. It types no release number: `package.json` and `independent-verifier/package.json` hold the numbers, so a new number alone makes no line false. The `claims` workflow checks, on every pull request and every push to `main`, what a clone of this repository decides; the `monitor` and `anchoring` workflows check on a schedule what depends on a registry, a running service or another party's server; and [`CLAIMS.md`](CLAIMS.md) says for each line which of them checks it.
 
-Lines keep their identifiers. S22 described work that is now released: S12 states what aga-verify does, and S22 what the library of aga-mcp-server does. S23 said that the two commands of aga-mcp-server and the reference gateway would keep their default signature until the verifiers named in S22 were released; those are released, all three still sign with `Ed25519-SHA256-JCS` (S4 and S6), and S23 is withdrawn. S18 was withdrawn on 2026-12-06: it named the key types of the TLS certificates of attestedintelligence.com, verifybundle.com and the reference gateway's host; the hosting providers that serve those names obtain and renew the certificates from certificate authorities, verifybundle.com was served with two certificates of different key types on 2026-12-06, and the key type of a TLS certificate plays no part in verifying an evidence bundle.
+Lines keep their identifiers. S22 described work that is now released: S12 states what aga-verify does, and S22 what the library of aga-mcp-server does. S23 said that the two commands of aga-mcp-server and the reference gateway would keep their default signature until the verifiers named in S22 were released; those are released, all three still sign with `Ed25519-SHA256-JCS` (S4 and S6), and S23 is withdrawn. S3 said that S24, S25 and S26 described work that was intended and not released. They now say what is not provided, and S3 is withdrawn. S18 was withdrawn on 2026-12-06: it named the key types of the TLS certificates of attestedintelligence.com, verifybundle.com and the reference gateway's host; the hosting providers that serve those names obtain and renew the certificates from certificate authorities, verifybundle.com was served with two certificates of different key types on 2026-12-06, and the key type of a TLS certificate plays no part in verifying an evidence bundle.
 
 <!-- statement:begin -->
 
 - This statement covers aga-mcp-server and aga-verify at the versions that `package.json` and `independent-verifier/package.json` name, the current release of aga-governance on PyPI, and three services the company operates in public: the reference gateway, VerifyBundle and attestedintelligence.com; earlier releases are not covered. [S1]
 - Each line ends with an identifier, and [`CLAIMS.md`](CLAIMS.md) gives each identifier a command that checks the line in a clone of this repository, the name of a scheduled check, or both. [S2]
-- Lines under "Intended work" describe changes that are not released, and their commands check only the clause about today. [S3]
 
 ### Signatures the company's software makes
 
@@ -111,11 +110,11 @@ Lines keep their identifiers. S22 described work that is now released: S12 state
 
 - [`ANCHOR-YOUR-RECORDS.md`](ANCHOR-YOUR-RECORDS.md) shows how to anchor records you hold so that they keep third-party time evidence if a signature algorithm they rely on is later broken, and this repository's `anchoring` workflow is scheduled to run its steps on a sample record every week. [S21]
 
-### Intended work (not released)
+### Not provided
 
-- Checkpoints gain the previous checkpoint's digest and a sequence number under a new value of the bundle's `schema_version`; today aga-mcp-server writes `2.0` and the reference gateway `1.0`, aga-verify and the library of aga-mcp-server implement `1.0` and `2.0` and treat any other well-formed value as S12 and S22 say, and aga-governance does not read the member and fails a checkpoint with any member beyond `algorithm`, `gateway_id`, `generated_at`, `head_leaf_hash`, `leaf_count`, `merkle_root` and `signature`. [S24]
-- `aga-proxy` gains a command that attaches an RFC 3161 token and an OpenTimestamps proof to a checkpoint, with no default authority; today aga-mcp-server contains no RFC 3161 or OpenTimestamps code. [S25]
-- Key transition statements, each signed by an identity's old and new keys and anchored the same day, are planned, and until the company has an offline root identity such a statement cannot protect an identity whose old key was stolen or forged before the statement was anchored; today the company has published none. [S26]
+- Checkpoints are not linked: a checkpoint has the members `algorithm`, `gateway_id`, `generated_at`, `head_leaf_hash`, `leaf_count`, `merkle_root` and `signature` and no other, so it names no checkpoint before it and holds no sequence number; aga-mcp-server writes the bundle's `schema_version` as `2.0` and the reference gateway as `1.0`, aga-verify and the library of aga-mcp-server implement `1.0` and `2.0` and treat any other well-formed value as S12 and S22 say, and aga-governance does not read that member and fails a checkpoint with any further member. [S24]
+- `aga-proxy` has no command that attaches third-party time evidence to a checkpoint: aga-mcp-server contains no RFC 3161 or OpenTimestamps code. [S25]
+- The company has published no key transition statement: nothing that the old and the new key of one of its identities have both signed. [S26]
 
 <!-- statement:end -->
 
