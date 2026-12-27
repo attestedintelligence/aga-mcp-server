@@ -48,11 +48,11 @@ Key areas of concern:
 - Merkle checkpoint verification
 - Signing-key handling and separation between the gateway, agent and upstream
 - Evidence Bundle tamper detection (a bundle does not prove non-omission; see `KNOWN_LIMITATIONS.md`)
-- A verifier that departs from `VERIFICATION_RULE.md`, or two verifiers in this repository that reach different verdicts on the same bundle and pin
+- A verifier that departs from `SPEC.md`, or two verifiers in this repository that reach different verdicts on the same bundle and pin
 
 ### Verifier versions and the verification rule
 
-[`VERIFICATION_RULE.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/VERIFICATION_RULE.md) defines how a verifier decides: the order of its checks, the two suites (Ed25519-SHA256-JCS and ML-DSA-65+Ed25519-SHA256-JCS), what a pin is, and the exit codes. The first versions that apply it:
+[`SPEC.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/SPEC.md) defines how a verifier decides: the order of its checks, the two suites (Ed25519-SHA256-JCS and ML-DSA-65+Ed25519-SHA256-JCS), what a pin is, and the exit codes. The first versions that apply it:
 
 - `@attested-intelligence/aga-mcp-server`: 4.0.0 (released 2026-12-08).
 - `@attested-intelligence/aga-verify`: 3.0.0 (released 2026-12-08).
@@ -91,10 +91,10 @@ Lines keep their identifiers. S22 described work that is now released: S12 state
 
 ### What each verifier accepts
 
-- aga-verify implements `Ed25519-SHA256-JCS` and, on Node.js 24.6.0 or later, `ML-DSA-65+Ed25519-SHA256-JCS`: it verifies a bundle of either profile under its pinned key, reports a bundle as unsupported, with exit code 3, when its `algorithm` and `schema_version` are both present and well-formed and it does not implement one or both of them, unless the bundle's text breaks a reading rule of [`VERIFICATION_RULE.md`](VERIFICATION_RULE.md) section 4 or a pin given for a profile it implements is not a key of that profile, and fails a bundle whose `algorithm` or `schema_version` is malformed or absent. [S12]
+- aga-verify implements `Ed25519-SHA256-JCS` and, on Node.js 24.6.0 or later, `ML-DSA-65+Ed25519-SHA256-JCS`: it verifies a bundle of either profile under its pinned key, reports a bundle as unsupported, with exit code 3, when its `algorithm` and `schema_version` are both present and well-formed and it does not implement one or both of them, unless the bundle's text breaks a reading rule of [`SPEC.md`](SPEC.md) section 4 or a pin given for a profile it implements is not a key of that profile, and fails a bundle whose `algorithm` or `schema_version` is malformed or absent. [S12]
 - The verifier in aga-governance accepts only `Ed25519-SHA256-JCS`, for the bundle and for each receipt. [S13]
 - This repository's JavaScript and Go reference verifiers in `aga-receipt-spec/verify`, and the Go verifier in `aga-receipt-spec/verify/v2`, implement the composite profile (the JavaScript one on Node.js 24.6.0 or later, whose `node:crypto` provides ML-DSA), and the Python reference verifier in `aga-receipt-spec/verify` reports a bundle under that profile as unsupported, with exit code 3. [S14]
-- The library of aga-mcp-server, and `aga-proxy verify` through it, report a bundle as unsupported, not as failed, when its `algorithm` and `schema_version` are both present and well-formed and they do not implement one or both of them, unless the bundle's text breaks a reading rule of [`VERIFICATION_RULE.md`](VERIFICATION_RULE.md) section 4 or a pin given for a profile they implement is not a key of that profile, and fail a bundle whose `algorithm` or `schema_version` is malformed or absent; `aga-proxy verify` exits with code 3 on an unsupported bundle. [S22]
+- The library of aga-mcp-server, and `aga-proxy verify` through it, report a bundle as unsupported, not as failed, when its `algorithm` and `schema_version` are both present and well-formed and they do not implement one or both of them, unless the bundle's text breaks a reading rule of [`SPEC.md`](SPEC.md) section 4 or a pin given for a profile they implement is not a key of that profile, and fail a bundle whose `algorithm` or `schema_version` is malformed or absent; `aga-proxy verify` exits with code 3 on an unsupported bundle. [S22]
 
 ### Signatures others make on what the company ships
 

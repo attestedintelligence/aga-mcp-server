@@ -1,5 +1,5 @@
 name: negative-corpus
-# Builds the negative corpus of VERIFICATION_RULE.md, runs every verifier on it and files the
+# Builds the negative corpus of SPEC.md, runs every verifier on it and files the
 # results. It gates: it fails when a cell held to the rule differs from what the rule expects, and
 # when the harness cannot be trusted (a verifier errors, the controls do not hold, or the ML-DSA
 # probe finds nothing on a Node.js that has ML-DSA). See fixtures/negative/README.md.
@@ -9,7 +9,7 @@ name: negative-corpus
 on:
   pull_request:
     paths:
-      - 'VERIFICATION_RULE.md'
+      - 'SPEC.md'
       - 'tests/sep/reference-rule.test.ts'
       - 'fixtures/negative/**'
       - 'fixtures/cross-stack/**'
@@ -24,7 +24,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'VERIFICATION_RULE.md'
+      - 'SPEC.md'
       - 'tests/sep/reference-rule.test.ts'
       - 'fixtures/negative/**'
       - 'fixtures/cross-stack/**'
@@ -211,8 +211,24 @@ jobs:
           set -euo pipefail
           node scripts/measure-record.mjs | tee -a "$GITHUB_STEP_SUMMARY"
 
+  text-alone:
+    # A verifier written from the text of SPEC.md, before its writer had seen another verifier or an
+    # expected result. A vector on which it differs shows that the text is wrong or not enough. The
+    # last of its three runs plants a fault, which must be reported.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: The verifier written from the text meets every vector
+        run: node fixtures/negative/cleanroom/run.mjs fixtures/negative
+
   mutation:
-    # The mutation job (fixtures/negative/mutate.mjs, VERIFICATION_RULE.md section 7): for one
+    # The mutation job (fixtures/negative/mutate.mjs, SPEC.md section 7): for one
     # verifier, each rule check disabled in turn by a source patch, the verifier rebuilt, and the
     # whole corpus run; a check whose patch changes no vector's verdict is listed. It fails when the
     # catalogue is stale, a patch does not build, or a control does not hold. Survivors are observed

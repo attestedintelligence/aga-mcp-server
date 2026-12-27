@@ -22,6 +22,9 @@
  *   node scripts/sync-spec-vendor.mjs --sync --overwrite-verifiers
  * replaces them, which must be a deliberate, reviewed act (for example, once the hardened files have
  * been carried back into the authority).
+ *
+ * aga-receipt-spec/README.md and CANONICAL_CONSTRUCTION_v2.md beside it point to SPEC.md, the specification in
+ * this tree. The authority holds their earlier texts, so --sync always keeps these two.
  */
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -43,6 +46,7 @@ if (!["--report", "--pin-current", "--sync"].includes(mode ?? "") || (extra.leng
 }
 // The public tree is the authority for these from rule version 2 on (see the header).
 const VERIFIERS = "aga-receipt-spec/verify/";
+const POINTERS = ["aga-receipt-spec/README.md", "aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md"];
 
 const files = trackedVendorFiles();
 
@@ -72,7 +76,7 @@ if (!existsSync(AUTHORITY)) {
   process.exit(2);
 }
 
-let drift = 0, releaseOnly = 0, kept = 0;
+let drift = 0, releaseOnly = 0, kept = 0, pointers = 0;
 for (const f of files) {
   const rel = f.replace(/^aga-receipt-spec\//, "");
   const authPath = path.join(AUTHORITY, rel);
@@ -83,8 +87,11 @@ for (const f of files) {
     if (mode === "--sync" && f.startsWith(VERIFIERS) && !overwriteVerifiers) {
       kept++;
       console.log(`    kept: this tree is the authority for the reference verifiers (pass --overwrite-verifiers to replace it deliberately)`);
+    } else if (mode === "--sync" && POINTERS.includes(f)) {
+      pointers++;
+      console.log("    kept: this file points to SPEC.md");
     } else if (mode === "--sync") { copyFileSync(authPath, path.join(root, f)); console.log(`    → re-vendored from authority`); }
   }
 }
 console.log(`\n${files.length} vendored files: ${drift} content-drift (${kept} reference-verifier files kept), ${releaseOnly} release-only.`);
-if (mode === "--sync") writeManifest(`synced from authority (${drift - kept} files re-vendored; ${kept} reference-verifier files kept as the authority; release-only files untouched)`);
+if (mode === "--sync") writeManifest(`synced from authority (${drift - kept - pointers} files re-vendored; ${kept} reference-verifier files kept as the authority; ${pointers} files that point to SPEC.md kept; release-only files untouched)`);
