@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-Documents were merged and renamed, and four messages name the new file. No signed format, verdict or exit code changes.
+Documents were merged and renamed, and four messages name the new file. No signed format, verdict or exit code of a check changes.
 
+- `aga-proxy stop` no longer ends with an error when the proxy, as it ends, removes its PID file first.
 - The package carries `LIMITS.md` and `docs/USING.md` in place of `THREAT_BOUNDARY.md` and `DEPLOYMENT.md`, beside `README.md`, `CHANGELOG.md`, `SECURITY.md` and `LICENSE`. The four messages that sent the reader to `DEPLOYMENT.md` now name `docs/USING.md`: two about a signing key that changes at each start, one about an HTTP upstream that can be reached without the proxy, and the error of the retired configuration adapter.
 - `SPEC.md` is the one specification of the format. It replaces `VERIFICATION_RULE.md` (sections 1 to 8 keep their numbers), `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md` and `CORE_VERIFICATION.md`. Where those differed from each other or from the verifiers, it states what the verifiers do. It is in the repository, not in the package.
 - The other documents, by old and new name:

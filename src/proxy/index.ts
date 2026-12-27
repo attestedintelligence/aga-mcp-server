@@ -211,10 +211,10 @@ program
     try {
       process.kill(pid, 'SIGTERM');
       console.log(`Sent SIGTERM to proxy (PID ${pid})`);
-      fs.unlinkSync(pidFile);
+      fs.rmSync(pidFile, { force: true }); // the proxy may have removed it first
     } catch {
       console.log('Proxy process not found, cleaning up PID file');
-      fs.unlinkSync(pidFile);
+      fs.rmSync(pidFile, { force: true });
     }
   });
 
