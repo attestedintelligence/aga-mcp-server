@@ -2,7 +2,7 @@
 # Without this, a default Windows checkout (core.autocrlf=true) leaks CRLF from source into
 # compiled artifacts (e.g. a CRLF inside an SQL template literal in src/storage/sqlite.ts is
 # preserved verbatim by tsc into dist/storage/sqlite.js), breaking the byte-for-byte reproduction
-# documented in REPRODUCIBILITY.md. tsconfig also pins `"newLine": "lf"` for tsc output.
+# documented in docs/CHECK-A-RELEASE.md. tsconfig also pins `"newLine": "lf"` for tsc output.
 * text=auto eol=lf
 *.ts   text eol=lf
 *.mjs  text eol=lf

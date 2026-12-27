@@ -15,9 +15,9 @@
  * Only Markdown documents are read: the packed documents that carry dates are all .md.
  *
  * A repository root is read as two packages: the runtime (`package.json`, documents README.md,
- * CHANGELOG.md, DEPLOYMENT.md, THREAT_BOUNDARY.md, SECURITY.md, REPRODUCIBILITY.md) and the
- * standalone verifier (`independent-verifier/package.json`, documents independent-verifier/README.md,
- * independent-verifier/CHANGELOG.md, independent-verifier/SECURITY.md). A packed tarball is read in
+ * CHANGELOG.md, SPEC.md, LIMITS.md, SECURITY.md, docs/USING.md, docs/CHECK-A-RELEASE.md) and the
+ * standalone verifier (`independent-verifier/package.json`, documents independent-verifier/README.md
+ * and independent-verifier/CHANGELOG.md). A packed tarball is read in
  * memory as one package: its package/package.json and every `.md` file under package/, at any depth,
  * with long names read from GNU or PAX headers; a tarball without package/CHANGELOG.md, with a `.md`
  * file stored as a link, or with a malformed or truncated entry is a read error. With
@@ -216,8 +216,8 @@ if (target.endsWith('.tgz')) {
   const verifier = versionOf(join(target, 'independent-verifier', 'package.json'));
   if (!runtime || !verifier) die(`${target} lacks package.json or independent-verifier/package.json`);
   const sets = [
-    [RUNTIME, runtime, verifier, ['README.md', 'CHANGELOG.md', 'DEPLOYMENT.md', 'THREAT_BOUNDARY.md', 'SECURITY.md', 'REPRODUCIBILITY.md']],
-    [VERIFIER, verifier, runtime, ['independent-verifier/README.md', 'independent-verifier/CHANGELOG.md', 'independent-verifier/SECURITY.md']],
+    [RUNTIME, runtime, verifier, ['README.md', 'CHANGELOG.md', 'SPEC.md', 'LIMITS.md', 'SECURITY.md', 'docs/USING.md', 'docs/CHECK-A-RELEASE.md']],
+    [VERIFIER, verifier, runtime, ['independent-verifier/README.md', 'independent-verifier/CHANGELOG.md']],
   ];
   for (const [pkg, own, peer, docs] of sets) {
     for (const d of docs) {

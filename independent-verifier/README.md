@@ -1,116 +1,92 @@
-# AGA Offline Verifier (`@attested-intelligence/aga-verify`)
+# aga-verify
 
-Standalone, producer-independent verification of canonical **AGA SEP Evidence Bundles**:
-it runs without contacting the producer. The verifier is company-authored, so audit it
-yourself: one source file, **zero AGA imports and zero third-party dependencies**, only
-Node's built-in `crypto` (Ed25519 + SHA-256, and ML-DSA-65 from 3.0.0). The trust chain ends at the Node runtime,
-this package's one auditable source file, and the gateway public key you pin.
+AGA (Attested Governance Artifacts) is a format for signed records of the decisions taken on an AI agent's tool calls. The records are exported as one JSON file, a bundle. `aga-verify` is a command that checks a bundle offline.
 
-## Why this exists
+It is one source file, `verify.ts`. It uses only what Node.js contains, has no dependencies, and imports nothing from the program that writes bundles.
 
-AGA claims its Evidence Bundles are tamper-evident and offline-verifiable. This tool
-makes that claim checkable by **anyone**: the complete verification is implemented from
-scratch in one auditable file with zero AGA imports and zero npm dependencies, and it
-runs against a bundle you provide, offline.
+## Install and run
 
-## Quickstart
-
-```bash
-# grab the signed sample bundle from the public site, then verify its integrity offline:
-curl -sO https://attestedintelligence.com/sample-bundle.json
-npx @attested-intelligence/aga-verify@3.0.0 sample-bundle.json
-
-# integrity + PROVENANCE: pin a key you trust, obtained out of band. For this sample, that is
-# the sample-bundle signing key printed on attestedintelligence.com/verify, a published fixture
-# that no gateway holds (the live demo gateway's key will not match it). For your own bundles,
-# pin your gateway's key:
-npx @attested-intelligence/aga-verify@3.0.0 sample-bundle.json --pubkey <64-hex-key>
-
-# or verify the example shipped inside this package (labeled as the packaged sample):
-npx @attested-intelligence/aga-verify@3.0.0 --sample \
-  --pubkey ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c
+```sh
+npm install @attested-intelligence/aga-verify
+npx @attested-intelligence/aga-verify bundle.json --pubkey <key>
 ```
 
-Exit codes in 2.2.3: `0` on `VERIFIED`; `1` on `FAILED` (including an unreadable file, and
-v2 hybrid bundles, which 2.2.3 does not implement and reports as FAILED);
-`2` on usage error, including a missing, malformed or repeated `--pubkey`, unknown flags or ambiguous input. `--version` prints the CLI version; `--help` prints the checks
-and exit codes. Usable directly in CI.
+The package asks for Node.js 18 or later; its tests run on 22, 24 and 26. Installing needs a network, checking does not. In the folder of the install `npx` starts the installed copy; elsewhere it may have to fetch the package first. Without `npx`, the program is `node node_modules/@attested-intelligence/aga-verify/dist/aga-verify.mjs`.
 
-From 3.0.0, the CLI applies
-[`VERIFICATION_RULE.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/VERIFICATION_RULE.md)
-and takes `--allow` (`legacy-ok`, the default, accepts both suites; `hybrid-only` accepts only
-ML-DSA-65+Ed25519-SHA256-JCS; or comma-separated suite identifiers). Exit codes: `0` VERIFIED;
-`1` FAILED, including an unreadable file, a file that is not strict UTF-8 JSON or repeats a member
-name in any object, and, when it implements the bundle's suite, a supplied `--pubkey` that is not a
-well-formed key of that suite;
-`2` usage error: no bundle, a second bundle or `--sample` with a file, an unknown option (any other
-argument that begins with `-`), an option given without its value or given twice, a malformed
-`--allow`, or `--help`, `-h` or `--version` given with any other argument (alone, each prints and
-exits `0`, so exit `0` after a bundle means VERIFIED and nothing else); `3` UNSUPPORTED_PROFILE, a
-well-formed suite or format version it does not implement, including ML-DSA-65+Ed25519-SHA256-JCS
-on a Node.js below 24.6.0, which lacks ML-DSA in `node:crypto`; `4` FAILED because the suite is
-outside `--allow`, or because `--pubkey` is a well-formed key of the other suite (when it implements
-the bundle's suite). On Node.js 24.6.0 or later it verifies ML-DSA-65+Ed25519-SHA256-JCS, both
-components; the hybrid key to pin is the suite's full 3984-character composite key.
+To check the sample bundle inside the package:
 
-`--` ends the options. When a script passes a path it does not control, write
-`aga-verify --pubkey <key> -- <path>`: without `--`, a path that is itself an option string such as
-`--version` would be read as that option instead of as the bundle.
-
-## What it verifies
-
-Implements the canonical construction in
-[`aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md`](https://attestedintelligence.com/spec) §6:
-
-1. **Structural floor**: algorithm, well-formed (non-small-order) key, receipt/proof counts.
-2. **Receipt signatures**: Ed25519 over the canonical receipt bytes, for every receipt.
-3. **Chain + ordering**: each receipt links to the previous leaf, and timestamps are canonical and non-decreasing. Receipt and request ids are not ordering fields and are not checked.
-4. **Merkle + bijection**: every leaf is **recomputed from receipt content**, walked to one root, and the proof set is the complete contiguous `0..N-1`.
-5. **Signed checkpoint (mandatory)**: a gateway-signed checkpoint binds the root, the receipt count, and the chain head, so adding/dropping/reordering receipts fails.
-6. **Envelope consistency**: the envelope's `gateway_id`, `generated_at` and `merkle_root`, and each receipt's `public_key` and `gateway_id`, match the signed content. `bundle_id`, `schema_version`, the envelope copy of `policy_reference` and `offline_capable` are unsigned and unchecked; read the signed per-receipt `policy_reference` instead.
-7. **Provenance (only with `--pubkey`)**: the bundle key equals the key you pinned.
-
-From 3.0.0, the checks above run under the rule: step 1 accepts either
-suite with a key well-formed for it, signatures in the composite suite verify both components, and
-every receipt and the checkpoint must name the envelope's suite and every Merkle proof carry exactly
-its five members. Before them the verifier refuses a malformed suite identifier or
-`schema_version` (FAILED), a suite or format version it does not implement (UNSUPPORTED_PROFILE)
-and a suite outside `--allow` or a `--pubkey` of the other suite (FAILED for policy).
-
-Verification runs offline. Downloading or installing the package with npm requires a network connection.
-
-## What a PASS proves, and what it does not
-
-A passing result validates signatures on the **present** receipts under the recorded key,
-checks their chain and Merkle inclusion, and verifies the signed checkpoint. With a valid
-`--pubkey`, it also checks that the recorded key matches your expected issuer key. That
-key identifies a gateway only to the extent that you established the key association
-independently. The result detects changes to the checkpoint-bound receipt set. In 2.2.3 a field name repeated anywhere in the file (in a
-receipt, the checkpoint or the envelope) still verifies: the verifier reads the last copy, so read
-values from its parsed output, not from the raw file (known issue 5 in the repository README and on
-<https://attestedintelligence.com/security>). From 3.0.0 such a file is FAILED. An earlier genuine export presented as the current one
-also verifies: the verifier has no freshness input.
-
-A PASS does **not** prove **non-omission**: it cannot establish that the signer recorded
-*every* action it took. Completeness is bounded by the tamper-evidence of the interception
-point, which is outside the bundle. Without `--pubkey`, a PASS proves integrity and
-self-consistency under the bundle's own key, **not** provenance.
-
-## What you have to trust
-
-`npm ls` shows **zero runtime dependencies**. The verifier is one source file
-(`verify.ts`, bundled to `dist/aga-verify.mjs`) using only `node:crypto`. No AGA library
-imports, no third-party packages, no network for verification. What remains is exactly
-what you can check yourself: this file (read it), the Node runtime, and the key you pin.
-
-## From source
-
-```bash
-npm install        # devDeps only (esbuild, vitest, tsx), zero runtime deps
-npm test           # vitest: genuine VERIFIES + every tamper/truncation/wrong-key FAILS
-npm run build      # bundles verify.ts -> dist/aga-verify.mjs (esbuild)
-node dist/aga-verify.mjs example-bundle.json --pubkey <key>
+```sh
+npx @attested-intelligence/aga-verify --sample --pubkey ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c
 ```
 
----
-Attested Intelligence Holdings LLC · MIT. Implements the canonical AGA SEP Evidence Bundle verification (`aga-receipt-spec` v2).
+After a line with its name and version, it prints:
+
+```text
+  PASS  structural
+  PASS  proof_shape
+  PASS  one_suite
+  PASS  receipt_signatures
+  PASS  chain_and_ordering
+  PASS  merkle_and_bijection
+  PASS  signed_checkpoint
+  PASS  envelope_consistency
+  PASS  gateway_key_match
+
+OVERALL: VERIFIED (provenance verified)
+suite class: classical; key trust: pinned; time evidence: signer clock; continuity: not applicable
+```
+
+A check that does not hold is printed as `FAIL`, and the reasons follow under `Errors:`.
+
+## The key you expect
+
+`--pubkey` takes the signer's full public key in lowercase hex. Get it from the signer by another channel, never from the bundle. If the bundle carries another key, or yours is malformed, the result is never VERIFIED.
+
+Without `--pubkey`, the best result is `VERIFIED (integrity only; no --pubkey given)`. The bundle then agrees with the key inside it, and anyone can make such a bundle with a key of their own.
+
+The sample is signed with a test key whose secret is public.
+
+## Options and exit codes
+
+A bundle names its signature suite: `Ed25519-SHA256-JCS`, or the hybrid `ML-DSA-65+Ed25519-SHA256-JCS`, which this command checks only on Node.js 24.6.0 or later. `--allow` says which you accept: `legacy-ok`, the default, means both, `hybrid-only` means the second, and suite names joined by commas mean those.
+
+Put a path you do not control after `--`, so that it cannot be read as an option: `node node_modules/@attested-intelligence/aga-verify/dist/aga-verify.mjs --pubkey <key> -- <path>`.
+
+| Exit | Meaning |
+|---|---|
+| 0 | VERIFIED, with or without `--pubkey`; also `--help` or `--version` given alone |
+| 1 | FAILED, also for a file that cannot be read and a malformed key |
+| 2 | The command line is wrong; no bundle was checked |
+| 3 | UNSUPPORTED_PROFILE: this version, or this Node.js, cannot check the bundle's suite or format version. It says nothing about the bundle |
+| 4 | FAILED for policy: the suite is not in `--allow`, or your key belongs to the other suite |
+
+## What it checks
+
+[`SPEC.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/SPEC.md), section 4, defines every check. Older texts, and the program's own help, may call it `VERIFICATION_RULE.md`.
+
+A VERIFIED bundle does not show that every call was recorded, or that a permitted call ran. [`LIMITS.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/LIMITS.md) says what else it leaves open.
+
+## The runtime's own verifier
+
+The runtime, `@attested-intelligence/aga-mcp-server`, writes bundles and also checks them: `aga-proxy verify bundle.json --pin <key>`. The repository's CI holds both to `SPEC.md` with the same [test vectors](https://github.com/attestedintelligence/aga-mcp-server/blob/main/fixtures/README.md). They differ in this:
+
+- aga-verify only checks, and has no dependencies. The runtime also signs, and has dependencies.
+- For ML-DSA-65, one of the two signatures of the hybrid suite, aga-verify uses Node.js. The runtime uses the library `@noble/post-quantum`, so it checks that suite on an older Node.js too.
+- The key option is `--pubkey` here and `--pin` there, and the output is laid out differently.
+
+Both are the work of one author, and parts of the code are the same. That they agree is not a second opinion.
+
+## Report a weakness
+
+Report it privately, not in an issue:
+
+- on GitHub, with [Report a vulnerability](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/new);
+- by e-mail to [admin@attestedintelligence.com](mailto:admin@attestedintelligence.com), with the subject `[SECURITY] AGA Vulnerability Report`.
+
+[`SECURITY.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/SECURITY.md) is the full policy. Any other fault goes to the [issues](https://github.com/attestedintelligence/aga-mcp-server/issues).
+
+## Source
+
+The source is in [`independent-verifier/`](https://github.com/attestedintelligence/aga-mcp-server/tree/main/independent-verifier). In a clone, `npm ci` and `npm test` there run its tests, and `npm run build` makes `dist/aga-verify.mjs`, the file that runs as the command. [`docs/CHECK-A-RELEASE.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/docs/CHECK-A-RELEASE.md) shows how to check that a published package came from this source.
+
+MIT licence, copyright Attested Intelligence Holdings LLC.

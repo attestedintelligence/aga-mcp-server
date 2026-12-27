@@ -47,7 +47,7 @@ Key areas of concern:
 - Receipt chain integrity (hash linking)
 - Merkle checkpoint verification
 - Signing-key handling and separation between the gateway, agent and upstream
-- Evidence Bundle tamper detection (a bundle does not prove non-omission; see `KNOWN_LIMITATIONS.md`)
+- Evidence Bundle tamper detection (a bundle does not prove non-omission; see `LIMITS.md`)
 - A verifier that departs from `SPEC.md`, or two verifiers in this repository that reach different verdicts on the same bundle and pin
 
 ### Verifier versions and the verification rule
@@ -58,7 +58,7 @@ Key areas of concern:
 - `@attested-intelligence/aga-verify`: 3.0.0 (released 2026-12-08).
 - The reference verifiers in `aga-receipt-spec/verify/`, from the commit on this repository's main branch that brings the rule's implementation: `verify-sep.mjs`, `verify.go` (which needs Go 1.27 or later to build) and `v2/verify-v2.go`.
 
-aga-verify and `verify-sep.mjs` verify ML-DSA-65 through `node:crypto`, which has it from Node.js 24.6.0. On an older Node.js they return UNSUPPORTED_PROFILE (exit 3) for an otherwise well-formed bundle in the hybrid suite, and never VERIFIED for any such bundle. Earlier versions do not apply the rule; [`fixtures/negative/FIRST-RUN.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/fixtures/negative/FIRST-RUN.md) records how each verifier in this repository differed from it before the change.
+aga-verify and `verify-sep.mjs` verify ML-DSA-65 through `node:crypto`, which has it from Node.js 24.6.0. On an older Node.js they return UNSUPPORTED_PROFILE (exit 3) for an otherwise well-formed bundle in the hybrid suite, and never VERIFIED for any such bundle. Earlier versions do not apply the rule; [`fixtures/negative/FIRST-RUN.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/8149781ade093bdf660e144479d4f4383d8d37e7/fixtures/negative/FIRST-RUN.md) records how each verifier in this repository differed from it before the change.
 
 ### Disclosure
 

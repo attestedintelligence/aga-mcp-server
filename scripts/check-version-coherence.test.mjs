@@ -13,9 +13,9 @@ import { gzipSync } from 'node:zlib';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'scripts', 'check-version-coherence.mjs');
-const DOCS = ['package.json', 'README.md', 'CHANGELOG.md', 'DEPLOYMENT.md', 'THREAT_BOUNDARY.md', 'SECURITY.md',
-  'REPRODUCIBILITY.md', 'independent-verifier/package.json', 'independent-verifier/README.md',
-  'independent-verifier/CHANGELOG.md', 'independent-verifier/SECURITY.md'];
+const DOCS = ['package.json', 'README.md', 'CHANGELOG.md', 'SPEC.md', 'LIMITS.md', 'SECURITY.md',
+  'docs/USING.md', 'docs/CHECK-A-RELEASE.md', 'independent-verifier/package.json', 'independent-verifier/README.md',
+  'independent-verifier/CHANGELOG.md'];
 const RUNTIME_V = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const VERIFIER_V = JSON.parse(readFileSync(join(ROOT, 'independent-verifier', 'package.json'), 'utf8')).version;
 const STALE = '0.0.1';
@@ -23,6 +23,7 @@ const STALE = '0.0.1';
 function copyRepo() {
   const dir = mkdtempSync(join(tmpdir(), 'coherence-'));
   mkdirSync(join(dir, 'independent-verifier'));
+  mkdirSync(join(dir, 'docs'));
   for (const d of DOCS) copyFileSync(join(ROOT, d), join(dir, d));
   return dir;
 }
@@ -57,12 +58,12 @@ test('a historical sentence naming an older version is not a current-version lit
 for (const [name, doc, text] of [
   ['a runtime install reference', 'README.md', `npx -y @attested-intelligence/aga-mcp-server@${STALE}`],
   ['a verifier reference in the runtime documents', 'README.md', `npx -y @attested-intelligence/aga-verify@${STALE} bundle.json`],
-  ['"reference runtime"', 'DEPLOYMENT.md', `Reference runtime ${STALE} evaluates covered calls.`],
-  ['"Current runtime release:"', 'REPRODUCIBILITY.md', `Current runtime release: ${STALE}, published long ago.`],
-  ['a candidate label naming the current version', 'THREAT_BOUNDARY.md', `The ${RUNTIME_V} candidate bounds a download.`],
+  ['"reference runtime"', 'docs/USING.md', `Reference runtime ${STALE} evaluates covered calls.`],
+  ['"Current runtime release:"', 'docs/CHECK-A-RELEASE.md', `Current runtime release: ${STALE}, published long ago.`],
+  ['a candidate label naming the current version', 'LIMITS.md', `The ${RUNTIME_V} candidate bounds a download.`],
   ['a verifier install reference', 'independent-verifier/README.md', `npx @attested-intelligence/aga-verify@${STALE} sample-bundle.json`],
   ['"Current verifier release:"', 'independent-verifier/README.md', `Current verifier release: ${STALE}, published long ago.`],
-  ['a runtime reference in the verifier documents', 'independent-verifier/SECURITY.md', `npx -p @attested-intelligence/aga-mcp-server@${STALE} aga-proxy export`],
+  ['a runtime reference in the verifier documents', 'independent-verifier/README.md', `npx -p @attested-intelligence/aga-mcp-server@${STALE} aga-proxy export`],
   ['a verifier candidate label', 'independent-verifier/CHANGELOG.md', `The ${VERIFIER_V} candidate is not yet published.`],
 ]) {
   test(`a planted stale literal fails: ${name}`, (t) => {

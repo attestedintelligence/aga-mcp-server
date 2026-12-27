@@ -2,6 +2,10 @@
 
 All notable changes to `@attested-intelligence/aga-verify` are recorded here, newest first. This package follows [Semantic Versioning](https://semver.org). Any change that can flip a verification verdict is called out explicitly, first.
 
+## Unreleased
+
+- The package no longer carries `SECURITY.md`: its README says how to report a weakness, and names `SPEC.md`, the specification that replaces `VERIFICATION_RULE.md`. No verdict or exit code changes.
+
 ## 3.0.0 (released 2026-12-08)
 
 Applies `VERIFICATION_RULE.md` and verifies the hybrid suite. Verdict changes, all toward FAILED or

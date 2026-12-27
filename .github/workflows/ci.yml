@@ -110,6 +110,11 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cd independent-verifier && npm ci && npm test
+      - name: The examples of README.md run as written, with planted faults that must be reported
+        run: |
+          set -euo pipefail
+          (cd independent-verifier && npm run build)
+          node --test scripts/readme-examples.test.mjs
 
   spec-vendor-freeze:
     # CA-05: the vendored aga-receipt-spec/ tree is release-frozen. Any edit to it that does not
