@@ -115,6 +115,8 @@ jobs:
           set -euo pipefail
           (cd independent-verifier && npm run build)
           node --test scripts/readme-examples.test.mjs
+      - name: The limits in LIMITS.md are those the source sets, and planted faults are found
+        run: node --test scripts/limits.test.mjs
 
   receipt-spec-pins:
     # Others compare a verifier with the files in aga-receipt-spec/, so none may change by accident: a change
