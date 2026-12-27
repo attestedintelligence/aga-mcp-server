@@ -22,7 +22,7 @@ npm run verify   # the tests of aga-verify
 
 A change must pass every workflow in [`.github/workflows/`](.github/workflows/) that it starts. The main ones:
 
-- `ci.yml` and `conformance.yml`: what both `npm run` commands check, the types in the tests, the examples in `README.md`, run with the packages built here, the versions the documents name, the limits in `LIMITS.md`, each file in `aga-receipt-spec/` against its hash in `aga-receipt-spec.MANIFEST.json`, known advisories on the runtime's dependencies, and that aga-verify has no dependencies.
+- `ci.yml` and `conformance.yml`: what both `npm run` commands check, the types in the tests, the examples in `README.md` and section 1 of `docs/USING.md`, run with the packages built here, the versions the documents name, the limits in `LIMITS.md`, each file in `aga-receipt-spec/` against its hash in `aga-receipt-spec.MANIFEST.json`, known advisories on the runtime's dependencies, and that aga-verify has no dependencies.
 - `claims.yml`: the lines of "What signs what" in `SECURITY.md` that a clone can decide, by their commands in [`CLAIMS.md`](CLAIMS.md).
 - `negative-corpus.yml`: every verifier held to `SPEC.md`, on the [test vectors](fixtures/README.md).
 - `kat.yml`: the cryptographic libraries, on vectors of NIST and Wycheproof.

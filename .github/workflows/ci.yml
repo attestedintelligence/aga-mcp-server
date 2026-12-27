@@ -110,11 +110,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cd independent-verifier && npm ci && npm test
-      - name: The examples of README.md run as written, with planted faults that must be reported
+      - name: The examples of README.md and section 1 of docs/USING.md run as written, with planted faults that must be reported
         run: |
           set -euo pipefail
           (cd independent-verifier && npm run build)
           node --test scripts/readme-examples.test.mjs
+          node --test scripts/guide-examples.test.mjs
       - name: The limits in LIMITS.md are those the source sets, and planted faults are found
         run: node --test scripts/limits.test.mjs
 
