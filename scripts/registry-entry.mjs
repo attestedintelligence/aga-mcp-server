@@ -14,7 +14,9 @@
  * it), "listed" (the registry already holds exactly this entry, active), "not-on-npm" or "not-latest"
  * (npm has the version, and another one is its latest: a release candidate, or a run that waited too
  * long). Different content under the same version fails, because a published version cannot be changed.
- * With --npm-required, a version that is not npm's latest fails too, listed or not.
+ * So does npm's latest if the registry lists it but not as its own latest: publishing would not mend it.
+ * With --npm-required, a version that is not npm's latest fails too, listed or not, and which version
+ * the registry calls its latest is left to readback, which waits for it.
  * readback fails unless the registry holds exactly this entry, active and as its latest version.
  * old says where a superseded version stands: "marked" (deprecated with that message), "active" (and
  * without a message) or "other".
@@ -70,8 +72,9 @@ async function onNpm(entry, get) {
   if (!body) return { state: 'not-on-npm' };
   if (body.name !== identifier || body.version !== version) throw new Error(`npm answered with ${body.name} ${body.version}, not ${identifier} ${version}`);
   if (body.mcpName !== entry.name) throw new Error(`${identifier} ${version} on npm names the server ${body.mcpName}, not ${entry.name}`);
-  const latest = (await at('latest'))?.version;
-  return { state: latest === version ? 'latest' : 'not-latest', latest };
+  const latest = await at('latest');
+  if (latest?.name !== identifier || !latest.version) throw new Error(`npm did not say which version of ${identifier} is its latest (it answered with ${latest?.name} ${latest?.version})`);
+  return { state: latest.version === version ? 'latest' : 'not-latest', latest: latest.version };
 }
 
 /** The registry's public record of one version, a deleted one included, or null when it has none. */
@@ -100,6 +103,9 @@ export async function plan(entry, { npmRequired = false, get = read } = {}) {
   if (npmRequired && npm.state === 'not-latest') throw new Error(`npm's latest is ${npm.latest}, not ${what}, so its entry is not published`);
   const record = await listing(entry.name, entry.version, get);
   if (record) mustMatch(entry, record);
+  if (record && !npmRequired && npm.state === 'latest' && record.isLatest !== true) {
+    throw new Error(`the MCP registry lists ${entry.version}, which is npm's latest, but not as its own latest version; look at the versions it lists`);
+  }
   return { state: record ? 'listed' : npm.state === 'latest' ? 'publish' : npm.state, latest: npm.latest };
 }
 
@@ -107,10 +113,10 @@ export async function plan(entry, { npmRequired = false, get = read } = {}) {
  * Reads the registry until it holds the entry as its latest version, with pauses that grow to half a
  * minute, under five minutes in all. A failed read is tried again; different content fails at once.
  */
-export async function readBack(entry, { get = read, tries = 12, pause = 5_000 } = {}) {
+export async function readBack(entry, { get = read, tries = 12, pause = 5_000, wait = sleep } = {}) {
   let last;
   for (let attempt = 1; attempt <= tries; attempt++) {
-    if (attempt > 1) await sleep(Math.min(pause * 2 ** (attempt - 2), 30_000));
+    if (attempt > 1) await wait(Math.min(pause * 2 ** (attempt - 2), 30_000));
     let record = null;
     try {
       record = await listing(entry.name, entry.version, get);
