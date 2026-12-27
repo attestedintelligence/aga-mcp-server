@@ -32,6 +32,7 @@ const world = ({ npm = ON_NPM, latest = npm, registry = NONE }) => async (url) =
   throw new Error(`unexpected address ${url}`);
 };
 const OTHER_LATEST = { status: 200, body: { ...ON_NPM.body, version: '99.0.0' } };
+const NOT_LATEST = listed(ENTRY, { status: 'active', isLatest: false });
 
 /** The registry's answers in turn, then the last one again and again. It counts the reads. */
 const inTurn = (...answers) => {
@@ -82,12 +83,25 @@ test("plan tells an entry to publish from one already listed and from one that i
   assert.equal(await state({ latest: OTHER_LATEST, registry: listed() }), 'listed');
 });
 
+test("plan fails on npm's latest listed as not the registry's latest, but not in a run meant to publish", async () => {
+  const state = async (answers, npmRequired) => (await plan(ENTRY, { get: world(answers), npmRequired })).state;
+  for (const registry of [NOT_LATEST, listed(ENTRY, { status: 'active' })]) {
+    await assert.rejects(state({ registry }), /which is npm's latest, but not as its own latest/);
+    assert.equal(await state({ registry }, true), 'listed');
+  }
+  assert.equal(await state({ registry: listed() }), 'listed');
+  assert.equal(await state({ latest: OTHER_LATEST, registry: NOT_LATEST }), 'listed');
+});
+
 for (const [name, answers, message] of [
   ['a version npm does not have', { npm: NONE }, /npm does not have/],
   ['a version npm does not have, though the registry lists it', { npm: NONE, registry: listed() }, /npm does not have/],
   ["a version that is not npm's latest", { latest: OTHER_LATEST }, /npm's latest is 99\.0\.0, not/],
   ["a version that is not npm's latest, though the registry lists it", { latest: OTHER_LATEST, registry: listed() }, /npm's latest is 99\.0\.0, not/],
   ["an error from npm about its latest", { latest: { status: 503, body: null } }, /npm answered 503 for .* latest/],
+  ["an npm answer about another package's latest", { latest: { status: 200, body: { ...ON_NPM.body, name: '@other/package' } } }, /did not say .* \(it answered with @other\/package /],
+  ["an npm answer about its latest without a version", { latest: { status: 200, body: { ...ON_NPM.body, version: undefined } } }, /did not say which version/],
+  ['an npm package without a latest', { latest: NONE }, /did not say which version/],
   ['an npm package that names another server', { npm: { status: 200, body: { ...ON_NPM.body, mcpName: 'io.github.other/server' } } }, /names the server/],
   ['an npm answer about another version', { npm: { status: 200, body: { ...ON_NPM.body, version: '99.0.0' } } }, /npm answered with/],
   ['an error from npm', { npm: { status: 503, body: null } }, /npm answered 503/],
@@ -101,7 +115,6 @@ for (const [name, answers, message] of [
   test(`plan fails on ${name}`, () => assert.rejects(plan(ENTRY, { get: world(answers), npmRequired: true }), message));
 }
 
-const NOT_LATEST = listed(ENTRY, { status: 'active', isLatest: false });
 test('readback waits for the entry, past a version not listed yet, a failed read and one not the latest yet', async () => {
   const get = inTurn(NONE, new Error('connection reset'), NOT_LATEST, listed(), NONE);
   assert.equal((await readBack(ENTRY, { get, tries: 9, pause: 0 })).isLatest, true);
@@ -120,8 +133,20 @@ for (const [name, get, message, reads] of [
   });
 }
 
+test('readback pauses longer each time, up to half a minute', async () => {
+  const pauses = [];
+  const wait = async (ms) => { pauses.push(ms); };
+  await assert.rejects(readBack(ENTRY, { get: inTurn(NONE), wait }), /in 12 reads/);
+  assert.deepEqual(pauses, [5_000, 10_000, 20_000, ...Array(8).fill(30_000)]);
+});
+
 test('an old version is marked only with that status and that message, and is touched only while active without one', async () => {
-  const stands = (answer) => oldVersion(PKG.mcpName, PKG.version, 'Use the next one.', world({ registry: answer }));
+  const stands = async (answer) => {
+    const asked = [];
+    const state = await oldVersion(PKG.mcpName, '0.0.1', 'Use the next one.', async (url) => { asked.push(url); return answer; });
+    assert.deepEqual(asked, [LISTING.replace(`/${PKG.version}?`, '/0.0.1?')]);
+    return state;
+  };
   assert.equal(await stands(listed(ENTRY, { status: 'deprecated', statusMessage: 'Use the next one.' })), 'marked');
   assert.equal(await stands(listed()), 'active');
   assert.equal(await stands(listed(ENTRY, { status: 'active', statusMessage: 'Use the next one.' })), 'other');

@@ -142,16 +142,21 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          # Once more: npm's latest may have moved since the first step.
+          node scripts/registry-entry.mjs plan "$RUNNER_TEMP/server.json" --npm-required
           if ! "$RUNNER_TEMP/mcp-publisher" publish --skip-existing "$RUNNER_TEMP/server.json"; then
             echo "::warning::the publisher reported an error; the next step reads what the registry holds"
           fi
       - name: Read the registry back, and compare
         run: node scripts/registry-entry.mjs readback "$RUNNER_TEMP/server.json"
       # 3.6.2 is the version the registry listed before 4.0.0. It is marked only while it is active and
-      # has no message, so that a later word on it stays. If the registry refuses, this step says so and
-      # does not fail: the entry above is already published. A sign-in lasts five minutes and only the
-      # publish command renews it, hence the second one. Once 3.6.2 is marked, this step can go.
+      # has no message, so that a later word on it stays, and that is read again after the sign-in. If the
+      # registry refuses, this step says so. No error here fails the job: the entry above is already
+      # published. A sign-in lasts five minutes and only the publish command renews it, hence the second
+      # one. Once 3.6.2 is marked, this step can go.
       - name: Mark 3.6.2 deprecated
+        continue-on-error: true
+        timeout-minutes: 3
         env:
           OLD: '3.6.2'
           MESSAGE: 'Affected by security advisories that 4.0.0 fixes. Use 4.0.0.'
@@ -161,8 +166,10 @@ jobs:
           state="$(stands)"
           if [ "$state" = active ]; then
             name="$(node -p 'require("./package.json").mcpName')"
-            if ! { "$RUNNER_TEMP/mcp-publisher" login github-oidc &&
-                   "$RUNNER_TEMP/mcp-publisher" status --status deprecated --message "$MESSAGE" "$name" "$OLD"; }; then
+            if ! "$RUNNER_TEMP/mcp-publisher" login github-oidc; then
+              echo "the publisher reported an error"
+            elif [ "$(stands)" = active ] &&
+                 ! "$RUNNER_TEMP/mcp-publisher" status --status deprecated --message "$MESSAGE" "$name" "$OLD"; then
               echo "the publisher reported an error"
             fi
             state="$(stands)"

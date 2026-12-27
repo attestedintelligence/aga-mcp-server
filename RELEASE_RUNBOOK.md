@@ -37,9 +37,10 @@ runs **only** through GitHub Actions OIDC trusted publishing (no stored token, n
    (`gh workflow run registry.yml -R attestedintelligence/aga-mcp-server`) and approve its `publish`
    job. A waiting run publishes the entry of its own commit: if the text has changed on `main` since,
    reject that run and start a new one. The run takes the version from `package.json`, refuses one
-   that is not npm's `latest`, and reads the registry back. Runs that a push to `main` starts before
-   the promotion publish nothing. The first run also marks 3.6.2 deprecated in the registry, if that
-   version is still active there and has no message.
+   that is not npm's `latest`, and reads the registry back; do not move that tag while it is going. A
+   run that a push starts compares with npm when it runs: before the promotion it publishes nothing.
+   If 3.6.2 is still active in the registry and has no message, the `publish` job then tries to mark
+   it deprecated; the summary has the result.
    The registry takes `io.github.attestedintelligence/…` from any GitHub Actions workflow of this
    account that can ask for an identity token (`id-token: write`), whatever its repository. The
    approval guards this workflow and not the name, so give no workflow of another repository of the
