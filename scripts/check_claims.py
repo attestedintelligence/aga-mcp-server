@@ -6,8 +6,8 @@
 2. CLAIMS.md has a section for every identifier and for no other, and each
    section quotes its line exactly. For what a clone of this repository decides
    it has one sh block; for the rest it names a scheduled check, which must be
-   in the file it gives (in its CHECKS list, when that file is a Python one). A
-   section has one, the other or both.
+   in the file it gives (in its CHECKS list, when that file is a Python one,
+   which must set CHECKS once). A section has one, the other or both.
 3. Neither the statement nor CLAIMS.md types a release number: package.json and
    independent-verifier/package.json hold the only ones.
 4. No block names a tool or an address that reaches outside the clone (a first
@@ -183,9 +183,12 @@ def has_check(path, name):
         return False
     if path.endswith(".py"):
         # The first member of each entry of the file's CHECKS list, not any other text of the file.
-        lists = [node.value.elts for node in ast.parse(text).body
-                 if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == "CHECKS"]
-        return any(ast.literal_eval(entry.elts[0]) == name for entries in lists for entry in entries)
+        # A second assignment, wherever it stands, would replace the list read here.
+        tree = ast.parse(text)
+        times = sum(isinstance(node, ast.Name) and node.id == "CHECKS" and isinstance(node.ctx, ast.Store) for node in ast.walk(tree))
+        lists = [node.value.elts for node in tree.body
+                 if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == "CHECKS" and isinstance(node.value, ast.List)]
+        return times == len(lists) == 1 and any(ast.literal_eval(entry.elts[0]) == name for entry in lists[0])
     return any(name in line for line in text.splitlines() if not line.lstrip().startswith("#"))
 
 
@@ -272,8 +275,17 @@ def self_test():
     def with_s1(cmd):
         return claims_doc([("S1", "Alpha holds.", cmd)])
 
-    def scheduled(name):
-        return claims_doc([]) + "\n## S1\n\n> Alpha holds.\n\n" + (f'Scheduled check: `monitoring/statement.py`, "{name}".\n' if name else "")
+    def scheduled(name, path="monitoring/statement.py"):
+        return claims_doc([]) + "\n## S1\n\n> Alpha holds.\n\n" + (f'Scheduled check: `{path}`, "{name}".\n' if name else "")
+
+    made = tempfile.TemporaryDirectory()
+
+    def listing(name, *later):
+        """A Python file whose CHECKS list holds one check, then these lines."""
+        path = os.path.join(made.name, name + ".py")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(('CHECKS = [("S1 planted", None)]', *later)) + "\n")
+        return scheduled("S1 planted", path)
 
     def says(sentence):
         return doc([f"- {sentence} [S1]"]), claims_doc([("S1", sentence, "true")])
@@ -306,6 +318,8 @@ def self_test():
         "a scheduled check that is not in its file": (one, scheduled("S1 no such check"), "has no check"),
         "a part of a scheduled check's name": (one, scheduled("S1 npm's latest"), "has no check"),
         "a scheduled check of another line": (one, scheduled("S6 the reference gateway's bundle"), "has no check"),
+        "a CHECKS list that a later line replaces": (one, listing("replaced", "CHECKS = []"), "has no check"),
+        "a CHECKS list that a later block replaces": (one, listing("block", "if True:", "    CHECKS = []"), "has no check"),
     }
     failures = 0
     for name, (s, c, *words) in expect_defect.items():
@@ -320,6 +334,7 @@ def self_test():
     expect_none = {
         "a Node.js version, a two-part number and a longer dotted number": says("Alpha holds on Node.js 24.6.0 with format 2.0 and OID 1.2.3.4.1."),
         "a scheduled check that is in its file": (one, scheduled("S1 npm's latest versions")),
+        "a CHECKS list that is set once": (one, listing("once")),
     }
     for name, (s, c) in expect_none.items():
         try:
@@ -327,6 +342,7 @@ def self_test():
         except Defect as e:
             print(f"self-test FAIL: {name} was reported: {e}")
             failures += 1
+    made.cleanup()
     expect_rc = {
         "the good pair passes": (good, SELF_SETUP, 0, ["PASS S1", "PASS S2"]),
         "a failing command fails": ([("S1", "Alpha holds.", "false"), good[1]], SELF_SETUP, 1, ["FAIL S1", "FAIL S2"]),
