@@ -144,8 +144,8 @@ const INTEGERS = [...Array(54).keys()].map((i) => 2 ** i - 1).concat([...Array(1
   .flatMap((n) => [`${n}`, `-${n}`, `${n}.0`, `-${n}e0`])
   .concat('10e-1', '0.9E+1', '90071992547409910e-1', '9007199254740990.6', '2.0000000000000001', '1e-400');
 
-// Appendix B's doubles, every power of two (where the double below is closer than the double above), every
-// power of ten, and doubles from a fixed sequence of bits.
+// Appendix B's doubles, the powers of two from 2^-1074 to 2^1023, the doubles nearest to the powers of ten
+// from 10^-323 to 10^308, and the finite ones among 5000 doubles from a fixed sequence of bits.
 const DOUBLES = APPENDIX_B.map(([v]) => v);
 for (let e = -1074; e < 1024; e++) DOUBLES.push(2 ** e);
 for (let e = -323; e < 309; e++) DOUBLES.push(Number(`1e${e}`));
@@ -174,6 +174,8 @@ const INPUTS = [
   // Limits: the RFC has a form for each of these.
   ['101 levels below the top', [], below100('[[]]')],
   ['doubles', EMITTER, `[${DOUBLES.map((v) => v.toExponential(20)).join(',')}]`], // 21 digits read back as v
+  // Rounded to fewer digits, the largest doubles become infinite. This one stays finite.
+  ['a number of 17 digits', EMITTER, '1.0000000000000002'],
   ...['9007199254740992', '-9007199254740993', '0.5', '1e21'].map((text) => [text, EMITTER, text]),
   // Not limits: for these the RFC requires an error. canonicalizeArguments writes the first two
   // kinds as JSON.stringify does; src/sep/canonical.ts says why.
@@ -210,8 +212,8 @@ import (
 	"testing"
 )
 
-// One JSON text on each line of in.txt; in out.txt its canonical form, nothing for a refusal, or
-// "crashed: " and the panic. The canonicalizers' own panics begin with "canon: ".
+// One JSON text on each line of in.txt; in out.txt its canonical form, nothing for a refusal,
+// "wrote nothing" for an empty form, or "crashed: " and the panic.
 func TestJCSCheck(t *testing.T) {
 	in, err := os.ReadFile("in.txt")
 	if err != nil {
@@ -228,7 +230,16 @@ func TestJCSCheck(t *testing.T) {
 
 func jcsForm(text string) (form string) {
 	defer func() {
-		if r := recover(); r != nil && !strings.HasPrefix(fmt.Sprint(r), "canon: ") {
+		switch r := recover(); r {
+		case nil:
+		// The panics with which verify.go and verify-v2.go refuse. Any other is a crash.
+		case "canon: input nesting exceeds 100 levels",
+			numberFloorPanic("canon: integer literal exceeds Number.MAX_SAFE_INTEGER"),
+			numberFloorPanic("canon: number literal is non-finite or unparseable as a float64"),
+			numberFloorPanic("canon: number is not a JS-safe integer (out of range or non-finite)"),
+			numberFloorPanic("canon: number is not a JS-safe integer (non-integral)"):
+			form = ""
+		default:
 			form = fmt.Sprintf("crashed: %q", fmt.Sprint(r))
 		}
 	}()
@@ -236,17 +247,32 @@ func jcsForm(text string) (form string) {
 	if err != nil {
 		return ""
 	}
-	return canon(v)
+	if form = canon(v); form == "" {
+		return "wrote nothing"
+	}
+	return form
 }
 `;
 
 const work = mkdtempSync(join(tmpdir(), 'aga-jcs-'));
 after(() => rmSync(work, { recursive: true, force: true }));
 
-// The messages with which the JavaScript sources refuse inputs like these. Any other error is a crash.
-const REFUSAL = /^(?:canon|canonicalize): |^Invalid or ambiguous JSON$/;
+// The messages with which the JavaScript sources refuse a JSON text. Any other error is a crash.
+const REFUSALS = [
+  'Invalid or ambiguous JSON',
+  'canonicalize: input nesting exceeds 100 levels',
+  'canon: input nesting exceeds 100 levels',
+  'canonicalize: lone surrogate',
+  'canonicalize: lone surrogate in a member name',
+  'canonicalize: Infinity has no JSON form',
+  'canonicalize: -Infinity has no JSON form',
+  'canonicalize: number is not a JS-safe integer',
+];
 
-/** What canonicalizer `id` gives for each input: the form, '' for a refusal, or 'crashed: ' and the error. */
+/**
+ * What canonicalizer `id` gives for each input: the form, '' for a refusal, 'wrote nothing' for an empty
+ * form, or 'crashed: ' and the error.
+ */
 async function outputs(id, edit = (source) => source) {
   const texts = INPUTS.map(([, , text]) => text);
   const dir = mkdtempSync(join(work, 'copy-'));
@@ -259,7 +285,11 @@ export { ${write} as jcsWrite };
 export { parseUnambiguousJson as jcsRead }${from};\n`);
     const { jcsRead, jcsWrite } = await import(pathToFileURL(copy).href);
     return texts.map((text) => {
-      try { return jcsWrite(jcsRead(text)); } catch (e) { return REFUSAL.test(e?.message) ? '' : `crashed: ${e}`; }
+      try {
+        return jcsWrite(jcsRead(text)) || 'wrote nothing';
+      } catch (e) {
+        return REFUSALS.includes(e?.message) ? '' : `crashed: ${e}`;
+      }
     });
   }
   const [folder, files, args] = GO[id];
@@ -271,7 +301,8 @@ export { parseUnambiguousJson as jcsRead }${from};\n`);
   writeFileSync(join(dir, 'in.txt'), texts.join('\n'));
   const run = spawnSync('go', ['test', '-count=1', ...args], { cwd: dir, encoding: 'utf8' });
   assert.equal(run.status, 0, `go test: ${run.error ?? ''}\n${run.stdout}\n${run.stderr}`);
-  return readFileSync(join(dir, 'out.txt'), 'utf8').split('\n');
+  // Strict: invalid UTF-8 is an error here, not U+FFFD, and a byte order mark stays.
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(join(dir, 'out.txt'))).split('\n');
 }
 
 /** The inputs on which canonicalizer `id` does not do what the table says, each with where it differs. */
@@ -283,7 +314,7 @@ function differences(id, got) {
     if (got[i] === want) return;
     let at = 0;
     while (at < want.length && got[i][at] === want[at]) at++;
-    const show = (s) => (s === '' ? 'refused' : s.startsWith('crashed: ') ? s : JSON.stringify(s.slice(at, at + 24)));
+    const show = (s) => (s === '' ? 'refused' : /^(?:crashed: |wrote nothing$)/.test(s) ? s : JSON.stringify(s.slice(at, at + 24)));
     found[label] = `at ${at}: ${show(got[i])}, not ${show(want)}`;
   });
   return found;
@@ -311,30 +342,33 @@ for (const id of ALL) {
 }
 
 // [the fault, the canonicalizer, the text replaced in its copy, the replacement, an input that must show it,
-// and how: by default with other bytes, neither refused nor crashed]
-const OTHER_BYTES = /^at \d+: "/, CRASH = /^at 0: crashed: /;
+// and how: by default with other bytes, neither refused nor empty nor crashed]
+const OTHER_BYTES = /^at \d+: "/, CRASH = /^at 0: crashed: /, EMPTY = /^at 0: wrote nothing, not refused$/;
 const BY_BYTE = '.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))';
 const WRITE = 'JSON.stringify(';
 const CUT = "((v) => JSON.stringify(typeof v === 'number' ? Number(v.toPrecision(16)) : v))(";
+const JS_FLOOR = "throw new NumberFloorError('canonicalize: number is not a JS-safe integer')";
+const GO_FLOOR = 'panic(numberFloorPanic("canon: number is not a JS-safe integer (non-integral)"))';
 const FAULTS = [
   ['names in the order of their bytes', 'runtime', '.sort()', BY_BYTE, 'names'],
   ['an escape in uppercase', 'runtime', WRITE,
     String.raw`((v) => JSON.stringify(v).replace('\\u001f', '\\u001F'))(`, 'every character'],
-  ['numbers cut to 16 digits', 'runtime', WRITE, CUT, 'doubles'],
-  ['numbers cut to 16 digits', 'arguments', WRITE, CUT, 'doubles'],
+  ['numbers cut to 16 digits', 'runtime', WRITE, CUT, 'a number of 17 digits'],
+  ['numbers cut to 16 digits', 'arguments', WRITE, CUT, 'a number of 17 digits'],
   ['names in the order of their bytes', 'aga-verify', '.sort()', BY_BYTE, 'names'],
   ['only the outermost names sorted', 'js-reference', '.sort()', '.sort(depth === 0 ? undefined : () => 0)',
     'nested objects'],
-  ['a crash where it should refuse', 'js-reference',
-    "throw new NumberFloorError('canonicalize: number is not a JS-safe integer')", 'null.floor', '0.5', CRASH],
+  ['a crash where it should refuse', 'js-reference', JS_FLOOR, 'null.floor', '0.5', CRASH],
+  ['an unknown error where it should refuse', 'js-reference', JS_FLOOR, "throw new Error('canonicalize: other')", '0.5', CRASH],
+  ['nothing written where it should refuse', 'js-reference', JS_FLOOR, "return ''", '0.5', EMPTY],
   ['U+2028 written as an escape', 'js-reference', WRITE,
     String.raw`((v) => JSON.stringify(v).replace('\u2028', '\\u2028'))(`, 'every character'],
   ['names in the order of their bytes', 'go-reference',
     'sort.Slice(keys, func(i, j int) bool { return lessUTF16(keys[i], keys[j]) })', 'sort.Strings(keys)', 'names'],
   ['integers left as they were spelled', 'go-v2', 'return strconv.FormatInt(i, 10)', 'return lit', 'integers'],
-  ['a crash where it should refuse', 'go-v2',
-    'panic(numberFloorPanic("canon: number is not a JS-safe integer (non-integral)"))', '_ = []int{}[int(f)]',
-    '0.5', CRASH],
+  ['a crash where it should refuse', 'go-v2', GO_FLOOR, '_ = []int{}[int(f)]', '0.5', CRASH],
+  ['an unknown panic where it should refuse', 'go-v2', GO_FLOOR, 'panic("canon: other")', '0.5', CRASH],
+  ['nothing written where it should refuse', 'go-v2', GO_FLOOR, 'return ""', '0.5', EMPTY],
 ];
 for (const [fault, id, text, replacement, input, shows = OTHER_BYTES] of FAULTS) {
   test(`control: ${id} with ${fault} is caught`, async () => {
