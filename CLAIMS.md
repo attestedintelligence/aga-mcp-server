@@ -415,13 +415,16 @@ held runtime schema-absent FAILED/1
 
 Scheduled check: `monitoring/statement.py`, "S24 what the gateway and aga-governance do today".
 
-The command covers this repository: the seven members, the version aga-mcp-server writes, and the two versions that aga-verify and the library implement, with S12 and S22 for any other. It runs aga-verify's source on the corpus's valid bundle with `schema_version` `1.0`, as S12 does on the one with `2.0`; for the library, and for a checkpoint with an eighth member, it reads the results to which the `negative-corpus` workflow holds `aga-proxy verify` and aga-verify. The scheduled check covers the version the gateway writes, and that aga-governance's verifier never mentions `schema_version` and compares the checkpoint's members with exactly those seven. It reads that source as text and does not run it.
+The command covers this repository: the seven members, in the two verifiers and in the function that makes a checkpoint, the version aga-mcp-server writes, and the two versions that aga-verify and the library implement, with S12 and S22 for any other. It runs aga-verify's source on the corpus's valid bundle with `schema_version` `1.0`, as S12 does on the one with `2.0`; for the library, and for a checkpoint with an eighth member, it reads the results to which the `negative-corpus` workflow holds `aga-proxy verify` and aga-verify. The scheduled check covers the version the gateway writes, and that aga-governance's verifier never mentions `schema_version` and compares the checkpoint's members with exactly those seven. It reads that source as text and does not run it.
 
 ```sh
 requires S12 S22
 members="  'algorithm', 'gateway_id', 'generated_at', 'head_leaf_hash', 'leaf_count', 'merkle_root', 'signature',"
 grep -qxF "$members" src/sep/checkpoint.ts
 grep -qxF "$members" independent-verifier/verify.ts
+made="$(sed -n '/^  const body = {$/,/^  };$/p' src/sep/checkpoint.ts | sed -n 's/^    \([a-z_]*\):.*/\1/p' | tr '\n' ' ')"
+test "$made" = 'algorithm gateway_id generated_at head_leaf_hash leaf_count merkle_root '
+has "return { ...body, signature" < src/sep/checkpoint.ts
 has "schema_version: '2.0'," < src/sep/bundle.ts
 grep -qxF "export const FORMAT_VERSIONS: readonly string[] = ['1.0', '2.0'];" independent-verifier/verify.ts
 gives s1-schema-1.0 0 'VERIFIED (provenance verified)' ''
@@ -435,9 +438,11 @@ held aga-verify checkpoint-extra-member FAILED/1
 
 > `aga-proxy` has no command that attaches third-party time evidence to a checkpoint: aga-mcp-server contains no RFC 3161 or OpenTimestamps code.
 
-Neither the source in `src/` nor `package.json`, which lists the dependencies, mentions a time-stamp request or reply, RFC 3161 or OpenTimestamps. The first line shows that the pattern does match a file that mentions them.
+The commands of `aga-proxy` are exactly those listed here, and none of them is for time evidence. Neither the source in `src/` nor `package.json`, which lists the dependencies, mentions a time-stamp request or reply, RFC 3161 or OpenTimestamps. The first `grep` shows that the pattern does match a file that mentions them.
 
 ```sh
+commands="$(sed -n "s/.*\.command('\([a-z-]*\).*/\1/p" src/proxy/index.ts | tr '\n' ' ')"
+test "$commands" = 'start run stop status export verify policy show switch '
 P='timestamp-query|timestamp-reply|rfc ?3161|opentimestamps'
 grep -iE "$P" ANCHOR-YOUR-RECORDS.md > /dev/null
 rc=0
@@ -449,14 +454,15 @@ test "$rc" = 1
 
 > The company has published no key transition statement: nothing that the old and the new key of one of its identities have both signed.
 
-The command covers this repository only: no anchor statement in it is a key transition statement. The first line shows the pattern does match such a statement, so the loop's silence means something; release anchors added later keep the line true.
+The command covers this repository only, and finds such a statement by its words: no anchor statement in it speaks of a change of keys. The first line shows the pattern does match such a statement, so the loop's silence means something; release anchors added later keep the line true.
 
 ```sh
-printf 'Key transition: the old key and the new key of aga-demo-001\n' | grep -iE 'key transition|transition statement|old key|new key' > /dev/null
+P='key (transition|rotation|rollover|change)|(transition|rollover) statement|(old|new|next|previous|successor) key|identity (transition|rollover)'
+printf 'Key transition: the old key and the new key of aga-demo-001\n' | grep -iE "$P" > /dev/null
 n=0
 for s in anchors/[0-9]*/statement.txt; do
   rc=0
-  grep -iE 'key transition|transition statement|old key|new key' "$s" || rc=$?
+  grep -iE "$P" "$s" || rc=$?
   test "$rc" = 1
   n=$((n + 1))
 done

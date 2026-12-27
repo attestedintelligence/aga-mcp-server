@@ -15,7 +15,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,10 @@ const PROGRAMS = new Map([ROOT, join(ROOT, 'independent-verifier')].flatMap((dir
   const { name, bin } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
   return Object.entries(bin).map(([command, file]) => [`${name} ${command}`, join(dir, file)]);
 }));
+const PACKAGES = [...new Set([...PROGRAMS.keys()].map((one) => one.split(' ')[0]))].sort();
+
+// A key that the shell of this test already names must not count. walk() takes both out.
+process.env.AGA_GATEWAY_KEY = process.env.AGA_GATEWAY_KEY_FILE = 'no key';
 
 /** What node has to be given to do what a command line of the guide does. */
 function argumentsOf(command) {
@@ -56,12 +60,28 @@ async function walk(guide) {
   const dir = mkdtempSync(join(tmpdir(), 'guide-')), home = mkdtempSync(join(tmpdir(), 'guide-home-'));
   const env = { ...process.env, HOME: home, USERPROFILE: home };
   delete env.AGA_GATEWAY_KEY;
-  let proxy = null, key = 'no key yet', printed = '', ran = 0;
+  delete env.AGA_GATEWAY_KEY_FILE;
+  let proxy = null, key = 'no key yet', printed = '', installed = [], ran = 0;
+  const attempt = (command) => spawnSync(process.execPath, argumentsOf(command.replaceAll('PUBLIC_KEY', key)), { cwd: dir, env, encoding: 'utf8', timeout: 60_000 });
   const run = (command) => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, argumentsOf(command.replaceAll('PUBLIC_KEY', key)), { cwd: dir, env, encoding: 'utf8', timeout: 60_000 });
+    const { status, stdout, stderr } = attempt(command);
     ran++;
     assert.equal(status, 0, `\`${command}\` exited ${status}\n${stdout}${stderr}`);
     return stdout;
+  };
+  /** The command that makes the key: another one each time, for this account alone, and never over an existing file. */
+  const makeSeed = (command) => {
+    const file = join(dir, 'gateway.seed'), seed = () => readFileSync(file, 'utf8');
+    run(command);
+    const first = seed();
+    rmSync(file);
+    assert.equal(attempt(command).status, 0, command);
+    const second = seed();
+    for (const one of [first, second]) assert.match(one, /^[0-9a-f]{64}$/, 'the guide makes a seed that is not 64 hex characters');
+    assert.notEqual(first, second, 'the guide makes the same seed twice');
+    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o077, 0, 'the guide makes a seed that other accounts can read');
+    assert.notEqual(attempt(command).status, 0, 'the guide writes a seed over an existing file');
+    assert.equal(seed(), second);
   };
   const start = async (command) => {
     proxy = spawn(process.execPath, argumentsOf(command), { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -93,7 +113,9 @@ async function walk(guide) {
       printed = '';
       for (const command of body.trim().split('\n')) {
         if (command.startsWith('npm install ')) {
-          for (const pkg of command.split(' ').slice(2)) assert.ok([...PROGRAMS.keys()].some((one) => one.startsWith(`${pkg} `)), `not a package of this repository: ${pkg}`);
+          installed = command.split(' ').slice(2).sort();
+        } else if (command.includes('gateway.seed') && command.startsWith('node ')) {
+          makeSeed(command);
         } else if (command.startsWith('export ')) {
           const [variable, value] = command.slice('export '.length).split('=');
           env[variable] = value;
@@ -102,8 +124,12 @@ async function walk(guide) {
       const reported = /\((\d+) receipts/.exec(printed)?.[1];
       if (reported) assert.equal(/The export reports (\d+) receipts/.exec(section)?.[1], reported, `the guide names another number of receipts than ${reported}`);
     }
-    // The commands inside the sentences: the other verifier, and the end.
-    for (const command of [...section.matchAll(/`(npx [^`]+)`/g)].map((m) => m[1])) run(command);
+    assert.deepEqual(installed, PACKAGES, 'the guide installs other packages than those of this repository');
+    // The commands inside the sentences: the other verifier, which has to take the key too, and the end.
+    for (const command of [...section.matchAll(/`(npx [^`]+)`/g)].map((m) => m[1])) {
+      const said = run(command);
+      if (/ aga-proxy verify /.test(command)) assert.match(said, /key trust: pinned/, `\`${command}\` checks without the key`);
+    }
     await within(proxy.over, 10_000, 'the proxy did not stop');
     return ran;
   } finally {
@@ -121,6 +147,10 @@ test('docs/USING.md section 1: every command works, and prints what the guide qu
 for (const [name, from, to, report] of [
   ['an answer that the proxy does not give', 'Tool denied: tool not in allowlist', 'Tool denied: tool denied by denylist', /the guide quotes/],
   ['a policy that permits the second tool too', '"mode": "allowlist"', '"mode": "denylist"', /the guide quotes\nAGA Governance Proxy started/],
+  ['a package that is not installed', ' @attested-intelligence/aga-verify\nnode -e', '\nnode -e', /installs other packages/],
+  ['one seed for every reader', "require('node:crypto').randomBytes(32).toString('hex')", "'5e'.repeat(32)", /the same seed twice/],
+  ['a seed written over another', ", flag: 'wx'", '', /over an existing file/],
+  ['a check without the key', ' --pin PUBLIC_KEY', '', /checks without the key/],
   ['a seed that the proxy is not told of', 'export AGA_GATEWAY_KEY_FILE=gateway.seed\n', '', /ephemeral, rotates on restart/],
   ['another number of receipts', 'The export reports 2 receipts.', 'The export reports 3 receipts.', /another number of receipts than 2/],
   ['a file that is checked and was not exported', 'aga-proxy export -o evidence.json', 'aga-proxy export -o other.json', /aga-verify evidence\.json --pubkey PUBLIC_KEY` exited/],
@@ -132,3 +162,9 @@ for (const [name, from, to, report] of [
     await assert.rejects(walk(GUIDE.slice(0, at) + to + GUIDE.slice(at + from.length)), report);
   });
 }
+
+test('control: a seed that other accounts can read is reported', { skip: process.platform === 'win32' && 'Windows has no such mode' }, async () => {
+  const open = GUIDE.replace('mode: 0o600, ', 'mode: 0o644, ');
+  assert.notEqual(open, GUIDE);
+  await assert.rejects(walk(open), /other accounts can read/);
+});

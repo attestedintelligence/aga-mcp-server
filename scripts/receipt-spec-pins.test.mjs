@@ -42,6 +42,7 @@ const CASES = [
   ["a file gone from the folder", ({ at }) => rmSync(at(VERIFIER)), 1, `missing: ${VERIFIER}`],
   ["a file gone from git", ({ git }) => git("rm", "-q", "--cached", VERIFIER), 1, `missing: ${VERIFIER}`],
   ["a new file", ({ at, git }) => { writeFileSync(at("aga-receipt-spec/new.md"), "x"); git("add", "aga-receipt-spec/new.md"); }, 1, "no hash for aga-receipt-spec/new.md"],
+  ["a new file whose name git would quote", ({ at, git }) => { writeFileSync(at("aga-receipt-spec/n\u00e9w.md"), "x"); git("add", "aga-receipt-spec"); }, 1, "no hash for aga-receipt-spec/n\u00e9w.md"],
   ["a change whose hash was written", ({ at, run }) => { writeFileSync(at(VERIFIER), "package other\n"); run("--write"); }, 0, "2 files in aga-receipt-spec/ equal their hashes"],
 ];
 

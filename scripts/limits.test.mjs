@@ -28,6 +28,9 @@ const ROWS = [
   ["`aga-proxy export` from a second process", "15 seconds and 32 MiB", { "src/proxy/control.ts": ["}, 15_000);", "const limit = 32 * 1024 * 1024;"] }],
 ];
 
+/** The lines of a source that are no comment. */
+const code = (source) => source.split("\n").filter((line) => !/^\s*(\/\/|\/?\*)/.test(line)).join("\n");
+
 /** Everything in which the table, the source and ROWS differ. `text` gives a file's content. */
 function differences(text) {
   const section = text("LIMITS.md").split("\n## 3. Limits with a number\n")[1]?.split("\n## ")[0] ?? "";
@@ -41,7 +44,7 @@ function differences(text) {
     const named = [...files.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
     if (named.join() !== Object.keys(source).join()) found.push(`${begins}: LIMITS.md names ${named.join()}`);
     for (const [file, lines] of Object.entries(source)) {
-      for (const line of lines) if (!text(file).includes(line)) found.push(`${begins}: ${file} no longer has ${line}`);
+      for (const line of lines) if (!code(text(file)).includes(line)) found.push(`${begins}: ${file} no longer has ${line}`);
     }
   });
   return found;
@@ -54,6 +57,7 @@ test("each limit in LIMITS.md is the one the source sets", () => {
 const FAULTS = {
   "another number in the table": ["LIMITS.md", "| Agent connections | 64 |", "| Agent connections | 65 |"],
   "another number in the source": ["src/proxy/server.ts", "this.sockets.size >= 64", "this.sockets.size >= 32"],
+  "the old line kept as a comment": ["src/sep/canonical.ts", /^(.*)const MAX_CANON_DEPTH = 100;/m, "// $&\n$1const MAX_CANON_DEPTH = 128;"],
   "another constant": ["src/sep/canonical.ts", "MAX_CANON_DEPTH = 100", "MAX_CANON_DEPTH = 128"],
   "another file named": ["LIMITS.md", "| 100 levels | `src/sep/canonical.ts` |", "| 100 levels | `src/sep/hash.ts` |"],
   "a row gone": ["LIMITS.md", /\| Agent connections \|.*\n/, ""],

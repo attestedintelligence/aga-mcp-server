@@ -25,7 +25,7 @@ if (args.length > 1 || (args.length === 1 && args[0] !== "--write")) {
 }
 
 const hash = (file) => createHash("sha256").update(readFileSync(path.join(root, file), "utf8").replaceAll("\r\n", "\n")).digest("hex");
-const tracked = execFileSync("git", ["-C", root, "ls-files", "aga-receipt-spec"], { encoding: "utf8" }).split("\n").filter(Boolean);
+const tracked = execFileSync("git", ["-C", root, "ls-files", "-z", "aga-receipt-spec"], { encoding: "utf8" }).split("\0").filter(Boolean);
 const here = Object.fromEntries(tracked.filter((file) => existsSync(path.join(root, file))).map((file) => [file, hash(file)]));
 
 if (args[0] === "--write") {
