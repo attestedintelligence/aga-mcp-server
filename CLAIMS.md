@@ -6,7 +6,7 @@ Every line of the statement "What signs what" in [`SECURITY.md`](SECURITY.md) ha
 
 The check for tools and addresses outside the clone is a list of words, so it is a first check only. What keeps the network out is the `claims` workflow, which runs the commands in a network namespace of their own and first shows that a fetch fails there. A run by hand has no such guard.
 
-The `monitor` workflow runs the checks in `monitoring/statement.py` and opens an issue when one fails; it is scheduled every hour. The `anchoring` workflow holds the others and is scheduled every Monday. GitHub starts scheduled runs late and drops some (from 2026-12-09 to 2026-12-22 the monitor ran 38 times, at most 22 hours apart), and it stops them in a repository that has had no activity for 60 days, so a schedule is not a guarantee on its own.
+The `monitor` workflow runs the checks in `monitoring/statement.py` beside its own and, when one of them fails in a run on `main`, opens an issue or, if one is open, comments on it unless that set of failures is already reported there; it is scheduled every hour. The `anchoring` workflow holds the others and is scheduled every Monday. GitHub starts scheduled runs late and drops some (from 2026-12-09 to 2026-12-22 the monitor ran 38 times, at most 22 hours apart), and it stops them in a repository that has had no activity for 60 days, so a schedule is not a guarantee on its own.
 
 To run one section by hand, run the setup first. S11 and S24 rely on other sections through `requires`, which reads the results the script records, so run those two through the script.
 
@@ -172,7 +172,7 @@ held runtime s2-valid-pinned VERIFIED/0
 
 Scheduled check: `monitoring/statement.py`, "S6 the reference gateway's bundle".
 
-The live bundle labels every receipt and the checkpoint with the profile, and this repository's JavaScript reference verifier verifies them under the published key, in the bytes served and written another way. The check also shows what that verifier refuses: the bundle under another key, a copy with one receipt changed, and two vectors of the negative corpus whose only fault is one signature, a receipt's or the checkpoint's. The envelope has no member that holds a signature. Its `gateway_id`, `generated_at`, `merkle_root` and `public_key` are compared with signed or recomputed values, its `algorithm` and `schema_version` decide how the bundle is verified, and its `bundle_id` is compared with nothing.
+The live bundle labels every receipt and the checkpoint with the profile, and this repository's JavaScript reference verifier verifies them under the published key, in the bytes served and written another way. The check also shows what that verifier refuses: the bundle under another key, a copy with one receipt changed, and two vectors of the negative corpus whose only fault is one signature, a receipt's or the checkpoint's. Each refusal must say FAILED and name the step it is for, so a crash or an unreadable file does not pass for a refusal. The envelope has no member that holds a signature. Its `gateway_id`, `generated_at`, `merkle_root` and `public_key` are compared with signed or recomputed values, its `algorithm` and `schema_version` decide how the bundle is verified, and its `bundle_id` is compared with nothing.
 
 ## S7
 
@@ -221,7 +221,7 @@ requires S4 S5
 
 > aga-verify implements `Ed25519-SHA256-JCS` and, on Node.js 24.6.0 or later, `ML-DSA-65+Ed25519-SHA256-JCS`: it verifies a bundle of either profile under its pinned key, reports a bundle as unsupported, with exit code 3, when its `algorithm` and `schema_version` are both present and well-formed and it does not implement one or both of them, unless the bundle's text breaks a reading rule of [`VERIFICATION_RULE.md`](VERIFICATION_RULE.md) section 4 or a pin given for a profile it implements is not a key of that profile, and fails a bundle whose `algorithm` or `schema_version` is malformed or absent.
 
-The command reads the two profile names and the Node.js condition in the source, then runs that source on eight vectors of the negative corpus, each under its pin: a valid bundle of each profile verifies; a well-formed `algorithm` and a well-formed `schema_version` that aga-verify does not implement are unsupported; the same `schema_version` with a malformed pin fails; and a malformed `algorithm` and a malformed or absent `schema_version` fail. Two more bundles, made from the two unsupported vectors by taking the other member out, fail: a member that is absent decides before one that is not implemented. Each refusal must name the one step that the corpus, or for the two made here the rule, has it fail at, so an unreadable file does not pass for a refusal. The workflow runs Node.js 24, whose current release provides ML-DSA. The `negative-corpus` workflow holds the built aga-verify to every vector.
+The command reads the two profile names and the Node.js condition in the source, then runs that source on nine vectors of the negative corpus, each under the pin the corpus gives it: a valid bundle of each profile verifies; the valid Ed25519 bundle under a different, well-formed key fails; a well-formed `algorithm` and a well-formed `schema_version` that aga-verify does not implement are unsupported; the same `schema_version` with a malformed pin fails; and a malformed `algorithm` and a malformed or absent `schema_version` fail. Two more bundles, made from the two unsupported vectors by taking the other member out, fail: a member that is absent decides before one that is not implemented. Each refusal must name the one step that the corpus, or for the two made here the rule, has it fail at, so an unreadable file does not pass for a refusal. The workflow runs Node.js 24, whose current release provides ML-DSA. The `negative-corpus` workflow holds the built aga-verify to every vector.
 
 ```sh
 V=independent-verifier/verify.ts
@@ -231,6 +231,7 @@ has 'needs Node.js 24.6.0 or later' < "$V"
 gives s1-valid-pinned 0 'VERIFIED (provenance verified)' ''
 gives s2-valid-pinned 0 'VERIFIED (provenance verified)' ''
 negative() { expects "$1" "$2" "$4"; gives "$@"; }
+negative pin-wrong-key 1 FAILED gateway_key_match
 negative suite-unknown-well-formed 3 UNSUPPORTED_PROFILE suite_support
 negative schema-unknown 3 UNSUPPORTED_PROFILE format_version_support
 negative pin-malformed-schema-unknown 1 FAILED gateway_key_match
@@ -260,7 +261,7 @@ The check reads the source archive of PyPI's current release; running it would n
 
 > This repository's JavaScript and Go reference verifiers in `aga-receipt-spec/verify`, and the Go verifier in `aga-receipt-spec/verify/v2`, implement the composite profile (the JavaScript one on Node.js 24.6.0 or later, whose `node:crypto` provides ML-DSA), and the Python reference verifier in `aga-receipt-spec/verify` reports a bundle under that profile as unsupported, with exit code 3.
 
-The bundle is the valid composite bundle of the pinned corpus `fixtures/cross-stack/vectors-v2.json`, whose hash the setup checks. The JavaScript verifier and the Go verifier in `aga-receipt-spec/verify` each verify it under its pinned key, report the key as pinned, fail the corpus's first tampered copy, and fail each of the four negative-corpus vectors that change one signature component, ML-DSA-65 or Ed25519, in a receipt or in the checkpoint (each is built so that only that component's check can refuse it, so a verifier that checks one component alone does not pass), each time naming the step the corpus expects; the workflow runs Node.js 24, whose current release provides ML-DSA. The Python verifier exits 3 on it. The Go verifier in `aga-receipt-spec/verify/v2` needs a module from outside this repository, so it is not built here: the command checks that the `negative-corpus` workflow, which builds it, holds it to verifying the valid composite vector and failing the same four.
+The bundle is the valid composite bundle of the pinned corpus `fixtures/cross-stack/vectors-v2.json`, whose hash the setup checks. The JavaScript verifier and the Go verifier in `aga-receipt-spec/verify` each verify it under its pinned key, report the key as pinned, fail the corpus's first tampered copy, and under the same pinned key fail each of the four negative-corpus vectors that change one signature component, ML-DSA-65 or Ed25519, in a receipt or in the checkpoint (each is built so that only that component's check can refuse it, so a verifier that checks one component alone does not pass), each time naming the step the corpus expects; the workflow runs Node.js 24, whose current release provides ML-DSA. The Python verifier exits 3 on it. The Go verifier in `aga-receipt-spec/verify/v2` needs a module from outside this repository, so it is not built here: the command checks that the `negative-corpus` workflow, which builds it, holds it to verifying the valid composite vector and failing the same four.
 
 ```sh
 V=aga-receipt-spec/verify
@@ -276,10 +277,18 @@ refused structural "$W/s14.out"
 N=fixtures/negative/vectors
 C="s2-receipt-mldsa-flipped s2-receipt-ed25519-flipped s2-checkpoint-mldsa-flipped s2-checkpoint-ed25519-flipped"
 step() { case "$1" in s2-receipt-*) echo receipt_signatures;; *) echo signed_checkpoint;; esac; }
+# The four are signed under the key of the valid bundle: the pin the corpus gives each is PIN.
+python3 - "$PIN" $C <<'PY'
+import json, sys
+pin, *vectors = sys.argv[1:]
+pins = json.load(open("fixtures/negative/vectors/pins.json", encoding="utf-8"))
+other = [v for v in vectors if pins[v] != pin]
+assert len(vectors) == 4 and not other, ("pinned with another key", other)
+PY
 for c in $C; do
   expects "$c" 1 "$(step "$c")"
   rc=0
-  node "$V/verify-sep.mjs" "$N/$c.json" > "$W/s14.out" 2>&1 || rc=$?
+  node "$V/verify-sep.mjs" "$N/$c.json" --pubkey "$PIN" > "$W/s14.out" 2>&1 || rc=$?
   test "$rc" = 1
   has 'OVERALL: FAILED' < "$W/s14.out"
   refused "$(step "$c")" "$W/s14.out"
@@ -295,7 +304,7 @@ has 'OVERALL: FAILED' < "$W/s14.out"
 refused structural "$W/s14.out"
 for c in $C; do
   rc=0
-  "$W/verify-go" "$N/$c.json" > "$W/s14.out" 2>&1 || rc=$?
+  "$W/verify-go" "$N/$c.json" --pubkey "$PIN" > "$W/s14.out" 2>&1 || rc=$?
   test "$rc" = 1
   has 'OVERALL: FAILED' < "$W/s14.out"
   refused "$(step "$c")" "$W/s14.out"
@@ -324,7 +333,7 @@ The key comes from npm's published key set, where it has no expiry. Its name is 
 
 Scheduled check: `monitoring/statement.py`, "S16 npm's attestations".
 
-For each package there are exactly two attestations, of two different types. Each is a signed in-toto statement of the type its label gives, each names the tarball by the SHA-512 that S15 compares with the file, and each signature verifies under its key over the DSSE encoding of the attestation. The certificate names Sigstore as its issuer. The check does not cover the certificate's chain to Sigstore's root or the transparency log entry; `npm audit signatures` does both.
+For each package there are exactly two attestations, of two different types. Each is a signed in-toto statement, v0.1 or v1, of the type its label gives, and its predicate is an object, which the check does not read further; each names the tarball by the SHA-512 that S15 compares with the file, and each signature verifies under its key over the DSSE encoding of the attestation. The certificate names Sigstore as its issuer. The check does not cover the certificate's chain to Sigstore's root or the transparency log entry; `npm audit signatures` does both.
 
 ## S17
 

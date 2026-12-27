@@ -28,11 +28,13 @@ NPM = "https://registry.npmjs.org/"
 SLSA = "https://slsa.dev/provenance/v1"
 PUBLISH = "https://github.com/npm/attestation/tree/main/specs/publish/v0.1"
 IN_TOTO = "application/vnd.in-toto+json"
+STATEMENTS = ("https://in-toto.io/Statement/v0.1", "https://in-toto.io/Statement/v1")
 # What stands before the 65-byte point in the DER form of a P-256 public key.
 P256 = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")
-# Vectors of the negative corpus and the exit code of each (VERIFICATION_RULE.md, section 6). The two
-# valid ones verify. In each of the others one signature is the only fault: a receipt's, the checkpoint's.
-SIGNATURE_VECTORS = (("s1-valid-pinned", 0), ("s1-one-receipt", 0), ("s1-receipt-signature-flipped", 1), ("s2-relabel-s1-ed-half-checkpoint", 1))
+# Vectors of the negative corpus and the one step each fails. The two valid ones fail none. In each of
+# the others one signature is the only fault: a receipt's, the checkpoint's.
+SIGNATURE_VECTORS = (("s1-valid-pinned", None), ("s1-one-receipt", None),
+                     ("s1-receipt-signature-flipped", "receipt_signatures"), ("s2-relabel-s1-ed-half-checkpoint", "signed_checkpoint"))
 
 
 def need(condition, why):
@@ -107,8 +109,8 @@ def manifest(fetch, name):
 
 def order(version):
     """The order of Semantic Versioning: X.Y.Z-pre comes before X.Y.Z, and in pre a number sorts by
-    its value and before a word, and fewer fields come first."""
-    core, _, pre = version.partition("-")
+    its value and before a word, and fewer fields come first. What follows a + does not count."""
+    core, _, pre = version.partition("+")[0].partition("-")
     fields = [(0, int(f), "") if f.isdigit() else (1, 0, f) for f in pre.split(".")]
     return [int(n) for n in core.split(".")], not pre, fields
 
@@ -176,8 +178,9 @@ def npm_attestations(pins, fetch):
             envelope = bundle["dsseEnvelope"]
             body = base64.b64decode(envelope["payload"])
             signed = json.loads(body)
-            need(envelope["payloadType"] == IN_TOTO and signed["_type"].startswith("https://in-toto.io/Statement/"),
+            need(envelope["payloadType"] == IN_TOTO and signed["_type"] in STATEMENTS,
                  f"{kind} is a {envelope['payloadType']} of type {signed['_type']}")
+            need(isinstance(signed.get("predicate"), dict), f"{kind}: the signed predicate is not an object")
             need(signed["predicateType"] == kind, f"{kind} is the label of a signed {signed['predicateType']}")
             subject = signed["subject"]
             need(subject == [{"name": "pkg:npm/" + package, "digest": {"sha512": digest}}], f"{kind} names {subject}")
@@ -256,13 +259,14 @@ def profiles(bundle):
     return {bundle["algorithm"], bundle["checkpoint"]["algorithm"]} | {r["algorithm"] for r in bundle["receipts"]}
 
 
-def verifier_exit(raw, key):
-    """The exit code of this repository's JavaScript reference verifier (VERIFICATION_RULE.md, section 6)."""
+def reference_verifier(raw, key):
+    """The exit code of this repository's JavaScript reference verifier (VERIFICATION_RULE.md, section 6), and what it prints."""
     with tempfile.TemporaryDirectory() as d:
         with open(d + "/bundle.json", "wb") as f:
             f.write(raw)
         verifier = os.path.join(ROOT, "aga-receipt-spec", "verify", "verify-sep.mjs")
-        return subprocess.run(["node", verifier, d + "/bundle.json", "--pubkey", key], capture_output=True).returncode
+        run = subprocess.run(["node", verifier, d + "/bundle.json", "--pubkey", key], capture_output=True, encoding="utf-8")
+        return run.returncode, run.stdout
 
 
 def corpus_vector(name):
@@ -275,20 +279,29 @@ def corpus_vector(name):
 def accepts_only_unchanged(raw, key, what):
     """The reference verifier accepts this bundle under the key, in these bytes and written another way.
     Controls: it refuses the bundle under another key and with one receipt changed, and, since a changed
-    receipt also breaks the Merkle proof, it refuses the vectors in which only a signature is wrong."""
+    receipt also breaks the Merkle proof, it refuses the vectors in which only a signature is wrong.
+    A crash and an unreadable file exit 1 too, so a refusal counts only with its verdict and the step
+    it is for: the changed receipt fails that step among others, each other control fails it alone."""
     b = json.loads(raw)
     rewritten = json.dumps(b, indent=1).encode()
     b["receipts"][0]["reason"] += "."
+    changed = json.dumps(b).encode()
     _, other = corpus_vector("s1-valid-pinned")
-    for text, pin, want, case in (
-        (raw, key, 0, what + " under its pinned key"),
-        (rewritten, key, 0, what + " written another way"),
-        (raw, other, 1, what + " under another key"),
-        (json.dumps(b).encode(), key, 1, what + " with one receipt changed"),
-        *((*corpus_vector(name), want, "the corpus vector " + name) for name, want in SIGNATURE_VECTORS),
+    for text, pin, step, case in (
+        (raw, key, None, what + " under its pinned key"),
+        (rewritten, key, None, what + " written another way"),
+        (raw, other, "gateway_key_match", what + " under another key"),
+        (changed, key, "receipt_signatures", what + " with one receipt changed"),
+        *((*corpus_vector(name), step, "the corpus vector " + name) for name, step in SIGNATURE_VECTORS),
     ):
-        code = verifier_exit(text, pin)
+        code, output = reference_verifier(text, pin)
+        want, verdict = (1, "FAILED") if step else (0, "VERIFIED")
         need(code == want, f"the reference verifier exits {code}, not {want}, on {case}")
+        verdicts = re.findall(r"^OVERALL: (\w+)", output, re.M)
+        need(verdicts == [verdict], f"the reference verifier exits {code} with the verdict {verdicts}, not {verdict}, on {case}")
+        failed = re.findall(r"^  FAIL  (\w+)$", output, re.M)
+        need(failed == ([step] if step else []) or (text is changed and step in failed),
+             f"the reference verifier fails the steps {failed}, not {step}, on {case}")
 
 
 def gateway_bundle(pins, fetch):
@@ -390,8 +403,12 @@ def checkpoint_today(pins, fetch):
     need(written == "1.0", f"the reference gateway writes schema_version {written}")
     version, source = sdk_source(fetch)
     need("schema_version" not in source["bundle/verify.py"], f"aga-governance {version}'s verifier names schema_version")
+    # The whole assignment with both its brackets, so that an eighth member does not pass.
     holds(source, "bundle/verify.py", "if not _has_exact_keys(cp, _CHECKPOINT_FIELDS):",
-          '"algorithm", "gateway_id", "generated_at", "head_leaf_hash", "leaf_count", "merkle_root", "signature",')
+          "    return len(o) == len(fields) and all(f in o for f in fields)\n",
+          "\n_CHECKPOINT_FIELDS = (\n"
+          '    "algorithm", "gateway_id", "generated_at", "head_leaf_hash", "leaf_count", "merkle_root", "signature",\n'
+          ")\n")
     return f"the gateway writes 1.0; aga-governance {version} reads no schema_version and takes exactly seven checkpoint members"
 
 

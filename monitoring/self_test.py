@@ -34,7 +34,11 @@ SDK = {
     "receipt/generator.py": "Receipt(algorithm=ALGORITHM, tool=tool)\n",
     "crypto/ed25519.py": "from nacl.exceptions import BadSignatureError\nfrom nacl.signing import SigningKey, VerifyKey\nkey.sign(message)\n",
     "bundle/verify.py": 'SUPPORTED_ALGORITHMS = ["Ed25519-SHA256-JCS"]\n'
-                        '"algorithm", "gateway_id", "generated_at", "head_leaf_hash", "leaf_count", "merkle_root", "signature",\n'
+                        "_CHECKPOINT_FIELDS = (\n"
+                        '    "algorithm", "gateway_id", "generated_at", "head_leaf_hash", "leaf_count", "merkle_root", "signature",\n'
+                        ")\n\n"
+                        "def _has_exact_keys(o, fields) -> bool:\n"
+                        "    return len(o) == len(fields) and all(f in o for f in fields)\n"
                         'if bundle.get("algorithm") not in SUPPORTED_ALGORITHMS:\n'
                         'if receipt.get("algorithm") != "Ed25519-SHA256-JCS":\n'
                         "if not _has_exact_keys(cp, _CHECKPOINT_FIELDS):\n",
@@ -132,9 +136,12 @@ def registry(d, wrong=None):
         pages[tarball] = b"changed" if wrong == "tarball" else b"tarball"
 
         def attestation(kind, key, material):
+            # npm writes its publish attestation as v0.1 and the provenance as v1.
+            written = "https://in-toto.io/Statement/" + ("v0.1" if kind == st.PUBLISH else "v1")
             statement = json.dumps({
-                "_type": "https://planted.example/" if wrong == "type" else "https://in-toto.io/Statement/v1",
+                "_type": {"type": "https://planted.example/", "version": written + "9"}.get(wrong, written),
                 "predicateType": "https://planted.example/" if wrong == "predicate" else kind,
+                "predicate": [] if wrong == "object" else {},
                 "subject": [{"name": f"pkg:npm/{name.replace('@', '%40')}@{version}", "digest": {"sha512": digest.hex()}}]}).encode()
             payload = "text/plain" if wrong == "payload" else "application/vnd.in-toto+json"
             return {"predicateType": kind, "bundle": {"verificationMaterial": material, "dsseEnvelope": {
@@ -173,13 +180,16 @@ def outcome(fn, *args):
     return "passed"
 
 
-def judged(verifier, pinned="cc"):
-    """What the check of /boundary makes of a verifier that answers this way."""
-    real, st.verifier_exit = st.verifier_exit, verifier
-    try:
+def printed(steps):
+    """The exit code and the output of the reference verifier when these steps fail, in the form it prints them."""
+    lines = ["  PASS  structural"] + ["  FAIL  " + step for step in steps]
+    return (1 if steps else 0), "\n".join(lines + ["OVERALL: FAILED" if steps else "OVERALL: VERIFIED (provenance verified)", "suite class: classical"]) + "\n"
+
+
+def judged(verifier, pinned="cc", answer=printed):
+    """What the check of /boundary makes of a verifier that fails these steps and answers this way."""
+    with mock.patch.object(st, "reference_verifier", lambda raw, key: answer(verifier(raw, key))):
         return outcome(st.boundary_verifies, {**PINS, "boundary_key": pinned}, web())
-    finally:
-        st.verifier_exit = real
 
 
 def answered(*codes):
@@ -218,38 +228,70 @@ def main():
         ("the home page's sentence is gone", st.seal_record, web(home="Welcome."), "no longer says"),
         ("the gateway writes another schema_version", st.checkpoint_today, web(gateway=bundle("aa", version="2.0")), "schema_version 2.0"),
         ("the SDK's verifier reads schema_version", st.checkpoint_today, web(sdist=archive({"bundle/verify.py": "schema_version"})), "names schema_version"),
+        ("the SDK's verifier takes an eighth checkpoint member", st.checkpoint_today, web(sdist=archive({"bundle/verify.py":
+            SDK["bundle/verify.py"].replace('"signature",\n', '"signature",\n    "sequence",\n')})), "does not hold"),
+        ("the SDK's verifier does not count the members", st.checkpoint_today, web(sdist=archive({"bundle/verify.py":
+            SDK["bundle/verify.py"].replace("len(o) == len(fields) and ", "")})), "does not hold"),
     )]
 
     valid = [(json.loads(recorded()), "cc")] + [(json.loads(raw), key) for raw, key in map(st.corpus_vector, ("s1-valid-pinned", "s1-one-receipt"))]
     receipt_wrong, checkpoint_wrong = map(st.corpus_vector, ("s1-receipt-signature-flipped", "s2-relabel-s1-ed-half-checkpoint"))
 
+    # Each of these gives the steps a verifier fails; none means that it accepts the bundle.
     def right(raw, key):
-        return 0 if (json.loads(raw), key) in valid else 1
+        if (raw, key) in (receipt_wrong, checkpoint_wrong):
+            return ["receipt_signatures" if (raw, key) == receipt_wrong else "signed_checkpoint"]
+        b = json.loads(raw)
+        if b not in [good for good, _ in valid]:
+            return ["receipt_signatures", "merkle_and_bijection"]
+        return [] if (b, key) in valid else ["gateway_key_match"]
 
     def same_text(raw, key):
-        return 0 if (raw, key) == (recorded().encode(), "cc") else 1
+        return [] if (raw, key) == (recorded().encode(), "cc") else ["receipt_signatures"]
 
     def any_key(raw, key):
-        return 0 if json.loads(raw) in [b for b, _ in valid] else 1
+        return [step for step in right(raw, key) if step != "gateway_key_match"]
 
     def any_reason(raw, key):
         b = json.loads(raw)
         b["receipts"][0]["reason"] = b["receipts"][0]["reason"].rstrip(".")
-        return right(json.dumps(b), key)
+        return right(raw, key) and right(json.dumps(b), key)
+
+    def instead(steps, code, output):
+        """Answers as the right verifier does, but with this where it fails these steps, or any when none are given."""
+        return lambda failed: (code, output) if failed and failed == (steps or failed) else printed(failed)
 
     results += [
         ("a verifier that accepts what the valid bundles say, however it is written", judged(right), "passed"),
         ("a verifier that accepts the text of /boundary only", judged(same_text), "exits 1, not 0, on the bundle on /boundary written another way"),
         ("a verifier that ignores the pinned key", judged(any_key), "exits 0, not 1, on the bundle on /boundary under another key"),
         ("a verifier that accepts a changed receipt", judged(any_reason), "exits 0, not 1, on the bundle on /boundary with one receipt changed"),
-        ("a verifier that does not check a receipt's signature", judged(lambda raw, key: 0 if (raw, key) == receipt_wrong else right(raw, key)),
+        ("a verifier that does not check a receipt's signature", judged(lambda raw, key: [] if (raw, key) == receipt_wrong else right(raw, key)),
          "exits 0, not 1, on the corpus vector s1-receipt-signature-flipped"),
-        ("a verifier that does not check the checkpoint's signature", judged(lambda raw, key: 0 if (raw, key) == checkpoint_wrong else right(raw, key)),
+        ("a verifier that does not check the checkpoint's signature", judged(lambda raw, key: [] if (raw, key) == checkpoint_wrong else right(raw, key)),
          "exits 0, not 1, on the corpus vector s2-relabel-s1-ed-half-checkpoint"),
-        ("a verifier that refuses the corpus's valid vectors", judged(lambda raw, key: right(raw, key) if key == "cc" else 1),
+        ("a verifier that refuses the corpus's valid vectors", judged(lambda raw, key: right(raw, key) or ([] if key == "cc" else ["gateway_key_match"])),
          "exits 1, not 0, on the corpus vector s1-valid-pinned"),
         ("another key is pinned for /boundary", judged(right, pinned="dd"), "exits 1, not 0, on the bundle on /boundary under its pinned key"),
+        ("a verifier that cannot read what it refuses", judged(right, answer=instead(None, 1, "OVERALL: FAILED (could not read the bundle)\n")),
+         "fails the steps [], not gateway_key_match, on the bundle on /boundary under another key"),
+        ("a verifier that names the step and no verdict", judged(right, answer=instead(None, 1, "  FAIL  gateway_key_match\n")),
+         "with the verdict [], not FAILED, on the bundle on /boundary under another key"),
+        ("a verifier that reports its own crash", judged(right, answer=instead(["receipt_signatures"], *printed(["verifier_exception"]))),
+         "fails the steps ['verifier_exception'], not receipt_signatures, on the corpus vector s1-receipt-signature-flipped"),
+        ("a verifier that refuses a changed receipt for its Merkle proof alone",
+         judged(right, answer=instead(["receipt_signatures", "merkle_and_bijection"], *printed(["merkle_and_bijection"]))),
+         "fails the steps ['merkle_and_bijection'], not receipt_signatures, on the bundle on /boundary with one receipt changed"),
+        ("a verifier that fails a second step on a wrong signature",
+         judged(right, answer=instead(["signed_checkpoint"], *printed(["merkle_and_bijection", "signed_checkpoint"]))),
+         "fails the steps ['merkle_and_bijection', 'signed_checkpoint'], not signed_checkpoint, on the corpus vector s2-relabel-s1-ed-half-checkpoint"),
     ]
+    results += [("a verifier that merely exits 1 on " + case, judged(right, answer=instead(steps, 1, "")), "with the verdict [], not FAILED, on " + case) for case, steps in (
+        ("the bundle on /boundary under another key", ["gateway_key_match"]),
+        ("the bundle on /boundary with one receipt changed", ["receipt_signatures", "merkle_and_bijection"]),
+        ("the corpus vector s1-receipt-signature-flipped", ["receipt_signatures"]),
+        ("the corpus vector s2-relabel-s1-ed-half-checkpoint", ["signed_checkpoint"]),
+    )]
 
     with tempfile.TemporaryDirectory() as d:
         made_keys(d)
@@ -264,6 +306,8 @@ def main():
             ("predicate", st.npm_attestations, "is the label of a signed"),
             ("payload", st.npm_attestations, "is a text/plain"),
             ("type", st.npm_attestations, "of type https://planted.example/"),
+            ("version", st.npm_attestations, "of type https://in-toto.io/Statement/v"),
+            ("object", st.npm_attestations, "predicate is not an object"),
             ("issuer", st.npm_attestations, "not a certificate from Sigstore"),
         )]
 
@@ -271,7 +315,10 @@ def main():
     results.append(("check.py runs every registered check", str(monitored() == (0, names)), "True"))
     results += [(f"check.py fails when this check fails: {name}", str(monitored(name) == (1, names)), "True") for name in names]
     ordered = ["4.1.0-1", "4.1.0-rc", "4.1.0-rc.2", "4.1.0-rc.10", "4.1.0-rc.beta", "4.1.0", "4.10.0"]
+    built = {"4.1.0+build.1": "4.1.0", "4.1.0+build-1": "4.1.0", "4.1.0-rc.2+build.1": "4.1.0-rc.2"}
     results += [
+        ("build metadata does not count in the order", outcome(lambda: st.need(all(st.order(a) == st.order(b) for a, b in built.items()), "it counts")), "passed"),
+        ("npm's latest carries build metadata", outcome(st.npm_latest, PINS, web(npm="999.0.0+build.1")), "newer than the " + a_release),
         ("versions sort as Semantic Versioning says", str(sorted(reversed(ordered), key=st.order) == ordered), "True"),
         ("two 503 answers, then the page", str(answered(503, 503, 200)), "('passed', 3)"),
         ("three 503 answers", str(answered(503, 503, 503)), "HTTP Error 503: planted', 3)"),
