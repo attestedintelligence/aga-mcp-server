@@ -424,6 +424,7 @@ grep -qxF "$members" src/sep/checkpoint.ts
 grep -qxF "$members" independent-verifier/verify.ts
 made="$(sed -n '/^  const body = {$/,/^  };$/p' src/sep/checkpoint.ts | sed -n 's/^    \([a-z_]*\):.*/\1/p' | tr '\n' ' ')"
 test "$made" = 'algorithm gateway_id generated_at head_leaf_hash leaf_count merkle_root '
+test "$(sed -n '/^  const body = {$/,/^  };$/p' src/sep/checkpoint.ts | grep -c .)" = 8
 has "return { ...body, signature" < src/sep/checkpoint.ts
 has "schema_version: '2.0'," < src/sep/bundle.ts
 grep -qxF "export const FORMAT_VERSIONS: readonly string[] = ['1.0', '2.0'];" independent-verifier/verify.ts
@@ -438,7 +439,7 @@ held aga-verify checkpoint-extra-member FAILED/1
 
 > `aga-proxy` has no command that attaches third-party time evidence to a checkpoint: aga-mcp-server contains no RFC 3161 or OpenTimestamps code.
 
-The commands of `aga-proxy` are exactly those listed here, and none of them is for time evidence. Neither the source in `src/` nor `package.json`, which lists the dependencies, mentions a time-stamp request or reply, RFC 3161 or OpenTimestamps. The first `grep` shows that the pattern does match a file that mentions them.
+The commands of `aga-proxy` are exactly those listed here, and `help`, which describes them; none of them is for time evidence. Neither the source in `src/` nor `package.json`, which lists the dependencies, mentions a time-stamp request or reply, RFC 3161 or OpenTimestamps. The first `grep` shows that the pattern does match a file that mentions them.
 
 ```sh
 commands="$(sed -n "s/.*\.command('\([a-z-]*\).*/\1/p" src/proxy/index.ts | tr '\n' ' ')"

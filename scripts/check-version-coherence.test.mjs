@@ -176,7 +176,7 @@ test('a packed tarball: clean passes, a planted literal fails, the peer is check
 });
 
 /** A document's text on the release day: the date and every place in double square brackets filled. */
-const onTheDay = (s, date = '2026-12-31') => s.replaceAll('YYYY-MM-DD', date).replace(/\[\[[^\]\n]*\]\]/g, '1');
+const onTheDay = (s, date = '2026-12-31') => s.replaceAll('YYYY-MM-DD', date).replace(/\[\[.*?\]\]/g, '1');
 
 test('a packed tarball with --release: a release-date placeholder fails, a filled date passes', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'coherence-release-'));
@@ -197,11 +197,17 @@ test('a packed tarball with --release: a release-date placeholder fails, a fille
     assert.match(hits[0], new RegExp(`held\\.tgz:package/README\\.md:${line}: the release date is still the placeholder`));
     t.diagnostic(`exit ${r.status}; ${r.out.split('\n').filter((l) => l.includes('placeholder')).join(' | ').trim()}`);
     assert.equal(run(held, '--repo', ROOT).status, 0, 'without --release the placeholder is not checked');
-    const unfilled = join(dir, 'unfilled.tgz');
-    writeFileSync(unfilled, tgz(fill(packOf('')).map(([p, s]) => [p, p === 'package/README.md' ? `${s}It takes [[MEDIAN]] ms.\n` : s])));
-    r = run(unfilled, '--repo', ROOT, '--release');
-    assert.equal(r.status, 1, r.out);
-    assert.match(r.out, /package\/README\.md:\d+: \[\[MEDIAN\]\] is a placeholder that nobody has filled/);
+    for (const [file, place] of [['README.md', '[[MEDIAN]]'], ['CHANGELOG.md', '[[the slowest [ms] of all]]']]) {
+      const unfilled = join(dir, 'unfilled.tgz');
+      const pack = fill(packOf(''));
+      assert.ok(pack.some(([p]) => p === `package/${file}`), file);
+      writeFileSync(unfilled, tgz(pack.map(([p, s]) => [p, p === `package/${file}` ? `${s}It takes ${place} ms.\n` : s])));
+      r = run(unfilled, '--repo', ROOT, '--release');
+      assert.equal(r.status, 1, r.out);
+      const said = r.out.split('\n').filter((l) => l.includes('that nobody has filled'));
+      assert.equal(said.length, 1, r.out);
+      assert.ok(said[0].includes(`package/${file}:`) && said[0].includes(`: ${place} is a placeholder`), said[0]);
+    }
     const dated = join(dir, 'dated.tgz');
     writeFileSync(dated, tgz(fill(packOf('## Notes (released 2026-12-31)'))));
     r = run(dated, '--repo', ROOT, '--release');

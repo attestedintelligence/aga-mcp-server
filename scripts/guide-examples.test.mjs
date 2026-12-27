@@ -15,6 +15,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -48,6 +49,10 @@ function argumentsOf(command) {
 function blocks(text) {
   return [...text.matchAll(/([^]*?)^```(\w+)\n([^]*?)^```$/gm)].map(([, before, lang, body]) => ({ before, lang, body }));
 }
+
+/** The Ed25519 public key of a seed, both in hex. The bytes before the seed are its fixed PKCS #8 header. */
+const publicKeyOf = (seed) => createPublicKey(createPrivateKey({ key: Buffer.from(`302e020100300506032b657004220420${seed}`, 'hex'), format: 'der', type: 'pkcs8' }))
+  .export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
 
 const within = (promise, ms, what) => {
   let timer;
@@ -97,6 +102,7 @@ async function walk(guide) {
       proxy.over.then((status) => reject(new Error(`\`${command}\` ended with ${status}\n${out}${errors}`)));
     });
     await within(ready, 20_000, `\`${command}\` did not name its key`);
+    if (env.AGA_GATEWAY_KEY_FILE) assert.equal(key, publicKeyOf(readFileSync(join(dir, env.AGA_GATEWAY_KEY_FILE), 'utf8')), 'the proxy signs with another key than its file gives');
     ran++;
     return out;
   };
@@ -113,7 +119,7 @@ async function walk(guide) {
       printed = '';
       for (const command of body.trim().split('\n')) {
         if (command.startsWith('npm install ')) {
-          installed = command.split(' ').slice(2).sort();
+          installed.push(...command.split(' ').slice(2));
         } else if (command.includes('gateway.seed') && command.startsWith('node ')) {
           makeSeed(command);
         } else if (command.startsWith('export ')) {
@@ -124,7 +130,7 @@ async function walk(guide) {
       const reported = /\((\d+) receipts/.exec(printed)?.[1];
       if (reported) assert.equal(/The export reports (\d+) receipts/.exec(section)?.[1], reported, `the guide names another number of receipts than ${reported}`);
     }
-    assert.deepEqual(installed, PACKAGES, 'the guide installs other packages than those of this repository');
+    assert.deepEqual(installed.sort(), PACKAGES, 'the guide installs other packages than those of this repository');
     // The commands inside the sentences: the other verifier, which has to take the key too, and the end.
     for (const command of [...section.matchAll(/`(npx [^`]+)`/g)].map((m) => m[1])) {
       const said = run(command);
@@ -148,6 +154,7 @@ for (const [name, from, to, report] of [
   ['an answer that the proxy does not give', 'Tool denied: tool not in allowlist', 'Tool denied: tool denied by denylist', /the guide quotes/],
   ['a policy that permits the second tool too', '"max_calls_per_minute": 30 }', '"max_calls_per_minute": 30 },\n    "delete_note": { "name": "delete_note", "allowed": true, "max_calls_per_minute": 30 }', /and the commands print\n[^]*"text":"deleted"/],
   ['a package that is not installed', ' @attested-intelligence/aga-verify\nnode -e', '\nnode -e', /installs other packages/],
+  ['one package more, on a line of its own', 'npm install @', 'npm install another-package\nnpm install @', /installs other packages/],
   ['one seed for every reader', "require('node:crypto').randomBytes(32).toString('hex')", "'5e'.repeat(32)", /the same seed twice/],
   ['a seed written over another', ", flag: 'wx'", '', /over an existing file/],
   ['a check without the key', ' --pin PUBLIC_KEY', '', /checks without the key/],
@@ -162,6 +169,10 @@ for (const [name, from, to, report] of [
     await assert.rejects(walk(GUIDE.slice(0, at) + to + GUIDE.slice(at + from.length)), report);
   });
 }
+
+test('control: the key of a seed is the one that RFC 8032 gives (section 7.1, test 1)', () => {
+  assert.equal(publicKeyOf('9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60'), 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a');
+});
 
 test('control: a seed that other accounts can read is reported', { skip: process.platform === 'win32' && 'Windows has no such mode' }, async () => {
   const open = GUIDE.replace('mode: 0o600, ', 'mode: 0o644, ');

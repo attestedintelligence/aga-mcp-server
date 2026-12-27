@@ -198,11 +198,15 @@ program
   .description('Stop the running proxy')
   .action(async () => {
     const pidFile = getPidFile();
-    if (!fs.existsSync(pidFile)) {
+    let held: string;
+    try {
+      held = fs.readFileSync(pidFile, 'utf-8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       console.log('No running proxy found');
       return;
     }
-    const pid = parsePidFile(fs.readFileSync(pidFile, 'utf-8'));
+    const pid = parsePidFile(held);
     if (pid === null) {
       console.log('The PID file does not hold a valid process id; nothing was signalled. Remove it by hand: ' + pidFile);
       process.exitCode = 1;
@@ -211,11 +215,15 @@ program
     try {
       process.kill(pid, 'SIGTERM');
       console.log(`Sent SIGTERM to proxy (PID ${pid})`);
-      fs.rmSync(pidFile, { force: true }); // the proxy may have removed it first
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+        console.log(`The proxy (PID ${pid}) was not stopped, and its PID file stays: ${(error as Error).message}`);
+        process.exitCode = 1;
+        return;
+      }
       console.log('Proxy process not found, cleaning up PID file');
-      fs.rmSync(pidFile, { force: true });
     }
+    fs.rmSync(pidFile, { force: true }); // the proxy may have removed it first
   });
 
 // ── status ───────────────────────────────────────────────────
@@ -234,8 +242,10 @@ program
           if (pid === null) throw new Error('invalid pid file');
           process.kill(pid, 0); // Check if alive
           console.log(JSON.stringify({ running: true, pid }, null, 2));
-        } catch {
-          console.log(JSON.stringify({ running: false, stale_pid: pid }, null, 2));
+        } catch (error) {
+          // As in stop: only ESRCH says that the process is gone. One that may not be signalled is there.
+          const there = pid !== null && (error as NodeJS.ErrnoException).code !== 'ESRCH';
+          console.log(JSON.stringify(there ? { running: true, pid } : { running: false, stale_pid: pid }, null, 2));
         }
       } else {
         console.log(JSON.stringify({ running: false }, null, 2));

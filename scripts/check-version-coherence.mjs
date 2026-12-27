@@ -195,7 +195,7 @@ if (target.endsWith('.tgz')) {
       text.split('\n').forEach((l, i) => {
         const at = `${target}:${path}:${i + 1}`;
         if (l.includes('YYYY-MM-DD')) problems.push(`${at}: the release date is still the placeholder YYYY-MM-DD`);
-        const open = /\[\[[^\]]*\]\]/.exec(l);
+        const open = /\[\[.*?\]\]/.exec(l);
         if (open) problems.push(`${at}: ${open[0]} is a placeholder that nobody has filled`);
         // "(released" in any case, with or without what follows (a fill that left "(released)" or
         // wrote "(Released ...)" is still read); a version is the whole dotted number, not the tail

@@ -29,8 +29,14 @@ const ROWS = [
   ["`aga-proxy export` from a second process", "15 seconds and 32 MiB", { "src/proxy/control.ts": ["}, 15_000);", "const limit = 32 * 1024 * 1024;"] }],
 ];
 
+/** What the numbers above are handed to: the timer and the counter that apply them. */
+const APPLIED = [
+  ["src/proxy/stdio-bridge.ts", "const timer=setTimeout(()=>fail(new Error('Downstream response deadline exceeded')),timeoutMs);"],
+  ["src/proxy/json-lines.ts", "if (this.bytes > this.maximum) throw new Error('Message exceeds byte limit');"],
+];
+
 /** The lines of a source that are no comment. */
-const code = (source) => source.split("\n").filter((line) => !/^\s*(\/\/|\/?\*)/.test(line)).join("\n");
+const code = (source) => source.replace(/^\s*\/\*[^]*?\*\//gm, "").split("\n").filter((line) => !/^\s*(\/\/|\/?\*)/.test(line)).join("\n");
 
 /** Everything in which the table, the source and ROWS differ. `text` gives a file's content. */
 function differences(text) {
@@ -48,6 +54,7 @@ function differences(text) {
       for (const line of lines) if (!code(text(file)).includes(line)) found.push(`${begins}: ${file} no longer has ${line}`);
     }
   });
+  for (const [file, line] of APPLIED) if (!code(text(file)).includes(line)) found.push(`${file} no longer has ${line}`);
   return found;
 }
 
@@ -60,6 +67,9 @@ const FAULTS = {
   "another number in the table": ["LIMITS.md", "| Agent connections | 64 |", "| Agent connections | 65 |"],
   "another number in the source": ["src/proxy/server.ts", "this.sockets.size >= 64", "this.sockets.size >= 32"],
   "the old line kept as a comment": ["src/sep/canonical.ts", /^(.*)const MAX_CANON_DEPTH = 100;/m, "// $&\n$1const MAX_CANON_DEPTH = 128;"],
+  "the old line kept in a longer comment": ["src/sep/canonical.ts", /^(.*)const MAX_CANON_DEPTH = 100;/m, "/*\n$&\n*/\n$1const MAX_CANON_DEPTH = 128;"],
+  "a timer that ignores its number": ["src/proxy/stdio-bridge.ts", "deadline exceeded')),timeoutMs)", "deadline exceeded')),10_000)"],
+  "a counter that halves its limit": ["src/proxy/json-lines.ts", "this.bytes > this.maximum", "this.bytes > this.maximum / 2"],
   "another constant": ["src/sep/canonical.ts", "MAX_CANON_DEPTH = 100", "MAX_CANON_DEPTH = 128"],
   "another file named": ["LIMITS.md", "| 100 levels | `src/sep/canonical.ts` |", "| 100 levels | `src/sep/hash.ts` |"],
   "a row gone": ["LIMITS.md", /\| Agent connections \|.*\n/, ""],
