@@ -146,7 +146,7 @@ test('docs/USING.md section 1: every command works, and prints what the guide qu
 
 for (const [name, from, to, report] of [
   ['an answer that the proxy does not give', 'Tool denied: tool not in allowlist', 'Tool denied: tool denied by denylist', /the guide quotes/],
-  ['a policy that permits the second tool too', '"mode": "allowlist"', '"mode": "denylist"', /the guide quotes\nAGA Governance Proxy started/],
+  ['a policy that permits the second tool too', '"max_calls_per_minute": 30 }', '"max_calls_per_minute": 30 },\n    "delete_note": { "name": "delete_note", "allowed": true, "max_calls_per_minute": 30 }', /and the commands print\n[^]*"text":"deleted"/],
   ['a package that is not installed', ' @attested-intelligence/aga-verify\nnode -e', '\nnode -e', /installs other packages/],
   ['one seed for every reader', "require('node:crypto').randomBytes(32).toString('hex')", "'5e'.repeat(32)", /the same seed twice/],
   ['a seed written over another', ", flag: 'wx'", '', /over an existing file/],

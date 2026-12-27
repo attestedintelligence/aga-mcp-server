@@ -9,6 +9,7 @@
  * With --release (the publication workflow passes it), a document in the tarball that still holds the
  * release-date placeholder is a failure: any line holding the letters YYYY-MM-DD, in whatever wording
  * ("(released YYYY-MM-DD)" is the one the documents use); the date is filled on the release day.
+ * So is a place still to be filled, which the documents write in double square brackets on one line.
  * Every "(released ...)", in any case and on one line, must then hold a real calendar date written
  * YYYY-MM-DD (not 2026-12-DD, TBD, 2026-02-30 or nothing), and every "<this package's version>
  * (released <date>)" must give the same date.
@@ -194,6 +195,8 @@ if (target.endsWith('.tgz')) {
       text.split('\n').forEach((l, i) => {
         const at = `${target}:${path}:${i + 1}`;
         if (l.includes('YYYY-MM-DD')) problems.push(`${at}: the release date is still the placeholder YYYY-MM-DD`);
+        const open = /\[\[[^\]]*\]\]/.exec(l);
+        if (open) problems.push(`${at}: ${open[0]} is a placeholder that nobody has filled`);
         // "(released" in any case, with or without what follows (a fill that left "(released)" or
         // wrote "(Released ...)" is still read); a version is the whole dotted number, not the tail
         // of a longer one (1.4.0.0 is not 4.0.0).

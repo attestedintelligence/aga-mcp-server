@@ -175,12 +175,15 @@ test('a packed tarball: clean passes, a planted literal fails, the peer is check
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+/** A document's text on the release day: the date and every place in double square brackets filled. */
+const onTheDay = (s, date = '2026-12-31') => s.replaceAll('YYYY-MM-DD', date).replace(/\[\[[^\]\n]*\]\]/g, '1');
+
 test('a packed tarball with --release: a release-date placeholder fails, a filled date passes', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'coherence-release-'));
   try {
     // The committed documents may hold placeholders until the release day: fill them, then plant one
     // line in another wording, so the failure can only come from the planted line.
-    const fill = (entries) => entries.map(([p, s]) => [p, s.replaceAll('YYYY-MM-DD', '2026-12-31')]);
+    const fill = (entries) => entries.map(([p, s]) => [p, onTheDay(s)]);
     const held = join(dir, 'held.tgz');
     const planted = fill(packOf('')).map(([p, s]) => [p, p === 'package/README.md' ? `${s}## Notes | YYYY-MM-DD\n` : s]);
     writeFileSync(held, tgz(planted));
@@ -194,6 +197,11 @@ test('a packed tarball with --release: a release-date placeholder fails, a fille
     assert.match(hits[0], new RegExp(`held\\.tgz:package/README\\.md:${line}: the release date is still the placeholder`));
     t.diagnostic(`exit ${r.status}; ${r.out.split('\n').filter((l) => l.includes('placeholder')).join(' | ').trim()}`);
     assert.equal(run(held, '--repo', ROOT).status, 0, 'without --release the placeholder is not checked');
+    const unfilled = join(dir, 'unfilled.tgz');
+    writeFileSync(unfilled, tgz(fill(packOf('')).map(([p, s]) => [p, p === 'package/README.md' ? `${s}It takes [[MEDIAN]] ms.\n` : s])));
+    r = run(unfilled, '--repo', ROOT, '--release');
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /package\/README\.md:\d+: \[\[MEDIAN\]\] is a placeholder that nobody has filled/);
     const dated = join(dir, 'dated.tgz');
     writeFileSync(dated, tgz(fill(packOf('## Notes (released 2026-12-31)'))));
     r = run(dated, '--repo', ROOT, '--release');
@@ -285,7 +293,7 @@ test('a packed tarball: the package changelog, long names, links and damaged arc
 
 test('--release: every "(released ...)" is a calendar date, and the package gives its own version one date', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'coherence-dates-'));
-  const fill = (entries, date = '2026-12-31') => entries.map(([p, s]) => [p, s.replaceAll('YYYY-MM-DD', date)]);
+  const fill = (entries, date = '2026-12-31') => entries.map(([p, s]) => [p, onTheDay(s, date)]);
   try {
     // Control: every placeholder filled with one real date passes.
     const good = join(dir, 'good.tgz');

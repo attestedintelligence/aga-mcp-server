@@ -13,7 +13,7 @@ const read = (file) => readFileSync(path.join(root, file), "utf8").replaceAll("\
 const ROWS = [
   ["A message, a stdio tool server's line, an HTTP reply", "8 MiB", {
     "src/proxy/server.ts": ["const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;", "new JsonLineFramer(MAX_MESSAGE_BYTES)", "if(bytes > MAX_MESSAGE_BYTES)throw"],
-    "src/proxy/stdio-bridge.ts": ["const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;", "new JsonLineFramer(MAX_MESSAGE_BYTES)"],
+    "src/proxy/stdio-bridge.ts": ["const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;", "private framer = new JsonLineFramer(MAX_MESSAGE_BYTES);", "this.framer = new JsonLineFramer(MAX_MESSAGE_BYTES);"],
   }],
   ["JSON values, and nesting, in a message to the proxy", "100,000 and 1024 levels", { "src/proxy/strict-json.ts": ["if (depth > 1024 || ++nodes > 100000) fail();"] }],
   ["Nesting in a bundle being verified", "1024 levels", {
@@ -23,7 +23,8 @@ const ROWS = [
   ["Nesting in call arguments", "100 levels", { "src/sep/canonical.ts": ["const MAX_CANON_DEPTH = 100;"] }],
   ["Agent connections", "64", { "src/proxy/server.ts": ["if (this.sockets.size >= 64) {"] }],
   ["Unanswered requests", "16 a connection, 128 in all", { "src/proxy/server.ts": ["if (active >= 16 || this.inFlight >= 128) {"] }],
-  ["Wait for a tool server's reply", "30 seconds", { "src/proxy/server.ts": ["this.bridge.send(parsed, 30_000, signal)", "AbortSignal.timeout(30_000)"] }],
+  // The same call stands twice, for tools/call and for the other methods: the indentation tells them apart.
+  ["Wait for a tool server's reply", "30 seconds", { "src/proxy/server.ts": ["\n        const response = await this.bridge.send(parsed, 30_000, signal);", "\n          const response = await this.bridge.send(parsed, 30_000, signal);", "AbortSignal.timeout(30_000)"] }],
   ["Agent connection without traffic", "60 seconds", { "src/proxy/server.ts": ["socket.setTimeout(60_000, "] }],
   ["`aga-proxy export` from a second process", "15 seconds and 32 MiB", { "src/proxy/control.ts": ["}, 15_000);", "const limit = 32 * 1024 * 1024;"] }],
 ];
@@ -55,6 +56,7 @@ test("each limit in LIMITS.md is the one the source sets", () => {
 });
 
 const FAULTS = {
+  "one of two equal lines changed": ["src/proxy/server.ts", "\n        const response = await this.bridge.send(parsed, 30_000", "\n        const response = await this.bridge.send(parsed, 10_000"],
   "another number in the table": ["LIMITS.md", "| Agent connections | 64 |", "| Agent connections | 65 |"],
   "another number in the source": ["src/proxy/server.ts", "this.sockets.size >= 64", "this.sockets.size >= 32"],
   "the old line kept as a comment": ["src/sep/canonical.ts", /^(.*)const MAX_CANON_DEPTH = 100;/m, "// $&\n$1const MAX_CANON_DEPTH = 128;"],

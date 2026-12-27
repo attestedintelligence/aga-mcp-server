@@ -454,7 +454,7 @@ test "$rc" = 1
 
 > The company has published no key transition statement: nothing that the old and the new key of one of its identities have both signed.
 
-The command covers this repository only, and finds such a statement by its words: no anchor statement in it speaks of a change of keys. The first line shows the pattern does match such a statement, so the loop's silence means something; release anchors added later keep the line true.
+The command covers this repository only, and finds such a statement by its words: no anchor statement in it speaks of a change of keys. The first `grep` shows that the pattern does match such a statement, so the loop's silence means something; release anchors added later keep the line true.
 
 ```sh
 P='key (transition|rotation|rollover|change)|(transition|rollover) statement|(old|new|next|previous|successor) key|identity (transition|rollover)'
