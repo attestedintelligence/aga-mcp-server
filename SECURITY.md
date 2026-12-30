@@ -1,76 +1,31 @@
-# Security Policy
+# Security
 
-## Reporting a Vulnerability
+## Report a vulnerability
 
-If you discover a security vulnerability in AGA, please report it privately through either channel:
+Please report it privately, in one of two ways:
 
-- **GitHub private vulnerability reporting:** on this repository, Security → Report a vulnerability (<https://github.com/attestedintelligence/aga-mcp-server/security/advisories/new>).
-- **Email:** [admin@attestedintelligence.com](mailto:admin@attestedintelligence.com), subject line `[SECURITY] AGA Vulnerability Report`.
+- On GitHub: [Report a vulnerability](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/new).
+- By email to [admin@attestedintelligence.com](mailto:admin@attestedintelligence.com), with `[SECURITY]` at the start of the subject.
 
-### What to Include
+Say what the problem is, how to reproduce it and what you think it allows. We aim to acknowledge new reports within a few business days. One person maintains this project, so there is no guaranteed date for a fix, and there is no bug bounty.
 
-- Description of the vulnerability
-- Steps to reproduce
-- Potential impact assessment
-- Suggested fix (if you have one)
+Please do not publish a vulnerability before a fix is released or 90 days have passed, whichever comes first.
 
-### Response Timeline
+## What to report
 
-- **Acknowledgment:** We aim to acknowledge new reports within a few business days (the same commitment as <https://attestedintelligence.com/security>)
-- **Initial assessment:** A rough timeline once we understand the issue
-- **Resolution:** We provide an update as scope and remediation become clear. No fixed resolution date or support SLA is promised.
+- Anything in this repository that lets someone forge, change or hide a record without being noticed, read a signing key, or get a call past the policy of `aga-proxy`.
+- A verifier that departs from [`SPEC.md`](SPEC.md), or two that answer differently on the same bundle and key. The Python reference verifier is the exception: `SPEC.md` does not hold it.
+- A problem in `aga-governance` on PyPI. Its source is not in this repository, but its advisories are published here.
 
-### Scope
+[`LIMITS.md`](LIMITS.md) lists what is already known. Report a problem in a dependency to its own maintainers, and tell us too if it affects these packages. For the website attestedintelligence.com, use the email address.
 
-This policy covers:
+## Supported versions
 
-- The AGA reference implementation (`src/`, `independent-verifier/`)
-- The MCP server (`@attested-intelligence/aga-mcp-server` on npm)
-- The standalone verifier (`@attested-intelligence/aga-verify` on npm, built from `independent-verifier/`)
-- The Python SDK (`aga-governance` on PyPI). Its source is not in this repository, but its advisories are published here.
-- Cryptographic operations (signing, verification, hash computation, chain integrity)
-- Evidence Bundle generation and verification
-
-### Out of Scope
-
-- The attestedintelligence.com website (report separately to the same email)
-- Third-party dependencies (report to the upstream maintainer, but let us know)
-- Social engineering or phishing attacks
-
-### Cryptographic Considerations
-
-AGA relies on Ed25519 signatures, ML-DSA-65 (FIPS 204) signatures in the composite suite ML-DSA-65+Ed25519-SHA256-JCS, SHA-256 hashing, BLAKE2b-256 fingerprinting, and Merkle tree commitments; where the composite suite is used is set out in the statement below. If you identify a weakness in how these primitives are applied (not the primitives themselves), that is a valid report.
-
-Key areas of concern:
-
-- Sealed hash computation correctness
-- Receipt chain integrity (hash linking)
-- Merkle checkpoint verification
-- Signing-key handling and separation between the gateway, agent and upstream
-- Evidence Bundle tamper detection (a bundle does not prove non-omission; see `LIMITS.md`)
-- A verifier that departs from `SPEC.md`, or two verifiers in this repository that reach different verdicts on the same bundle and pin
-
-### Verifier versions and the verification rule
-
-[`SPEC.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/SPEC.md) defines how a verifier decides: the order of its checks, the two suites (Ed25519-SHA256-JCS and ML-DSA-65+Ed25519-SHA256-JCS), what a pin is, and the exit codes. The first versions that apply it:
-
-- `@attested-intelligence/aga-mcp-server`: 4.0.0 (released 2026-12-08).
-- `@attested-intelligence/aga-verify`: 3.0.0 (released 2026-12-08).
-- The reference verifiers in `aga-receipt-spec/verify/`, from the commit on this repository's main branch that brings the rule's implementation: `verify-sep.mjs`, `verify.go` (which needs Go 1.27 or later to build) and `v2/verify-v2.go`.
-
-aga-verify and `verify-sep.mjs` verify ML-DSA-65 through `node:crypto`, which has it from Node.js 24.6.0. On an older Node.js they return UNSUPPORTED_PROFILE (exit 3) for an otherwise well-formed bundle in the hybrid suite, and never VERIFIED for any such bundle. Earlier versions do not apply the rule; [`fixtures/negative/FIRST-RUN.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/8149781ade093bdf660e144479d4f4383d8d37e7/fixtures/negative/FIRST-RUN.md) records how each verifier in this repository differed from it before the change.
-
-### Disclosure
-
-We follow coordinated disclosure. Please do not publicly disclose vulnerabilities until we have released a fix or 90 days have elapsed, whichever comes first.
-
-We do not currently operate a bug bounty program.
+The newest release of `@attested-intelligence/aga-mcp-server` and of `@attested-intelligence/aga-verify`. Fixes come in new releases. Versions of aga-mcp-server before 4.0.0 and of aga-verify before 3.0.0 accept some bundles that `SPEC.md` refuses. The [advisories](https://github.com/attestedintelligence/aga-mcp-server/security/advisories) and the changelogs ([aga-mcp-server](https://github.com/attestedintelligence/aga-mcp-server/blob/main/CHANGELOG.md), [aga-verify](https://github.com/attestedintelligence/aga-mcp-server/blob/main/independent-verifier/CHANGELOG.md)) describe them. Do not use `aga-proxy verify` of aga-mcp-server 2.1.0 to 2.2.2: it takes no expected key, so it accepts a bundle that anyone signed with a key of their own.
 
 ## What signs what: statement of 2026-12-27
 
-This statement replaces the one of 2026-12-05, which described earlier releases and named them by number. It types no release number: `package.json` and `independent-verifier/package.json` hold the numbers, so a new number alone makes no line false. The `claims` workflow checks, on every pull request and every push to `main`, what a clone of this repository decides; the `monitor` and `anchoring` workflows check on a schedule what depends on a registry, a running service or another party's server; and [`CLAIMS.md`](CLAIMS.md) says for each line which of them checks it.
-
-Lines keep their identifiers. S22 described work that is now released: S12 states what aga-verify does, and S22 what the library of aga-mcp-server does. S23 said that the two commands of aga-mcp-server and the reference gateway would keep their default signature until the verifiers named in S22 were released; those are released, all three still sign with `Ed25519-SHA256-JCS` (S4 and S6), and S23 is withdrawn. S3 said that S24, S25 and S26 described work that was intended and not released. They now say what is not provided, and S3 is withdrawn. S18 was withdrawn on 2026-12-06: it named the key types of the TLS certificates of attestedintelligence.com, verifybundle.com and the reference gateway's host; the hosting providers that serve those names obtain and renew the certificates from certificate authorities, verifybundle.com was served with two certificates of different key types on 2026-12-06, and the key type of a TLS certificate plays no part in verifying an evidence bundle.
+Each line ends with an identifier. Missing numbers belong to lines that were withdrawn.
 
 <!-- statement:begin -->
 
@@ -117,7 +72,3 @@ Lines keep their identifiers. S22 described work that is now released: S12 state
 - The company has published no key transition statement: nothing that the old and the new key of one of its identities have both signed. [S26]
 
 <!-- statement:end -->
-
----
-
-Attested Intelligence Holdings LLC

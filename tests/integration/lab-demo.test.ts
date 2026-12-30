@@ -1,9 +1,9 @@
 /**
- * Full lifecycle integration test of the lab demo scenario.
+ * Integration test of the full lifecycle, step by step.
  *
  * Phase 1: Attestation and Identity Binding
  * Phase 2: Authorized Operation (clean measurements with receipts)
- * Phase 3: Simulated Prompt Injection → Drift → Quarantine
+ * Phase 3: Changed content → Drift → Quarantine
  * Phase 3b: Mid-Session Revocation
  * Phase 4: Offline Audit via Evidence Bundle
  */
@@ -19,14 +19,14 @@ import { createGenesisEvent, appendEvent, verifyChainIntegrity } from '../../src
 // legacy continuity bundle/checkpoint imports removed (P4)
 import { initQuarantine, captureInput, releaseQuarantine } from '../../src/core/quarantine.js';
 
-describe('Lab Demo - Full AGA Lifecycle', () => {
+describe('Full AGA lifecycle', () => {
   const issuerKP = generateKeyPair();
   const portalKP = generateKeyPair();
   const chainKP = generateKeyPair();
   const enc = new TextEncoder();
 
-  const agentCode = 'def monitor(): return sensors.read_all()';
-  const agentMeta = { filename: 'scada_agent.py', version: '2.1.0', author: 'engineering' };
+  const agentCode = 'example agent, version 1';
+  const agentMeta = { filename: 'agent.py', version: '1.0.0', author: 'example' };
 
   it('Phase 1: Attestation and Identity Binding', () => {
     const subId = computeSubjectIdFromString(agentCode, agentMeta);
@@ -35,13 +35,13 @@ describe('Lab Demo - Full AGA Lifecycle', () => {
 
     const att = performAttestation({
       subject_identifier: subId,
-      policy_reference: sha256Str('scada-policy-v2'),
+      policy_reference: sha256Str('example-policy'),
       evidence_items: [{ label: 'code_review', content: 'Approved 2026-03-04' }],
     });
     expect(att.success).toBe(true);
 
     const artifact = generateArtifact({
-      subject_identifier: subId, policy_reference: sha256Str('scada-policy-v2'), policy_version: 2,
+      subject_identifier: subId, policy_reference: sha256Str('example-policy'), policy_version: 2,
       sealed_hash: att.sealed_hash!, seal_salt: att.seal_salt!,
       enforcement_parameters: {
         measurement_cadence_ms: 100, ttl_seconds: 3600,
@@ -58,11 +58,11 @@ describe('Lab Demo - Full AGA Lifecycle', () => {
   it('Phase 2-4: Full lifecycle with receipts on every measurement', () => {
     const subId = computeSubjectIdFromString(agentCode, agentMeta);
     const att = performAttestation({
-      subject_identifier: subId, policy_reference: sha256Str('scada-policy-v2'),
+      subject_identifier: subId, policy_reference: sha256Str('example-policy'),
       evidence_items: [{ label: 'review', content: 'ok' }],
     });
     const artifact = generateArtifact({
-      subject_identifier: subId, policy_reference: sha256Str('scada-policy-v2'), policy_version: 2,
+      subject_identifier: subId, policy_reference: sha256Str('example-policy'), policy_version: 2,
       sealed_hash: att.sealed_hash!, seal_salt: att.seal_salt!,
       enforcement_parameters: {
         measurement_cadence_ms: 100, ttl_seconds: 3600,
@@ -105,19 +105,18 @@ describe('Lab Demo - Full AGA Lifecycle', () => {
       measurementType: 'EXECUTABLE_IMAGE', seq: 2, prevLeaf: null, portalKP,
     });
 
-    // ── Phase 3: Simulated Attack ──────────────────────────────
-    const injectedCode = 'def monitor(): return attacker.exfiltrate(sensors.read_all())';
-    const m3 = portal.measure(enc.encode(injectedCode), agentMeta);
+    // ── Phase 3: Changed content ──────────────────────────────
+    const m3 = portal.measure(enc.encode('example agent, changed'), agentMeta);
     expect(m3.match).toBe(false);
     expect(portal.state).toBe('DRIFT_DETECTED');
 
     portal.enforce('QUARANTINE');
     expect(portal.state).toBe('PHANTOM_QUARANTINE');
 
-    // Phantom execution: capture attacker inputs
+    // Capture inputs while in quarantine
     const q = initQuarantine();
-    captureInput(q, 'attacker_command', 'exfiltrate /etc/passwd');
-    captureInput(q, 'attacker_command', 'modify sensor_calibration');
+    captureInput(q, 'command', 'first');
+    captureInput(q, 'command', 'second');
     expect(q.inputs_captured).toBe(2);
     expect(q.outputs_severed).toBe(true);
 
@@ -125,7 +124,7 @@ describe('Lab Demo - Full AGA Lifecycle', () => {
       subjectId: subId, artifactRef: artRef,
       currentHash: `${m3.currentBytesHash}||${m3.currentMetaHash}`,
       sealedHash: `${m3.expectedBytesHash}||${m3.expectedMetaHash}`,
-      driftDetected: true, driftDescription: 'Agent binary modified - prompt injection',
+      driftDetected: true, driftDescription: 'content changed',
       action: 'QUARANTINE', measurementType: 'EXECUTABLE_IMAGE',
       seq: 3, prevLeaf: null, portalKP,
     });
@@ -147,7 +146,7 @@ describe('Lab Demo - Full AGA Lifecycle', () => {
     const e4 = appendEvent('INTERACTION_RECEIPT', r3, e3, chainKP);  // drift
     const e5 = appendEvent('REVOCATION', {
       artifact_sealed_hash: artifact.sealed_hash,
-      reason: 'Compromise detected', revoked_by: pkToHex(issuerKP.publicKey),
+      reason: 'content changed', revoked_by: pkToHex(issuerKP.publicKey),
     }, e4, chainKP);
 
     const chain = [genesis, e1, e2, e3, e4, e5];

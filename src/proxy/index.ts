@@ -217,7 +217,7 @@ program
       console.log(`Sent SIGTERM to proxy (PID ${pid})`);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
-        console.log(`The proxy (PID ${pid}) was not stopped, and its PID file stays: ${(error as Error).message}`);
+        console.log(`Process ${pid} could not be signalled, and the PID file stays: ${(error as Error).message}`);
         process.exitCode = 1;
         return;
       }
@@ -235,20 +235,23 @@ program
     if (proxy) {
       console.log(JSON.stringify(proxy.getStatus(), null, 2));
     } else {
-      const pidFile = getPidFile();
-      if (fs.existsSync(pidFile)) {
-        const pid = parsePidFile(fs.readFileSync(pidFile, 'utf-8'));
-        try {
-          if (pid === null) throw new Error('invalid pid file');
-          process.kill(pid, 0); // Check if alive
-          console.log(JSON.stringify({ running: true, pid }, null, 2));
-        } catch (error) {
-          // As in stop: only ESRCH says that the process is gone. One that may not be signalled is there.
-          const there = pid !== null && (error as NodeJS.ErrnoException).code !== 'ESRCH';
-          console.log(JSON.stringify(there ? { running: true, pid } : { running: false, stale_pid: pid }, null, 2));
-        }
-      } else {
+      let held: string;
+      try {
+        held = fs.readFileSync(getPidFile(), 'utf-8'); // as in stop: the proxy may remove it at any moment
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         console.log(JSON.stringify({ running: false }, null, 2));
+        return;
+      }
+      const pid = parsePidFile(held);
+      try {
+        if (pid === null) throw new Error('invalid pid file');
+        process.kill(pid, 0); // Check if alive
+        console.log(JSON.stringify({ running: true, pid }, null, 2));
+      } catch (error) {
+        // As in stop: only ESRCH says that the process is gone. One that may not be signalled is there.
+        const there = pid !== null && (error as NodeJS.ErrnoException).code !== 'ESRCH';
+        console.log(JSON.stringify(there ? { running: true, pid } : { running: false, stale_pid: pid }, null, 2));
       }
     }
   });

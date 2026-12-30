@@ -1,11 +1,9 @@
 /**
- * Project a scenario's continuity-chain governance decisions into a canonical SEP evidence
- * bundle via src/sep — so the public demo artifacts conform to CANONICAL_CONSTRUCTION_v2.md
- * and verify under aga-verify / verify-sep.mjs. Faithful projection of the SAME decisions:
- * a clean measurement -> PERMITTED, a drift detection -> DENIED.
+ * Turns a scenario's receipts into an evidence bundle through src/sep: a measurement without drift becomes a
+ * PERMITTED receipt, one with drift a DENIED receipt.
  */
-import { SepGateway, signerFromSeed, type SepBundle } from '../src/sep/index.js';
-import type { SignedReceipt } from '../src/core/types.js';
+import { SepGateway, signerFromSeed, type SepBundle } from '../../src/sep/index.js';
+import type { SignedReceipt } from '../../src/core/types.js';
 
 export function projectSepBundle(gatewayId: string, seed: Uint8Array, receipts: SignedReceipt[]): SepBundle {
   const gw = new SepGateway({ gatewayId, signer: signerFromSeed(seed) });

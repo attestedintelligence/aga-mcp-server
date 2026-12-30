@@ -1,7 +1,7 @@
 {
   "name": "@attested-intelligence/aga-verify",
   "version": "3.0.0",
-  "description": "Standalone offline verifier for canonical AGA SEP Evidence Bundles (Ed25519 + SHA-256, and ML-DSA-65 on Node.js 24.6.0 or later, via Node's built-in crypto; zero AGA imports, zero third-party deps; producer-independent).",
+  "description": "Checks signed, hash-chained records of what an AI agent was allowed to do, offline. One source file, no dependencies. Attested Governance Artifacts (AGA).",
   "type": "module",
   "license": "MIT",
   "author": "Attested Intelligence Holdings LLC",

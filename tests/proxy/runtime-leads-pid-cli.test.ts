@@ -80,7 +80,7 @@ describe('PF-17 d: stop and status read the PID file strictly', () => {
     expect(r.code).toBe(1);
     expect(signals()).toEqual(['12345 SIGTERM']);
     expect(fs.readFileSync(pidFile, 'utf8')).toBe('12345');
-    expect(r.stdout).toContain('was not stopped');
+    expect(r.stdout).toContain('Process 12345 could not be signalled, and the PID file stays');
   });
 
   it('control: stop removes the PID file of a process that is gone, and exits 0', async () => {
@@ -102,6 +102,14 @@ describe('PF-17 d: stop and status read the PID file strictly', () => {
     fs.writeFileSync(pidFile, '12345');
     const r = await runCli(['status'], home, code);
     expect(JSON.parse(r.stdout)).toEqual(report);
+  });
+
+  it.each(['stop', 'status'])('%s fails, and reports nothing, when the PID file is there and cannot be read', async (command) => {
+    fs.mkdirSync(pidFile); // a folder of that name exists and is no file to read
+    const r = await runCli([command], home);
+    expect(r.code).not.toBe(0);
+    expect(r.stdout).toBe('');
+    expect(signals()).toEqual([]);
   });
 
   it('control: with no PID file, status reports the proxy as not running', async () => {

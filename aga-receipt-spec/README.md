@@ -10,4 +10,4 @@ The reference verifiers, test vectors and JSON Schema for AGA evidence bundles. 
 
 After a change in this folder run `node scripts/receipt-spec-pins.mjs --write` and commit both: CI compares each file with its hash.
 
-This folder is licensed under [Apache-2.0](LICENSE), and so is [SPEC.md](../SPEC.md). The rest of the repository is under the MIT licence.
+This folder is licensed under [Apache-2.0](LICENSE), and so is [SPEC.md](../SPEC.md). The rest of the repository is under the MIT license.

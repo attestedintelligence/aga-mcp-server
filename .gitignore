@@ -1,56 +1,28 @@
+# Secrets
 .env*
-dist/
-dist-standalone/
-node_modules/
-*.exe
 *.key
 *.pem
-.DS_Store
-Thumbs.db
-coverage/
-*.log
-AUDIT.md
-AUDIT_RESULT.md
-ACCEPTANCE_RESULT.md
-CLAUDE.md
-AGA_MCP_SERVER_SPEC.md
-AGA_STANDALONE_V2_TECHNICAL_PAPER.md
-pre-push-audit.sh
-aga-evidence/
-standalone-v1-backup/
-*.db
-*.sqlite
-sea-prep.blob
-sea-config.json
 
-# Python bytecode (some pre-existing files are tracked; pattern prevents new adds)
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
 __pycache__/
 *.pyc
-
-# npm pack outputs
+*.exe
 *.tgz
 
-# Temp / scratch artifacts
+# Output of local runs
+*.log
+*.db
+*.sqlite
 _tmp_*
-_tmp_*.*
-_nc-*
-
-# Scratch evidence / bundle captures at repo root — runtime output, never source (keep out of git + tarball)
-/live-bundle.json
+/*-out/
 /*bundle*.json
 /evidence.json
 /*.local.json
 
-# Internal harness documents (one pre-existing is tracked)
-AGA_*_HARNESS.md
-
-# Website and internal audits
-WEBSITE_*_AUDIT.md
-VERIFIED_STATS.json
-
-# Sprint output directories (preship-out/ is tracked; keep explicit)
-finalization-out/
-followup-out/
-s-tier-out/
-audit-out/
-aga-website-preview/
+# Editors, tools and systems
+CLAUDE.md
+.DS_Store
+Thumbs.db

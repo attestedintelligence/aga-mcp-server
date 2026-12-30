@@ -41,7 +41,7 @@ The [workflow](../.github/workflows/negative-corpus.yml) runs this on Node.js 22
 - `cli-matrix.mjs`: no argument list with a tampered bundle may exit 0.
 - `jcs-check.test.mjs`: planted faults in the canonical form must be caught.
 - `schema.test.mjs`: the JSON Schema in `aga-receipt-spec/schema/` must pass every bundle that verifies and refuse the others, except those that the test names because a schema cannot see their fault. Planted faults must be found.
-- `cleanroom/run.mjs`: a verifier written from SPEC.md, before its writer had seen another verifier or an expected result, must give every expected result, and a copy with a planted fault must be reported.
+- `cleanroom/run.mjs`: a verifier that an AI model wrote from the text of SPEC.md, before it had seen another verifier or an expected result, must give every expected result, and a copy with a planted fault must be reported.
 
 **Mutation** shows what the vectors can detect:
 
@@ -68,7 +68,7 @@ Both need a command named `python`, the first with the `cryptography` package. T
 
 [`aga_evidence_bundle_vectors.json`](../aga-receipt-spec/vectors/aga_evidence_bundle_vectors.json) holds valid S1 bundles of 1, 3 and 5 receipts. Each Merkle root was computed twice: by the program that writes the file, and by a formula written out by hand for that size. Keep to that rule when a vector changes: an expected root is confirmed by a second computation, never copied from the program under test.
 
-The [README](cross-stack/README.md) there is kept byte for byte because its hash is time-stamped in [anchors/0002](../anchors/0002/), so parts of it are out of date. SPEC.md decides where the two differ, and does not hold Python. The "six verifiers" are the six configurations. No outside party made the "independent" re-audits it mentions, or has reviewed the verifiers.
+The [README](cross-stack/README.md) there is kept byte for byte because its hash is time-stamped in [anchors/0002](../anchors/0002/), so parts of it are out of date. The report that it links to is kept [at commit 8149781](https://github.com/attestedintelligence/aga-mcp-server/blob/8149781ade093bdf660e144479d4f4383d8d37e7/docs/qualification/published-verifier-bytes-20261003.md). SPEC.md decides where the two differ, and does not hold Python. The "six verifiers" are the six configurations. No outside party made the "independent" re-audits it mentions, or has reviewed the verifiers.
 
 ## kat: known answers for the signature libraries
 
@@ -95,7 +95,7 @@ A floor is the number of cases that the library can be asked, counted from the f
 - Ed25519, in `node:crypto` and Go `crypto/ed25519`: 181, or 210 cases less 29 for which either answer is acceptable.
 - `node:crypto` is tested for verifying only. The two verifiers in the table make no key and no signature with it. The runtime signs S1 with it, which no vector here tests.
 - Wycheproof seeds: 39 of 42 have the right length.
-- Signing from seeds: 101 valid cases. 83 give a message, 17 a hash of it made beforehand (external mu), 1 a fixed randomiser. CIRCL has a call for the first kind, Go for the first two.
+- Signing from seeds: 101 valid cases. 83 give a message, 17 a hash of it made beforehand (external mu), 1 a fixed randomizer. CIRCL has a call for the first kind, Go for the first two.
 - Expanded keys: 73 valid cases. CIRCL has a call for 62. Go takes no expanded key, which ACVP's signing cases also need.
 - Signing inputs that Wycheproof marks invalid are printed, not judged.
 

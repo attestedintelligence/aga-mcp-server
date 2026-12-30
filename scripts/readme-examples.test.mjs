@@ -3,7 +3,8 @@
 // and npx are never started.
 //
 // How README.md is read:
-//   - A `sh` block holds commands, one on a line. Four kinds are known, and any other is a failure:
+//   - A `sh` block holds commands, one on a line. Five kinds are known, and any other is a failure:
+//       npm init -y                 not run. The project folder is new and empty.
 //       npm install <package> ...   not run. Each name must be a package of this repository. The
 //                                   package is then put into a new project folder from this checkout:
 //                                   aga-verify as a copy of the files its package.json ships,
@@ -93,6 +94,7 @@ function node(project, args) {
  */
 function execute(project, command, script) {
   let m;
+  if (command === 'npm init -y') return null;
   if ((m = /^npm install((?: \S+)+)$/.exec(command))) {
     const names = m[1].trim().split(' ');
     const unknown = names.filter((name) => !PACKAGES.has(name));
