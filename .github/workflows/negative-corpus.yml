@@ -72,6 +72,11 @@ jobs:
           # A 32-bit build, where int has 32 bits.
           (cd aga-receipt-spec/verify && GOARCH=386 go test verify.go verify_test.go)
           (cd aga-receipt-spec/verify/v2 && GOARCH=386 go test ./...)
+      - name: Six canonicalizers against RFC 8785, on its examples and made inputs, with planted faults that must fail
+        run: |
+          set -euo pipefail
+          # The test names the inputs that each may refuse. The Python reference verifier is not among the six.
+          node --test fixtures/negative/jcs-check.test.mjs
       - name: The committed vectors equal a fresh generation
         run: |
           set -euo pipefail
