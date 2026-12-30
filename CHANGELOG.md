@@ -35,7 +35,7 @@ The verifiers now follow one written rule, `VERIFICATION_RULE.md` (now `SPEC.md`
 
 - A bundle that repeats a member name in any object is FAILED ([GHSA-v8gx-67h7-wgrc](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-v8gx-67h7-wgrc)).
 - The unsigned envelope, metadata and Merkle proofs must have exactly the members and types of the format ([GHSA-wq35-3p83-q33r](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-wq35-3p83-q33r)).
-- Every signed member has one type, and the envelope, the receipts and the checkpoint must name the same signature suite ([GHSA-v33q-mp2c-542m](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-v33q-mp2c-542m)).
+- The type of every signed member is checked, and the envelope, the receipts and the checkpoint must name the same signature suite ([GHSA-v33q-mp2c-542m](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-v33q-mp2c-542m)).
 - Each Merkle proof, and the root, must be those of the one tree that the format defines ([GHSA-g38c-mpqv-4h33](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-g38c-mpqv-4h33)).
 - A bundle file that is not valid UTF-8 is FAILED ([GHSA-9mr2-f5wx-gxrv](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-9mr2-f5wx-gxrv)).
 - `aga-proxy verify` with a help or version option after the bundle is a usage error, exit 2. It exited 0 whatever the bundle ([GHSA-jf58-jh72-p37c](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-jf58-jh72-p37c)).

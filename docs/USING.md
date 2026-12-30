@@ -62,7 +62,7 @@ Policy mode: allowlist
 Signing gateway key PUBLIC_KEY (persisted via AGA_GATEWAY_KEY_FILE)
 ```
 
-`PUBLIC_KEY` stands for your public key, 64 characters. Keep it. If the line says `ephemeral`, your seed was not used: see section 4.
+`PUBLIC_KEY` stands for your public key, 64 characters. Keep it. If the line says `ephemeral`, or names `AGA_GATEWAY_KEY` without `_FILE`, your seed was not used: see section 4.
 
 ### Make two calls
 
@@ -74,7 +74,7 @@ import { connect } from 'node:net';
 const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: process.argv[2] } };
 const proxy = connect(18800, '127.0.0.1');
 proxy.write(JSON.stringify(call) + '\n');
-proxy.once('data', (reply) => { process.stdout.write(reply); proxy.end(); });
+proxy.on('data', (part) => { process.stdout.write(part); if (part.includes('\n')) proxy.end(); });
 ```
 
 In the second terminal:
@@ -109,7 +109,7 @@ suite class: classical; key trust: pinned; time evidence: signer clock; continui
 
 ### Stop
 
-Press Ctrl+C in the first terminal, or run `npx -p @attested-intelligence/aga-mcp-server aga-proxy stop`. Neither exports: receipts not yet exported are lost.
+Press Ctrl+C in the first terminal, or run `npx -p @attested-intelligence/aga-mcp-server aga-proxy stop`. Neither exports: receipts not yet exported are lost. `stop` signals the process whose number is in `~/.aga-proxy/proxy.pid`. After a crash that can be another program, so look first.
 
 Then use your own tool server and policy. `call.mjs` sends no arguments, and no `initialize` request, which MCP puts first, so a real tool server may refuse its calls. First try them with made-up data: who can reach each port, a denied call, an export, a restart, and checks with a wrong key and of a changed bundle, which must fail.
 
@@ -195,7 +195,7 @@ An unknown, missing or wrong member stops the start. The SHA-256 of the policy's
 - `standard` is an allowlist of ten generic example names, such as `filesystem_read` and `web_search`, each with a limit of 5 to 30 calls a minute, and two with denied patterns. It denies every other tool, so name your own tools in a policy file.
 - `restrictive` has three of those names, with lower limits, and permits `filesystem_read` only for a `path` under `/home`.
 
-An unknown profile gives exit status 2.
+Without `--policy`, an unknown profile gives exit status 2.
 
 ### Exports and files
 

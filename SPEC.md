@@ -13,7 +13,7 @@ What sections 2 to 6 say of a bundle and of a verifier is required, with or with
 - **Envelope**: the bundle's top-level JSON object. Its members are not signed.
 - **Gateway**: the program that signs.
 - **Suite**: the signature construction, named in the member `algorithm`.
-- **Pin**: a public key that the relying party obtained independently and gives the verifier, so that the verifier also checks who signed.
+- **Pin**: a public key that the relying party obtained independently and gives the verifier, so that the verifier also checks that this key signed. Who holds the key is for the relying party to know.
 - **Verdict**: VERIFIED, FAILED or UNSUPPORTED_PROFILE. FAILED has a reason: `malformed`, `policy` or `verification`.
 - **Hex**: lowercase hexadecimal, two characters for each byte, in byte order. "64 hex" means exactly 64 characters from `0-9a-f`; uppercase is never accepted. Every hash is SHA-256 (FIPS 180-4), written as 64 hex.
 - **Integer**: a JSON number, read as the IEEE 754 double nearest to its text (of two equally near, the one whose last bit is 0), that has no fraction and lies from -9007199254740991 to 9007199254740991 (2^53 - 1). So `2`, `2.0` and `2e0` are the integer 2, and `1.5`, `9007199254740992` and `1e400` are not integers.
@@ -68,7 +68,7 @@ No Unicode normalization is applied: composed and decomposed forms of the same t
 
 ### 3.3 The receipt
 
-A receipt is a JSON object with exactly fifteen members. Nine are strings, which may be empty: `receipt_id`, the gateway's identifier for the receipt; `algorithm`, the suite identifier; `method`, the protocol method of the request, for example `tools/call`; `tool_name`, the tool that was called; `reason`, the gateway's reason; `policy_reference`, the gateway's reference to the policy it applied; `gateway_id`, the gateway's name for itself; and `public_key` and `signature`, the suite's public key and signature in hex, the signature over `canon` of the other fourteen members.
+A receipt is a JSON object with exactly fifteen members. Nine are strings. `algorithm`, `public_key` and `signature` have the forms that sections 2 and 5 give; the other six may be empty: `receipt_id`, the gateway's identifier for the receipt; `algorithm`, the suite identifier; `method`, the protocol method of the request, for example `tools/call`; `tool_name`, the tool that was called; `reason`, the gateway's reason; `policy_reference`, the gateway's reference to the policy it applied; `gateway_id`, the gateway's name for itself; and `public_key` and `signature`, the suite's public key and signature in hex, the signature over `canon` of the other fourteen members.
 
 The other six have fixed forms:
 
@@ -149,7 +149,7 @@ Values are compared as JSON values: `null`, `false` or `0` is not the empty stri
 
 **Allow-list.** The allow-list is a list of suite identifiers, with two shorthands: `legacy-ok` (S1 and S2), the default, and `hybrid-only` (S2). On a command line it is the one value of `--allow`. If the whole value is `legacy-ok` or `hybrid-only`, it is that shorthand. Otherwise it is one or more well-formed suite identifiers joined by commas and nothing else. An identifier that names no suite is admitted and has no effect; inside a list the shorthands and `post-quantum` are such identifiers. An empty value, an empty element or a space is a usage error (section 6). So is the whole value `post-quantum`, although it has the form of a suite identifier.
 
-A file that cannot be read, and any input that a verifier cannot process, is FAILED with exit 1, never a crash, a hang or another exit code. Whether the reason is `malformed` or `verification` is left open.
+A file that cannot be read, and any input that a verifier cannot process, is FAILED with exit 1, never a crash or another exit code. This text sets no time limit: set one yourself when you check files from strangers. Whether the reason is `malformed` or `verification` is left open.
 
 ## 5. Keys and pins
 
@@ -214,9 +214,9 @@ VERIFIED does not show:
 - what the envelope's `schema_version`, `bundle_id`, `policy_reference`, `offline_capable` and optional members say: no signature covers them and no check compares them with a signed member, so anyone can change them to other accepted values and the bundle still verifies;
 - who holds the key, whether it was copied, or what the arguments were.
 
-Not provided: a link from one checkpoint to the next, a statement that moves an identity to another key, revocation of a key, a check of third-party time evidence. Until such a statement is defined, a program that checks the checkpoints of one gateway as a sequence MUST answer FAILED where the suite changes.
+Not provided: a link from one checkpoint to the next, a statement that moves an identity to another key, revocation of a key, a check of third-party time evidence. Until such a statement is defined, a program that is given checkpoints as the sequence of one gateway MUST answer FAILED where the suite changes. An equal `gateway_id` does not show that two checkpoints are of one gateway: it is only a name.
 
-**What S2 does not provide.** S2 is this repository's own construction, not a published standard. It signs the same bytes with both algorithms and binds nothing else to them: no label, and an empty ML-DSA context string. RFC 10073 combines the same two algorithms, for X.509 public key infrastructure, with a label and a hash of the message; S2 does not follow it and does not interoperate with it. Each component is a valid signature of its own, so a component key must be used for nothing else; no verifier can detect such reuse. If one algorithm were broken, the signed content would stay protected, but new signature bytes for it could be made. A bundle is therefore identified by its `merkle_root`, not by the bytes or the hash of its file.
+**What S2 does not provide.** S2 is this repository's own construction, not a published standard. It signs the same bytes with both algorithms and binds nothing else to them: no label, and an empty ML-DSA context string. RFC 10073 combines the same two algorithms, for X.509 public key infrastructure, with a label and a hash of the message; S2 does not follow it and does not interoperate with it. Each component is a valid signature of its own, so a component key must be used for nothing else; no verifier can detect such reuse. If one algorithm were broken, the signed content would stay protected, but new signature bytes for it could be made. So compare two bundles by `merkle_root`, not by the bytes or the hash of their files. It stands for the list of receipts: two exports of the same list have the same root, and each its own signed time.
 
 ## 9. Limits
 

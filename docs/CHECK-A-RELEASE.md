@@ -47,14 +47,14 @@ gh attestation verify "$FILE" --repo attestedintelligence/aga-mcp-server \
 
 ```sh
 COMMIT=                    # the one that step 2 printed, or one listed below
-git clone https://github.com/attestedintelligence/aga-mcp-server source
-cd source && git checkout "$COMMIT"
-[ "$NAME" = aga-verify ] && cd independent-verifier
-npm ci && npm run build && npm pack
-cmp "$FILE" "$HERE/$FILE"
+git clone https://github.com/attestedintelligence/aga-mcp-server source &&
+cd source && git checkout "${COMMIT:?is empty}" &&
+{ [ "$NAME" != aga-verify ] || cd independent-verifier; } &&
+npm ci && npm run build && npm pack &&
+cmp "$FILE" "$HERE/$FILE" && echo identical
 ```
 
-`cmp` prints nothing when the archives are identical. If they differ, unpack both and compare the files with `diff -r`: another version of Node.js may compress the same files differently. Go by the commit, not by a tag: some versions have none, and `v3.3.2` and `v3.5.0` name the commit after the published one.
+The last line is `identical` when the archives are. If `cmp` says that they differ, unpack both and compare the files with `diff -r`: another version of Node.js may compress the same files differently. Go by the commit, not by a tag: some versions have none, and `v3.3.2` and `v3.5.0` name the commit after the published one.
 
 ## What this shows, and what it does not
 
@@ -65,6 +65,6 @@ Nothing here shows that the code is right. The dependencies of `aga-mcp-server` 
 ## Versions without an attestation
 
 - aga-mcp-server 3.3.0, built from commit 82353369dce6f58bd454725dc33f52c41bb7a49e.
-- aga-mcp-server 3.6.3, published by hand. All of its files but `package.json` and `README.md` are those of 3.6.2.
+- aga-mcp-server 3.6.3, published by hand. All of its files but `package.json` and `README.md` are those of 3.6.2: compare the two unpacked archives instead.
 - aga-verify 2.2.3, published by hand from commit 48ca8f4245e0147aea4a2586d3003ea2274b0792. Some of its files have CRLF line endings: compare with `diff -r --strip-trailing-cr`.
-- aga-mcp-server before 3.0.0, with 3.0.0-rc.0, and aga-verify 1.0.0 and 2.0.0. npm records no commit of this repository for them.
+- aga-mcp-server before 3.0.0, with 3.0.0-rc.0, and aga-verify 1.0.0 and 2.0.0. npm records no commit of this repository for them, so only step 1 applies.

@@ -52,7 +52,7 @@ The output now has:
 OVERALL: FAILED
 ```
 
-The first receipt no longer matches its signature, and the second no longer links to it. One `FAIL` makes the whole result `FAILED`, with exit status 1.
+The first receipt no longer matches its signature, and the second no longer links to it. So the whole result is `FAILED`, with exit status 1.
 
 ## What a VERIFIED result shows
 
@@ -107,7 +107,7 @@ node record.mjs
 VERIFIED (Ed25519-SHA256-JCS; provenance verified; expected signing key matched)
 ```
 
-`generateSigner()` also returns the key's `seed`. Keep it secret, and pass it to `signerFromSeed` to sign with the same key next time. Give `gateway.publicKeyHex` to whoever checks your bundles, separately from the bundle. They run `npx @attested-intelligence/aga-verify bundle.json --pubkey` with that key.
+`generateSigner()` also returns the key's `seed`. Keep it secret, and pass it to `signerFromSeed` to sign with the same key next time. Give `gateway.publicKeyHex` to whoever checks your bundles, separately from the bundle. They run `npx @attested-intelligence/aga-verify bundle.json --pubkey PUBLIC_KEY`, with that key for `PUBLIC_KEY`.
 
 Receipts are kept in memory, and every export holds all of them since the start. What you have not exported is lost when the process ends.
 
