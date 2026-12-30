@@ -23,14 +23,28 @@ runs **only** through GitHub Actions OIDC trusted publishing (no stored token, n
    (or `gh workflow run release.yml -R attestedintelligence/aga-mcp-server -f ...`):
    - **dry run first:** `dist_tag=rc`, `provenance=true`, `dry_run=true` → confirms gates + pack, publishes nothing.
    - **soak on rc:** `dist_tag=rc`, `provenance=true`, `dry_run=false` → publishes under the `rc` tag.
-   - **promote to latest** once vetted: re-run the SAME workflow with `promote_only=true`,
-     `dist_tag=latest`, `dry_run=false`. That runs `npm dist-tag add` for both packages — a tag move,
-     NO republish, so the published artifact and its provenance are unchanged. A second `npm publish`
-     of an already-published version fails with `EPUBLISHCONFLICT`, which is exactly what the 3.5.0
-     `latest` run hit before `promote_only` existed. `latest` requires provenance (the workflow
-     enforces it for a public repo).
+   - **promote to latest** once vetted, signed in to npm with publish rights:
+     `npm dist-tag add "@attested-intelligence/aga-mcp-server@<version>" latest`, and the same for
+     aga-verify if it was released. That moves a tag and publishes nothing, so the published artifact
+     and its provenance are unchanged. The workflow does not promote: it refuses `promote_only=true`,
+     because a tag move is not an OIDC publication. A second `npm publish` of a version that npm
+     already has fails with `EPUBLISHCONFLICT`.
 3. Deprecate superseded lines if needed: `npm deprecate "@attested-intelligence/aga-mcp-server@<range>" "<reason>"`.
 4. Verify: `npm view "@attested-intelligence/aga-mcp-server" version dist-tags` and `npm audit signatures`.
+5. Publish the MCP registry entry once npm's `latest` is the new version. Read
+   `config/mcp-registry-entry.json` against the release first, because a published entry cannot be
+   changed. Then run the **registry** workflow on `main`
+   (`gh workflow run registry.yml -R attestedintelligence/aga-mcp-server`) and approve its `publish`
+   job. A waiting run publishes the entry of its own commit: if the text has changed on `main` since,
+   reject that run and start a new one. The run takes the version from `package.json`, refuses one
+   that is not npm's `latest`, and reads the registry back; do not move that tag while it is going. A
+   run that a push starts compares with npm when it runs: before the promotion it publishes nothing.
+   If 3.6.2 is still active in the registry and has no message, the `publish` job then tries to mark
+   it deprecated; the summary has the result.
+   The registry takes `io.github.attestedintelligence/…` from any GitHub Actions workflow of this
+   account that can ask for an identity token (`id-token: write`), whatever its repository. The
+   approval guards this workflow and not the name, so give no workflow of another repository of the
+   account that permission without an approval of its own.
 
 ## Provenance hardening (recommended for the next release)
 
