@@ -131,7 +131,8 @@ This is the third receipt of the sample:
   "reason": "tool explicitly disallowed by policy",
   // A hash that names the policy applied. May be empty.
   "policy_reference": "0e705e25519d3a1bf3aa09fa39498cd6d15bf6dca45d290514f9f6b2a6d321bf",
-  // SHA-256 over the canonical form of the call's arguments, which are not recorded.
+  // SHA-256 over the canonical form of the call's arguments, which the receipt does not hold.
+  // It has no salt: whoever can guess the arguments can confirm the guess.
   "arguments_hash": "c11ec0d6ae74adee183197ff8c6905ec89d4c306a04044cfcc8a9e763a1d4a91",
   // SHA-256 over the canonical form of the receipt before, with its signature. Empty in the first.
   "previous_receipt_hash": "a5fdaf85e232c7b598a9725913765145be18279a110676278030d0c080896e38",

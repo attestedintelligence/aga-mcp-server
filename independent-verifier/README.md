@@ -46,13 +46,13 @@ Without `--pubkey`, the best result is `VERIFIED (integrity only; no --pubkey gi
 
 ## Options and exit codes
 
-`--allow` says which signature suites you accept. `legacy-ok`, the default, accepts both: `Ed25519-SHA256-JCS`, and `ML-DSA-65+Ed25519-SHA256-JCS`, which can only be checked on Node.js 24.6.0 or later. `hybrid-only` accepts the second alone. You can also give suite names, joined by commas.
+`--allow` says which signature suites you accept. `legacy-ok`, the default, accepts both: `Ed25519-SHA256-JCS`, called classical, and `ML-DSA-65+Ed25519-SHA256-JCS`, called hybrid. The second adds a signature with ML-DSA-65, the post-quantum algorithm of FIPS 204, and can only be checked on Node.js 24.6.0 or later. `hybrid-only` accepts the second alone. You can also give suite names, joined by commas.
 
 In a script, put a path you do not control after `--`, so that it cannot be read as an option: `node node_modules/@attested-intelligence/aga-verify/dist/aga-verify.mjs --pubkey <key> -- <path>`.
 
 | Exit | Meaning |
 |---|---|
-| 0 | VERIFIED, with or without `--pubkey`; also `--help` or `--version` given alone |
+| 0 | VERIFIED, with or without `--pubkey`; also `--help`, `-h` or `--version` given alone |
 | 1 | FAILED, also for a file that cannot be read and a malformed key |
 | 2 | The command line is wrong; no bundle was checked |
 | 3 | UNSUPPORTED_PROFILE: this version, or this Node.js, cannot check the bundle's suite or format version. It says nothing about the bundle |

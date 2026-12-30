@@ -184,8 +184,8 @@ In a bundle, the tool name `(passthrough)` marks a request other than `tools/cal
 - `constraints`: one entry for each tool, under its name in the tool server's `tools/list`, with:
   - `name` and `allowed`, both required: that name again, and `true` or `false`.
   - `max_calls_per_minute`: 1 to 100000, all clients together.
-  - `path_prefix`: the arguments listed in `path_keys`, or else `path`, must be paths under it, compared as text ([`LIMITS.md`](../LIMITS.md), issue 10).
-  - `denied_patterns`: texts that no top-level string argument may contain.
+  - `path_prefix`: a string. The arguments named in the array `path_keys`, or else `path`, must be paths under it, compared as text ([`LIMITS.md`](../LIMITS.md), issue 10).
+  - `denied_patterns`: an array of texts that no top-level string argument may contain.
 
 An unknown, missing or wrong member stops the start. The SHA-256 of the policy's canonical form is in each receipt as `policy_reference`. To compare a file with it, give the parsed file to `derivePolicyReference` from `@attested-intelligence/aga-mcp-server/sep`: another layout of the same policy gives the same value.
 

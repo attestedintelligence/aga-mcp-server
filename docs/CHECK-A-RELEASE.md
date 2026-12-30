@@ -10,6 +10,7 @@ VERSION=x.y.z              # the version to check
 FILE=attested-intelligence-$NAME-$VERSION.tgz
 mkdir aga-check && cd aga-check && HERE=$PWD
 npm init -y
+npm pack "@attested-intelligence/$NAME@$VERSION"
 ```
 
 ## 1. npm's signature
@@ -26,7 +27,6 @@ npm checks the registry's signature on the package and on each dependency it ins
 Most versions carry an SLSA provenance attestation: a signed statement that names the archive by its SHA-512, the commit and the workflow run.
 
 ```sh
-npm pack "@attested-intelligence/$NAME@$VERSION"
 curl -sSf -o attestations.json "https://registry.npmjs.org/-/npm/v1/attestations/@attested-intelligence%2f$NAME@$VERSION"
 node -e '
   const fs = require("fs");
