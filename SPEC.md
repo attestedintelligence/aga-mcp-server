@@ -68,7 +68,7 @@ No Unicode normalization is applied: composed and decomposed forms of the same t
 
 ### 3.3 The receipt
 
-A receipt is a JSON object with exactly fifteen members. Nine are strings. `algorithm`, `public_key` and `signature` have the forms that sections 2 and 5 give; the other six may be empty: `receipt_id`, the gateway's identifier for the receipt; `algorithm`, the suite identifier; `method`, the protocol method of the request, for example `tools/call`; `tool_name`, the tool that was called; `reason`, the gateway's reason; `policy_reference`, the gateway's reference to the policy it applied; `gateway_id`, the gateway's name for itself; and `public_key` and `signature`, the suite's public key and signature in hex, the signature over `canon` of the other fourteen members.
+A receipt is a JSON object with exactly fifteen members. Nine are strings: `receipt_id`, the gateway's identifier for the receipt; `algorithm`, the suite identifier; `method`, the protocol method of the request, for example `tools/call`; `tool_name`, the tool that was called; `reason`, the gateway's reason; `policy_reference`, the gateway's reference to the policy it applied; `gateway_id`, the gateway's name for itself; and `public_key` and `signature`, the suite's public key and signature in hex, the signature over `canon` of the other fourteen members. `algorithm`, `public_key` and `signature` have the forms that sections 2 and 5 give; the other six of these may be empty.
 
 The other six have fixed forms:
 
