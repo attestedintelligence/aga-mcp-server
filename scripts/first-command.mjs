@@ -1,8 +1,10 @@
 // Runs the first commands of README.md as a stranger would: in a new, empty folder, with a home folder
-// that holds nothing, against the npm registry. They must end well, print what README.md quotes, and
-// take less than a minute together.
+// that holds nothing, against the npm registry. They must end well, print what README.md quotes right
+// after one line with a version, and take less than a minute together.
 //
-//   node scripts/first-command.mjs [README.md]
+//   node scripts/first-command.mjs             the page as it stands
+//   node scripts/first-command.mjs --planted   the page with one quoted line changed: passes if exactly
+//                                              that line is reported
 //
 // scripts/readme-examples.test.mjs runs every example of README.md too, but on the packages built from
 // the checkout and without npm. This one asks whether the published ones do what the page promises.
@@ -15,11 +17,11 @@ import { fileURLToPath } from 'node:url';
 
 export const LIMIT_SECONDS = 60;
 
-/** Only npm, and only packages of this project: a change to README.md must not make this run anything else. */
+/** Only npm, and only this repository's two packages: a change to README.md must not make this run anything else. */
 const KNOWN = [
   /^npm init -y$/,
-  /^npm install(?: @attested-intelligence\/[a-z-]+)+$/,
-  /^npx @attested-intelligence\/[a-z-]+(?: [\w./-]+)*$/,
+  /^npm install(?: @attested-intelligence\/(?:aga-mcp-server|aga-verify))+$/,
+  /^npx @attested-intelligence\/(?:aga-mcp-server|aga-verify)(?: [\w./-]+)*$/,
 ];
 
 /** The commands of the first `sh` block, and the lines of the `text` block that follows it. */
@@ -40,10 +42,13 @@ export function faults({ expected, ran }) {
   const found = ran.filter(({ status }) => status !== 0).map(({ command, status }) => `\`${command}\` ended with ${status}`);
   if (found.length > 0) return found;
   const printed = ran.at(-1).stdout.replace(/\r\n/g, '\n').split('\n');
-  const stands = printed.some((_, from) => expected.every((line, i) => printed[from + i] === line));
-  if (!stands) {
+  const from = printed.findIndex((_, at) => expected.every((line, i) => printed[at + i] === line));
+  if (from < 0) {
     const missing = expected.filter((line) => !printed.includes(line));
     found.push(missing.length > 0 ? `not printed: ${missing.map((line) => JSON.stringify(line)).join(', ')}` : 'the quoted lines are printed, but not together and in order');
+  } else {
+    const before = printed.slice(0, from).filter((line) => line.trim() !== '');
+    if (before.length !== 1 || !/\d+\.\d+\.\d+/.test(before[0])) found.push(`before the quoted lines stands not one line with a version, but ${JSON.stringify(before)}`);
   }
   const seconds = ran.reduce((sum, one) => sum + one.seconds, 0);
   if (seconds >= LIMIT_SECONDS) found.push(`it took ${seconds.toFixed(1)} seconds, and the limit is ${LIMIT_SECONDS}`);
@@ -56,7 +61,7 @@ function run(commands) {
   mkdirSync(home);
   mkdirSync(project);
   // Nothing of this computer's npm settings, cache or account, as on one that never saw these packages.
-  const env = { PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8' };
+  const env = { PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', NPM_CONFIG_GLOBALCONFIG: join(home, 'none') };
   const ran = [];
   try {
     for (const command of commands) {
@@ -72,11 +77,16 @@ function run(commands) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { commands, expected } = firstCommands(readFileSync(process.argv[2] ?? new URL('../README.md', import.meta.url), 'utf8'));
+  const isPlanted = process.argv[2] === '--planted';
+  const { commands, expected } = firstCommands(readFileSync(new URL('../README.md', import.meta.url), 'utf8'));
+  if (isPlanted) expected.push(`${expected.pop()} (planted)`);
   const ran = run(commands);
   for (const { command, status, stdout, stderr, seconds } of ran) console.log(`$ ${command}\n${stdout}${status === 0 ? '' : stderr}(${status}, ${seconds.toFixed(1)} s)\n`);
   const found = faults({ expected, ran });
   for (const fault of found) console.log(`FAIL  ${fault}`);
   if (found.length === 0) console.log(`PASS  the first commands of README.md, in ${ran.reduce((sum, one) => sum + one.seconds, 0).toFixed(1)} seconds`);
-  process.exitCode = found.length === 0 ? 0 : 1;
+  const wanted = isPlanted ? [`not printed: ${JSON.stringify(expected.at(-1))}`] : [];
+  const isAsWanted = JSON.stringify(found) === JSON.stringify(wanted);
+  if (isPlanted) console.log(isAsWanted ? 'as it should be: the planted line was reported, and nothing else' : 'WRONG: the planted line, and only it, should have been reported');
+  process.exitCode = isAsWanted ? 0 : 1;
 }

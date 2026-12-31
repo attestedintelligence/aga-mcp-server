@@ -15,26 +15,23 @@ permissions:
   contents: read
 jobs:
   first-command:
-    name: first commands of the README
+    name: first commands of the README (${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24, 26] # the page says "Node.js 22 or later"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22'
+          node-version: ${{ matrix.node }}
       - name: The judgement, on made-up runs
         run: node --test scripts/first-command.test.mjs
       - name: Run them
         run: node scripts/first-command.mjs
       - name: 'Planted: a page that promises something else'
-        run: |
-          set -euo pipefail
-          sed 's/^OVERALL: VERIFIED (integrity only.*$/OVERALL: VERIFIED/' README.md > "$RUNNER_TEMP/planted.md"
-          if cmp -s README.md "$RUNNER_TEMP/planted.md"; then echo "::error::nothing was planted"; exit 1; fi
-          if node scripts/first-command.mjs "$RUNNER_TEMP/planted.md" > "$RUNNER_TEMP/planted.txt"; then
-            echo "::error::the planted page passed"; exit 1
-          fi
-          grep -Fx 'FAIL  not printed: "OVERALL: VERIFIED"' "$RUNNER_TEMP/planted.txt"
+        run: node scripts/first-command.mjs --planted
