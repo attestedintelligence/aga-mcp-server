@@ -4,11 +4,11 @@
 
 Every address is answered from a table of made-up pages, with one thing wrong at
 a time. The npm pages of S15 and S16 are signed here, with openssl and keys made
-for the run. S6, S7 (the run on /boundary), S10 and S17 check signatures too, and
+for the run. S6, S7 (both of its bundles), S10 and S17 check signatures too, and
 their made-up pages carry none: each of those has its control inside the check,
 changed data that must not verify, in every run. The controls of the check of
-/boundary, which S6 shares, are tried here with stand-ins for the reference
-verifier. Last, check.py must run every registered check, and fail when one fails.
+/boundary, which S6 and the static sample share, are tried here with stand-ins
+for the reference verifier. Last, check.py must run every registered check, and fail when one fails.
 """
 import base64
 import contextlib
@@ -28,7 +28,7 @@ import check
 import statement as st
 
 PINS = {"gateway": {"gateway_id": "aga-demo-001", "public_key": "aa", "bundle_url": "gateway"},
-        "site": "site", "boundary_key": "cc", "sample_record": "record", "sentences": {"S9": {"url": "home", "text": "signed in your browser"}}}
+        "site": "site", "sample_key": "bb", "boundary_key": "cc", "sample_record": "record", "sentences": {"S9": {"url": "home", "text": "signed in your browser"}}}
 SDK = {
     "receipt/model.py": 'ALGORITHM = "Ed25519-SHA256-JCS"\n',
     "receipt/generator.py": "Receipt(algorithm=ALGORITHM, tool=tool)\n",
@@ -186,10 +186,10 @@ def printed(steps):
     return (1 if steps else 0), "\n".join(lines + ["OVERALL: FAILED" if steps else "OVERALL: VERIFIED (provenance verified)", "suite class: classical"]) + "\n"
 
 
-def judged(verifier, pinned="cc", answer=printed):
-    """What the check of /boundary makes of a verifier that fails these steps and answers this way."""
+def judged(verifier, pinned="cc", answer=printed, fn=st.boundary_verifies, **changes):
+    """What the check of /boundary, or fn, makes of a verifier that fails these steps and answers this way."""
     with mock.patch.object(st, "reference_verifier", lambda raw, key: answer(verifier(raw, key))):
-        return outcome(st.boundary_verifies, {**PINS, "boundary_key": pinned}, web())
+        return outcome(fn, {**PINS, "boundary_key": pinned}, web(**changes))
 
 
 def answered(*codes):
@@ -234,7 +234,7 @@ def main():
             SDK["bundle/verify.py"].replace("len(o) == len(fields) and ", "")})), "does not hold"),
     )]
 
-    valid = [(json.loads(recorded()), "cc")] + [(json.loads(raw), key) for raw, key in map(st.corpus_vector, ("s1-valid-pinned", "s1-one-receipt"))]
+    valid = [(json.loads(recorded()), "cc"), (json.loads(bundle("bb")), "bb")] + [(json.loads(raw), key) for raw, key in map(st.corpus_vector, ("s1-valid-pinned", "s1-one-receipt"))]
     receipt_wrong, checkpoint_wrong = map(st.corpus_vector, ("s1-receipt-signature-flipped", "s2-relabel-s1-ed-half-checkpoint"))
 
     # Each of these gives the steps a verifier fails; none means that it accepts the bundle.
@@ -248,6 +248,12 @@ def main():
 
     def same_text(raw, key):
         return [] if (raw, key) == (recorded().encode(), "cc") else ["receipt_signatures"]
+
+    def no_repeats(raw, key):
+        """As right, but it refuses a repeated member, which json.loads takes in silence."""
+        repeated = []
+        json.loads(raw, object_pairs_hook=lambda pairs: repeated.append(len(dict(pairs)) != len(pairs)) or dict(pairs))
+        return ["unambiguous_json"] if any(repeated) else right(raw, key)
 
     def any_key(raw, key):
         return [step for step in right(raw, key) if step != "gateway_key_match"]
@@ -264,6 +270,12 @@ def main():
     results += [
         ("a verifier that accepts what the valid bundles say, however it is written", judged(right), "passed"),
         ("a verifier that accepts the text of /boundary only", judged(same_text), "exits 1, not 0, on the bundle on /boundary written another way"),
+        ("both addresses of the static sample verify", judged(no_repeats, fn=st.site_sample_verifies), "passed"),
+        ("the static sample under another key", judged(no_repeats, fn=st.site_sample_verifies, **{"site/sample-bundle.json": bundle("dd")}),
+         "exits 1, not 0, on the static sample at /sample-bundle.json under its pinned key"),
+        ("a member repeated at the sample's second address", judged(no_repeats, fn=st.site_sample_verifies, **{
+            "site/api/demo-bundle": bundle("bb").replace('{"schema_version"', '{"public_key": "dd", "schema_version"', 1)}),
+         "exits 1, not 0, on the static sample at /api/demo-bundle under its pinned key"),
         ("a verifier that ignores the pinned key", judged(any_key), "exits 0, not 1, on the bundle on /boundary under another key"),
         ("a verifier that accepts a changed receipt", judged(any_reason), "exits 0, not 1, on the bundle on /boundary with one receipt changed"),
         ("a verifier that does not check a receipt's signature", judged(lambda raw, key: [] if (raw, key) == receipt_wrong else right(raw, key)),
