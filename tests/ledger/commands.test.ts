@@ -368,6 +368,17 @@ describe('export', () => {
     expect([code, err.length]).toEqual([0, 1]);
     expect(err[0]).toContain('The seal of record 1 could not be read');
   });
+
+  it('says so too when the file cannot be written, because the next check finds a new seal', async () => {
+    const ledger = await made(3), file = beside(ledger, 'out.json');
+    fs.writeFileSync(file, 'mine');
+    ledger.write(1, '', 'seal.json');
+    const { code, err } = await aga('export', ledger.folder, file);
+    expect([code, err.length]).toEqual([1, 2]);
+    expect(err[0]).toContain('The seal of record 1 could not be read');
+    expect(err[1]).toContain('is there already and was not replaced');
+    expect((await aga('export', ledger.folder, beside(ledger, 'other.json'))).err).toEqual([]);
+  });
 });
 
 describe('open', () => {

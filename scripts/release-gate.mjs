@@ -85,7 +85,12 @@ async function ask(tool, file, name, version, tag) {
   };
   const ledger = await openLedger(LEDGER, { refuseIf: RULES });
   try {
-    await ledger.guard(tool, call, (_, receiptId) => keep(receiptId));
+    await ledger.guard(tool, call, (_, receiptId) => {
+      keep(receiptId);
+      // `record` prints the ledger's first record, and nothing may go ahead that is not in it. The ledger begins another
+      // one when the clock has stepped back, for example.
+      if (existsSync(join(ledger.folder, '000002.jsonl'))) throw new Error('the ledger has begun a second record, which the release record would not hold');
+    });
   } catch (error) {
     if (error instanceof RefusedError) keep(error.receiptId);
     throw error;
@@ -102,7 +107,7 @@ function command(...args) {
 
 function record() {
   const file = join(mkdtempSync(join(homedir(), 'record-')), 'record.json');
-  command('export', LEDGER, file);
+  command('export', LEDGER, file, '--record', '1');
   return readFileSync(file, 'utf8');
 }
 

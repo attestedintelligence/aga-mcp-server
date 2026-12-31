@@ -118,7 +118,7 @@ It may also have three optional members, which the Python package aga-governance
 
 ### 3.8 Receipts of a ledger
 
-A `gateway_id` of the form `aga-ledger/1/n`, with n a record number in decimal digits without a leading zero, names a record of the ledger: the gateway that `openLedger` and `aga-ledger` of aga-mcp-server are. Another gateway MUST NOT use a `gateway_id` that begins with `aga-ledger/`. A verifier treats these receipts like any others. This section says what their members mean to a reader.
+A `gateway_id` of the form `aga-ledger/1/n`, with n a record number, counted from 1, in decimal digits without a leading zero, names a record of the ledger: the gateway that `openLedger` and `aga-ledger` of aga-mcp-server are. Another gateway MUST NOT use a `gateway_id` that begins with `aga-ledger/`. A verifier treats these receipts like any others.
 
 **`arguments_hash`** is not the SHA-256 of the arguments. It is one of three values:
 
@@ -140,9 +140,9 @@ The ledger reads arguments as a JSON value whose numbers are IEEE 754 doubles, s
 **Opening one call.** The holder of `secret` can give a reader an object with `receipt_id`, `arguments_key` (`call_key` as 64 hex) and `arguments` (`arguments_text` as a string). `aga-ledger open` adds `record`, the record's number. The reader:
 
 1. verifies the bundle with a pin;
-2. finds exactly one receipt with that `receipt_id`;
-3. checks that `arguments_key` is 64 hex, and that `arguments` is the RFC 8785 form of the JSON value it holds, read as section 4 reads text, so that no member name appears twice;
-4. computes HMAC-SHA-256 over `arguments` as UTF-8 with the 32 bytes that `arguments_key` gives as key, the bytes and not the 64 characters, and compares the result with the receipt's `arguments_hash`. With OpenSSL, for a file that holds exactly those bytes and no line end after them: `openssl dgst -sha256 -mac HMAC -macopt hexkey:<arguments_key> <file>`.
+2. finds exactly one receipt with that `receipt_id`, and, if `record` is given, checks that it is the n of the `gateway_id`;
+3. checks that `arguments_key` is 64 hex, and that `arguments` is the RFC 8785 form of the JSON value it holds, read as section 4 reads text, so that no member name appears twice, but no deeper than level 100;
+4. computes HMAC-SHA-256 over `arguments` as UTF-8 with the 32 bytes that `arguments_key` gives as key, and compares the result with the receipt's `arguments_hash`. With OpenSSL, for a file that holds exactly those bytes and no line end after them: `openssl dgst -sha256 -mac HMAC -macopt hexkey:<arguments_key> <file>`.
 
 If all four hold, these are the arguments that were hashed for that receipt. `call_key` opens no other receipt and does not give `secret`. An opened call shows what was hashed, not what the tool did with it.
 

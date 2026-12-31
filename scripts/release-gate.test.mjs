@@ -186,3 +186,18 @@ test('the record holds all of it in this order, under the key that was printed, 
   assert.equal(run.attempt, '1');
   assert.deepEqual(reviews.map(({ by, id, type, state }) => [by, id, type, state]), [['github-actions[bot]', 41898282, 'Bot', 'approved'], ['attestedintelligence', 251516328, 'User', 'approved']]);
 });
+
+test('once the ledger has begun a second record nothing goes ahead, and the release record holds all that did', { skip: staged && 'the ledger is in the container' }, () => {
+  const receipts = () => {
+    const { status, stdout, stderr } = gate(['record']);
+    assert.equal(status, 0, stderr);
+    return JSON.parse(stdout).receipts;
+  };
+  const went = receipts();
+  assert.equal(went.length, asked.length);
+  writeFileSync(join(home, '.aga-ledger', 'release', '000002.jsonl'), '');
+  const { status, stdout, stderr } = gate(['ask', ...wordsOf(acts[0])]);
+  assert.deepEqual([status, stdout], [1, '']);
+  assert.match(stderr, /has begun a second record/);
+  assert.deepEqual(receipts(), went);
+});

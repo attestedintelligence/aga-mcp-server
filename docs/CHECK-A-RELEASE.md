@@ -58,7 +58,7 @@ The last line is `identical` when the archives are. If `cmp` says that they diff
 
 ## 4. Which account approved it
 
-From `aga-mcp-server` 4.1.0 and `aga-verify` 3.0.1 on, the run that publishes keeps a record in the format of this project. Before each publication [a program](../scripts/release-gate.mjs) reads GitHub's list of the reviews of the run, applies its rules and signs a receipt. The version's GitHub release holds the record.
+From `aga-mcp-server` 4.1.0 and `aga-verify` 3.0.1 on, the run that publishes keeps a record in the format of this project. Before each publication [a program](../scripts/release-gate.mjs) reads GitHub's list of the reviews of the run, which is fetched once after the approval, applies its rules and signs a receipt. The version's GitHub release holds the record.
 
 ```sh
 cd "$HERE"
@@ -103,7 +103,7 @@ node -e '
 ' "$FILE"
 ```
 
-`gh` checks that `release.yml` on `main` made this record. `aga-verify` checks the receipts under the key that is in it. Alone, a key taken from the record would show nothing, but the first command has tied the record, and so the key, to that workflow. A receipt holds only a hash of what was decided about. `node` therefore checks the opened lines against the hashes, prints them, and fails unless the run that step 2 printed made the record and one receipt permits your archive in it, with an approval of the environment `publish` by an account that is no program. A line shows the file's SHA-256, the commit, the run, the acts that the approval covered, and each review with the account that gave it. `scanned` lists the files that the maintainer says to have checked against their own rule set, which is not published; nothing here shows that they did. A review by `github-actions[bot]` is a waiting time that has run out: GitHub lists that as an approval, and the program does not count it.
+`gh` checks that `release.yml` on `main` made this record. `aga-verify` checks the receipts under the key that is in it. Alone, a key taken from the record would show nothing, but the first command has tied the record, and so the key, to that workflow. A receipt holds only a hash of what was decided about. `node` therefore checks the opened lines against the hashes, prints them, and fails unless the run that step 2 printed made the record and one receipt permits your archive in it, with an approval of the environment `publish` by an account that is no program. A line shows the file's SHA-256, the commit, the run, the acts that the approval covered, and each review with the account that gave it. `scanned` lists the SHA-256 of the files that the maintainer says to have checked against their own rule set, which is not published; nothing here shows that they did. A review by `github-actions[bot]` is a waiting time that has run out: GitHub lists that as an approval, and the program does not count it.
 
 GitHub's signature would prove as much about a plain list. The record has this project's format because the project uses it for its own releases.
 

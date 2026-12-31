@@ -189,14 +189,20 @@ const parts = {
         const check = () => run('python3', ['-I', at('scripts', 'ledger-open.py'), file, opened]);
         const { status, stdout, stderr } = check();
         must(status === 0, `python3 answers ${status}: ${stdout}${stderr}`);
-        // The same line for another call, with another value in it, in another form, or with a member twice has to fail, each for its own reason.
+        // The same line for another call, with another value in it, in another form, with a member twice, for another record, or
+        // with arguments too deep for the ledger has to fail, each for its own reason.
         const { receipt_id, arguments: text, ...rest } = JSON.parse(line);
+        const nested = (levels) => JSON.stringify({ ...rest, receipt_id, arguments: '['.repeat(levels + 1) + ']'.repeat(levels + 1) });
         const other = linesOf(ledger, 1).map((receipt) => JSON.parse(receipt).receipt_id).find((id) => id !== receipt_id);
         for (const [wrong, reason] of [
           [JSON.stringify({ ...rest, receipt_id: other, arguments: text }), 'the hash is another one'],
           [JSON.stringify({ ...rest, receipt_id, arguments: '{"path":"other.txt"}' }), 'the hash is another one'],
           [JSON.stringify({ ...rest, receipt_id, arguments: `${text} ` }), 'arguments is not in the form of RFC 8785'],
           [line.replace('{', `{"receipt_id":"${other}",`), 'ValueError: a member name appears twice'],
+          [JSON.stringify({ ...rest, receipt_id, arguments: text, record: 2 }), 'the receipt is in another record'],
+          [JSON.stringify({ ...rest, receipt_id, arguments: text, record: '1' }), 'the receipt is in another record'],
+          [nested(100), 'the hash is another one'],
+          [nested(101), 'ValueError: a value lies deeper than level 100'],
         ]) {
           writeFileSync(opened, wrong);
           const answer = check();

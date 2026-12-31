@@ -126,6 +126,8 @@ async function toFile({ folder, file, record: n }: Asked, say: Say, warn: Say): 
   const { number, lines, damage, marked } = check;
   const isNewerGone = n === undefined && highest > number;
   if (isNewerGone) await warn(`${told(highest, { fault: 'missing' })} The newest record that is there is record ${number}.`);
+  // Told before anything else can fail: this check has normally put a new seal in its place, so the next one sees nothing.
+  if (check.badSeal) await warn(`The seal of record ${number} could not be read. If lines are missing at its end, this check could not see it.`);
   if (bundle === null) {
     await warn(damage === null ? `Record ${number} is empty. There is nothing to export.` : `${told(number, damage)} There is nothing before that to export.`);
     return 1;
@@ -141,7 +143,6 @@ async function toFile({ folder, file, record: n }: Asked, say: Say, warn: Say): 
     return 1;
   }
   await report([`Record ${number} of ${folder}: ${count(lines, 'receipt')} in ${path}`, `Public key: ${record.signer.publicKeyHex}`], say, warn);
-  if (check.badSeal) await warn(`The seal of record ${number} could not be read. If lines are missing at its end, this check could not see it.`);
   if (damage !== null) await warn(`${told(number, damage)} The file holds ${damage.fault === 'seal' ? 'its lines as they are now' : 'the lines before that'}.`);
   else if (marked) await warn(`Record ${number} has a damage mark from an earlier check. The lines in the file hold, but lines may be missing at the end.`);
   return damage !== null || marked || isNewerGone ? 3 : 0;

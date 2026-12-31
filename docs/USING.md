@@ -238,7 +238,7 @@ npm install @attested-intelligence/aga-mcp-server
 npx --no aga-ledger init shop
 ```
 
-`shop` is a short name: up to 32 lowercase letters, digits, `_` and `-`, beginning with a letter or a digit. It stands for the folder `.aga-ledger/shop` in your home folder. In its place every command also takes the full path of a folder. `init` refuses both inside a git working tree, so if your home folder is one, give a full path outside of it. On Windows choose one inside your home folder: elsewhere other accounts of the computer can often read the key. With `--no`, `npx` never fetches a package of that name.
+`shop` is a short name: up to 32 lowercase letters, digits, `_` and `-`, beginning with a letter or a digit. It stands for the folder `.aga-ledger/shop` in your home folder. In its place every command, and `openLedger`, also takes the full path of a folder. `init` refuses both inside a git working tree, so if your home folder is one, give a full path outside of it. On Windows choose one inside your home folder: elsewhere other accounts of the computer can often read the key. With `--no`, `npx` never fetches a package of that name.
 
 `init` prints the folder and the public key. Note the key in another place: whoever checks your records needs it from you.
 
@@ -268,6 +268,8 @@ When the rules have answered, `guard` writes the receipt and flushes it to the d
 | It is refused | Throws `RefusedError`, with the reason in `code` and the receipt's id in `receiptId` |
 | No receipt can be written | Throws `LedgerError` and does not call your function. Its `code` is `busy`, `damaged`, `key`, `platform` or `write` |
 
+Both errors are classes that you can import from the same place as `openLedger`.
+
 For a name that is no tool, `tools[name]` is undefined, and `guard` throws a `TypeError` before it writes. Calls that overlap stand in the record in the order in which their receipts were written, which need not be the order in which they were made.
 
 ### From Claude Code
@@ -282,7 +284,7 @@ This also makes the ledger, if it is not there yet. It writes two hooks to `.cla
 
 In a git repository on Linux, run the command in the root folder of the main checkout: Claude Code looks for the file there. On Windows, outside a git repository, and when the repository is your home folder or belongs to another user, it looks in the folder where a session starts, so a session that starts in a subfolder or in another worktree is not recorded.
 
-The first of the two entries is:
+On Linux, the first of the two entries is:
 
 ```json
 { "type": "command", "command": "/usr/bin/node",
@@ -317,7 +319,7 @@ When a session starts, one line says how the record stands:
 AGA record 7 (/home/sam/.aga-ledger/shop): 1,545 calls, last 23 Dec 09:12. Known gaps in 24 hours: 4.
 ```
 
-A gap is a call that the recorder could not write down; `gaps.txt` in the ledger's folder has its time and cause. A recorder that was stopped, or that could not start, notes none, so more calls can be missing. If the line is missing, the recorder is not running. To stop it, take the two entries out of the settings.
+A gap is a call that the recorder could not write down; `gaps.txt` in the ledger's folder has its time and cause. A recorder that was stopped, or that could not start, notes none, so more calls can be missing. If the line is missing when a session starts, the recorder is not running. When a session goes on after its context was compacted, the line comes only with bad news. To stop the recorder, take the two entries out of the settings.
 
 ### Export a record, and show one call
 
@@ -334,7 +336,7 @@ A receipt holds no arguments, only a hash that nobody can test a guess on withou
 npx --no aga-ledger open shop arguments.json
 ```
 
-This prints one line for each receipt that was made for them, with the number of its record and a key that opens this receipt and no other. Give the line to whoever has the bundle of that record. Section 3.8 of [`SPEC.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/SPEC.md) says how they check it, without your key file and without this package. [`ledger-open.py`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/scripts/ledger-open.py) does it with Python 3 alone, once a verifier has passed the bundle: `python3 ledger-open.py shop.json line.json`, where `line.json` holds one line only. `open` prints just one with `--id` and the receipt's id.
+This prints one line for each receipt that was made for them, with the number of its record and a key that opens this receipt and no other. Give the line to whoever has the bundle of that record. Section 3.8 of [`SPEC.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/SPEC.md) says how they check it, without your key file and without this package. [`ledger-open.py`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/scripts/ledger-open.py) does it with Python 3 alone, once a verifier has passed the bundle. It is not in the npm package. `python3 ledger-open.py shop.json line.json` prints nothing and exits with 0 when the line fits; on Windows the command is usually `py`. `line.json` holds one line only, in UTF-8 without a byte order mark. `open` prints just one with `--id` and the receipt's id.
 
 ### After damage
 
@@ -346,7 +348,7 @@ The recorder begins the next record by itself after damage and says so when a se
 npx --no aga-ledger new shop
 ```
 
-What stands before the damage can still be exported, with `--record` and the number of the damaged record. The exit status is then 3. Without `--record` it is 3 too when the newest record is gone, its seal or damage mark is still there, and an older record is left: `export` then writes the newest one left.
+What stands before the damage can still be exported, with `--record` and the number of the damaged record. The exit status is then 3, or 1 when nothing stands before it. Without `--record` it is 3 too when the current record is damaged, or when the newest record is gone, its seal or damage mark is still there, and an older record is left: `export` then writes the newest one left.
 
 The other exit statuses of `aga-ledger` are 0 when all was done, 1 when something was refused or failed, and 2 for wrong use. For `hook`, 0 lets the call go on and 2 refuses it.
 

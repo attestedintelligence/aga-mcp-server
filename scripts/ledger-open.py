@@ -42,13 +42,15 @@ def number(value):
     return ("-" if sign else "") + whole + ("." + rest if rest else "") + power
 
 
-def canonical(value):
-    """The form of RFC 8785."""
+def canonical(value, level=0):
+    """The form of RFC 8785, for a value as deep as the ledger reads."""
+    if level > 100:
+        raise ValueError("a value lies deeper than level 100")
     if isinstance(value, dict):
         names = sorted(value, key=lambda name: name.encode("utf-16-be"))
-        return "{" + ",".join(canonical(name) + ":" + canonical(value[name]) for name in names) + "}"
+        return "{" + ",".join(canonical(name) + ":" + canonical(value[name], level + 1) for name in names) + "}"
     if isinstance(value, list):
-        return "[" + ",".join(canonical(one) for one in value) + "]"
+        return "[" + ",".join(canonical(one, level + 1) for one in value) + "]"
     if isinstance(value, float):
         return number(value)
     return json.dumps(value, ensure_ascii=False)
@@ -58,6 +60,8 @@ def check(bundle, line):
     found = [one for one in bundle["receipts"] if one["receipt_id"] == line["receipt_id"]]
     if len(found) != 1:
         return f"{len(found)} receipts have this id"
+    if "record" in line and found[0]["gateway_id"] != f"aga-ledger/1/{line['record']!r}":
+        return "the receipt is in another record"
     if not re.fullmatch(r"[0-9a-f]{64}", line["arguments_key"]):
         return "arguments_key is not 64 hex characters"
     text = line["arguments"]

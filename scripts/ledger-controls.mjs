@@ -327,6 +327,11 @@ const controls = [
   { id: 'busy-start-is-not-recording', red: inHook('says that the ledger was not free, and tells of a mark all the same'), edits: [[HOOK, "error.code !== 'busy') throw error;", "error.code === 'busy') throw error;"]] },
   { id: 'nothing-new-after-a-compaction', red: inHook('says nothing after a compaction when all is well'), edits: [[HOOK, "event.source === 'compact'", "event.source === ''"]] },
   { id: 'gaps-of-all-times', red: inHook('counts the gaps of the last 24 hours'), edits: [[HOOK, '&& line >= since', '&& line !== since']] },
+  { id: 'lost-seal-is-told-only-with-the-file', red: inCommands('says so too when the file cannot be written, because the next check finds a new seal'), edits: [
+    [COMMANDS, '  if (check.badSeal) await warn(', '  const tellSeal = async (): Promise<void> => { if (check.badSeal) await warn('],
+    [COMMANDS, 'this check could not see it.`);\n', 'this check could not see it.`); };\n'],
+    [COMMANDS, '`Public key: ${record.signer.publicKeyHex}`], say, warn);\n  if (damage !== null)', '`Public key: ${record.signer.publicKeyHex}`], say, warn);\n  await tellSeal();\n  if (damage !== null)'],
+  ] },
   { id: 'lost-seal-is-not-told', red: inHook('says that a seal could not be read, and whether a new one was made'), edits: [[HOOK, 'checks.filter((one) => one.badSeal)', 'checks.filter((one) => one.badSeal && one.number === 0)']] },
   { id: 'only-the-first-lost-seal-is-told', red: inHook('says that a seal could not be read, and whether a new one was made'), edits: [[HOOK, 'checks.filter((one) => one.badSeal).map(', 'checks.filter((one) => one.badSeal).slice(0, 1).map(']] },
   { id: 'wrong-reason-for-not-recording', red: inHook("says that nothing is recorded: The key is not these records'"), edits: [[HOOK, "if (code === 'key' && hasKey) return", "if (code === 'key' && !hasKey) return"]] },
