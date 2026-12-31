@@ -16,6 +16,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import socket
 import ssl
 import subprocess
@@ -27,23 +28,42 @@ import statement
 
 UA = "aga-surface-monitor (+https://github.com/attestedintelligence/aga-mcp-server)"
 NOW = dt.datetime.now(dt.timezone.utc)
+STARTED = time.monotonic()
 HERE = os.path.dirname(os.path.abspath(__file__))
 results = []
 
 
-@functools.lru_cache(maxsize=None)
-def get(url, accept=None):
-    """One answer per address and run. A lost connection, a 429 or a 5xx is asked again twice, so that a blip opens no issue."""
-    req = urllib.request.Request(url, headers={"User-Agent": UA, **({"Accept": accept} if accept else {})})
+def final(e):
+    """Whether this error is an answer: a certificate that does not verify, a TLS alert, or a 4xx other than 429, from a page or from gh."""
+    said = str(getattr(e, "stderr", None) or "")
+    status = re.search(r"\bHTTP (\d{3})\b", said)
+    code = int(status[1]) if status else getattr(e, "code", 0)
+    if 400 <= code < 500 and code != 429 or "x509: " in said:
+        return True
+    return any(type(x) in (ssl.SSLError, ssl.SSLCertVerificationError) for x in (e, getattr(e, "reason", None)))
+
+
+def again(ask):
+    """What ask() answers. After an error that is no answer it asks again, 5 and then 20 seconds later, but only in the run's
+    first two minutes: in a long outage the job would be stopped before it writes its report, and no issue would open."""
     for wait in (5, 20, None):
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return r.status, r.read()
-        except (OSError, http.client.HTTPException) as e:
-            refused = 400 <= getattr(e, "code", 0) < 500 and e.code != 429
-            if refused or wait is None:
+            return ask()
+        except (OSError, http.client.HTTPException, subprocess.SubprocessError) as e:
+            if wait is None or final(e) or time.monotonic() - STARTED + wait > 120:
                 raise
             time.sleep(wait)
+
+
+@functools.lru_cache(maxsize=None)
+def get(url, accept=None):
+    """What a page answers. The same call is answered once in a run; an error is not kept."""
+    req = urllib.request.Request(url, headers={"User-Agent": UA, **({"Accept": accept} if accept else {})})
+
+    def ask():
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read()
+    return again(ask)
 
 
 def days_until(when):
@@ -52,9 +72,13 @@ def days_until(when):
 
 def check(name, fn):
     try:
+        if time.monotonic() - STARTED > 1200:  # the job is stopped after 1800 seconds, and then writes no report
+            raise TimeoutError("not asked, the run has used up its time")
         ok, detail = fn()
     except Exception as e:  # any error is a failed check, never a skipped one
         ok, detail = False, f"{type(e).__name__}: {e}"
+        if getattr(e, "stderr", None):  # gh's own words: for the run's log only, not for the public report
+            print("gh says:", " ".join(str(e.stderr).split())[:300])
     results.append((name, ok, detail))
     print(f"{'OK  ' if ok else 'FAIL'} {name}: {detail}", flush=True)
 
@@ -93,10 +117,12 @@ def gateway(pin):
 
 def tls(host, min_days):
     ctx = ssl.create_default_context()
-    with socket.create_connection((host, 443), timeout=30) as sock:
-        with ctx.wrap_socket(sock, server_hostname=host) as s:
-            cert = s.getpeercert()
-    expires = dt.datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]), dt.timezone.utc)
+
+    def ask():
+        with socket.create_connection((host, 443), timeout=30) as sock:
+            with ctx.wrap_socket(sock, server_hostname=host) as s:
+                return s.getpeercert()
+    expires = dt.datetime.fromtimestamp(ssl.cert_time_to_seconds(again(ask)["notAfter"]), dt.timezone.utc)
     left = days_until(expires)
     return left >= min_days, f"certificate valid to {expires:%Y-%m-%d}, {left:.0f} days left (minimum {min_days})"
 
@@ -125,8 +151,7 @@ def pending_publish(env):
     repo = os.environ.get("GITHUB_REPOSITORY", "attestedintelligence/aga-mcp-server")
 
     def gh(path):
-        out = subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout
-        return json.loads(out)
+        return json.loads(again(lambda: subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True, timeout=60).stdout))
 
     waiting = gh(f"repos/{repo}/actions/runs?status=waiting&per_page=100").get("workflow_runs", [])
     hits = []
