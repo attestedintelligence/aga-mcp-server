@@ -29,9 +29,9 @@ import { initQuarantine, captureInput, releaseQuarantine } from '../src/core/qua
 import { canonicalize } from '../src/utils/canonical.js';
 
 // Scenario imports
-import { runScadaScenario } from '../scenarios/scada-enforcement.js';
-import { runAutonomousVehicleScenario } from '../scenarios/autonomous-vehicle.js';
-import { runAiAgentScenario } from '../scenarios/ai-agent-governance.js';
+import { runQuarantineScenario } from './scenarios/quarantine.js';
+import { runDisclosureScenario } from './scenarios/disclosure.js';
+import { runDelegationScenario } from './scenarios/delegation.js';
 
 // Independent verifier
 import { verifyEvidenceBundle } from '../independent-verifier/verify.js';
@@ -1149,32 +1149,32 @@ describe('Group 7: NIST Extension Capabilities', () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describe('Group 8: End-to-End Scenarios', () => {
-  it('8.1 SCADA - Full lifecycle', () => {
+  it('8.1 Quarantine: full lifecycle', () => {
     const enc = new TextEncoder();
     const issuerKP = generateKeyPair();
     const portalKP = generateKeyPair();
     const chainKP = generateKeyPair();
 
-    // Create SCADA subject
-    const binaryContent = 'SCADA_CONTROL_BINARY: read_sensors(); adjust_valve(); log_status();';
-    const binaryMeta = { filename: 'scada.bin', version: '3.0' };
+    // Create subject
+    const binaryContent = 'example program, version 1';
+    const binaryMeta = { filename: 'example.bin', version: '1.0' };
     const subId = computeSubjectIdFromString(binaryContent, binaryMeta);
 
     // Attest and seal
     const att = performAttestation({
       subject_identifier: subId,
-      policy_reference: sha256Str('scada-policy'),
-      evidence_items: [{ label: 'safety_cert', content: 'IEC 62443' }],
+      policy_reference: sha256Str('example-policy'),
+      evidence_items: [{ label: 'code_review', content: 'approved' }],
     });
 
     const artifact = generateArtifact({
-      subject_identifier: subId, policy_reference: sha256Str('scada-policy'), policy_version: 1,
+      subject_identifier: subId, policy_reference: sha256Str('example-policy'), policy_version: 1,
       sealed_hash: att.sealed_hash!, seal_salt: att.seal_salt!,
       enforcement_parameters: {
         measurement_cadence_ms: 100, ttl_seconds: 3600,
         enforcement_triggers: ['QUARANTINE', 'SAFE_STATE'], re_attestation_required: true,
         measurement_types: ['EXECUTABLE_IMAGE'],
-        behavioral_baseline: { permitted_tools: ['read_sensors', 'adjust_valve', 'log_status'], forbidden_sequences: [], rate_limits: {} },
+        behavioral_baseline: { permitted_tools: ['read_file', 'write_file', 'list_files'], forbidden_sequences: [], rate_limits: {} },
       },
       disclosure_policy: { claims_taxonomy: [], substitution_rules: [] },
       evidence_commitments: att.evidence_commitments, issuer_keypair: issuerKP,
@@ -1182,7 +1182,7 @@ describe('Group 8: End-to-End Scenarios', () => {
     const artRef = hashArtifact(artifact);
 
     // Init chain
-    const genesis = createGenesisEvent(chainKP, sha256Str('SCADA-Spec'));
+    const genesis = createGenesisEvent(chainKP, sha256Str('example-specification'));
     const chainEvents: ContinuityEvent[] = [genesis];
     let prev = genesis;
 
@@ -1212,7 +1212,7 @@ describe('Group 8: End-to-End Scenarios', () => {
     }
 
     // Inject drift
-    const m4 = portal.measure(enc.encode('COMPROMISED_BINARY'), binaryMeta);
+    const m4 = portal.measure(enc.encode('example program, changed'), binaryMeta);
     expect(m4.match).toBe(false);
     expect(portal.state).toBe('DRIFT_DETECTED');
 
@@ -1220,7 +1220,7 @@ describe('Group 8: End-to-End Scenarios', () => {
       subjectId: subId, artifactRef: artRef,
       currentHash: `${m4.currentBytesHash}||${m4.currentMetaHash}`,
       sealedHash: `${m4.expectedBytesHash}||${m4.expectedMetaHash}`,
-      driftDetected: true, driftDescription: 'Binary compromise', action: 'QUARANTINE',
+      driftDetected: true, driftDescription: 'content changed', action: 'QUARANTINE',
       measurementType: 'EXECUTABLE_IMAGE', seq: portal.sequenceCounter++,
       prevLeaf: prev.leaf_hash, portalKP,
     });
@@ -1232,15 +1232,15 @@ describe('Group 8: End-to-End Scenarios', () => {
     portal.enforce('QUARANTINE');
     expect(portal.state).toBe('PHANTOM_QUARANTINE');
 
-    // Forensic capture
+    // Capture an input while in quarantine
     const q = initQuarantine();
-    captureInput(q, 'cmd', 'exfiltrate');
+    captureInput(q, 'command', 'first');
     expect(q.forensic_buffer).toHaveLength(1);
 
     const forensicReceipt = generateReceipt({
       subjectId: subId, artifactRef: artRef,
-      currentHash: sha256Str('forensic'), sealedHash: artifact.sealed_hash,
-      driftDetected: true, driftDescription: 'Forensic capture', action: 'QUARANTINE',
+      currentHash: sha256Str('captured_input'), sealedHash: artifact.sealed_hash,
+      driftDetected: true, driftDescription: 'input captured in quarantine', action: 'QUARANTINE',
       measurementType: 'EXECUTABLE_IMAGE', seq: portal.sequenceCounter++,
       prevLeaf: prev.leaf_hash, portalKP,
     });
@@ -1256,8 +1256,8 @@ describe('Group 8: End-to-End Scenarios', () => {
     expect(types.filter(t => t === 'INTERACTION_RECEIPT').length).toBeGreaterThanOrEqual(4);
   });
 
-  it('8.2 Drone - Safe-state transition', () => {
-    const result = runAutonomousVehicleScenario();
+  it('8.2 Disclosure: a substitute, then the safe state', () => {
+    const result = runDisclosureScenario();
 
     expect(verifyEvidenceBundle(JSON.stringify(result.sepBundle), result.sepBundle.public_key).verdict).toBe('VERIFIED');
 
@@ -1273,8 +1273,8 @@ describe('Group 8: End-to-End Scenarios', () => {
     expect(integrity.valid).toBe(true);
   });
 
-  it('8.3: AI Agent - Complete lab demo', () => {
-    const result = runAiAgentScenario();
+  it('8.3 Delegation: a second agent, then a forbidden order of calls', () => {
+    const result = runDelegationScenario();
 
     expect(verifyEvidenceBundle(JSON.stringify(result.sepBundle), result.sepBundle.public_key).verdict).toBe('VERIFIED');
 
@@ -1320,18 +1320,18 @@ describe('Group 9: Independent Verifier Proof', () => {
   });
 
   it('9.2: Independent verifier reaches same conclusion as AGA verifier', () => {
-    const scada = runScadaScenario();
+    const scenario = runQuarantineScenario();
 
 
     // Independent SEP verifier (zero AGA imports) says VERIFIED on the canonical SEP bundle
-    const indResult = verifyEvidenceBundle(JSON.stringify(scada.sepBundle), scada.sepBundle.public_key);
+    const indResult = verifyEvidenceBundle(JSON.stringify(scenario.sepBundle), scenario.sepBundle.public_key);
     expect(indResult.verdict).toBe('VERIFIED');
     expect(indResult.issuerVerified).toBe(true);
   });
 
   it('9.3: Independent verifier detects tampered bundle', () => {
-    const scada = runScadaScenario();
-    const bundle = scada.sepBundle;
+    const scenario = runQuarantineScenario();
+    const bundle = scenario.sepBundle;
 
     // Tamper a receipt signature (still valid hex, wrong signature)
     const tampered = {
@@ -1344,13 +1344,13 @@ describe('Group 9: Independent Verifier Proof', () => {
   });
 
   it('9.4: Independent verifier works on all 3 scenario bundles', () => {
-    const s1 = runScadaScenario();
+    const s1 = runQuarantineScenario();
     expect(verifyEvidenceBundle(JSON.stringify(s1.sepBundle), s1.sepBundle.public_key).verdict).toBe('VERIFIED');
 
-    const s2 = runAutonomousVehicleScenario();
+    const s2 = runDisclosureScenario();
     expect(verifyEvidenceBundle(JSON.stringify(s2.sepBundle), s2.sepBundle.public_key).verdict).toBe('VERIFIED');
 
-    const s3 = runAiAgentScenario();
+    const s3 = runDelegationScenario();
     expect(verifyEvidenceBundle(JSON.stringify(s3.sepBundle), s3.sepBundle.public_key).verdict).toBe('VERIFIED');
   });
 });

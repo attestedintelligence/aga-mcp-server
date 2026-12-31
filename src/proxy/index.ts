@@ -121,7 +121,7 @@ async function startAction(opts: { port: string; host: string; controlPort: stri
       // which left the shipped binary silent about its own key.
       console.log(`Signing ${proxy!.describeKey()}`);
       if (proxy!.keyIsEphemeral) {
-        console.log('  This key is EPHEMERAL: it rotates on restart, so do not pin it. Set AGA_GATEWAY_KEY or AGA_GATEWAY_KEY_FILE to persist it (see DEPLOYMENT.md).');
+        console.log('  This key is EPHEMERAL: it rotates on restart, so do not pin it. Set AGA_GATEWAY_KEY or AGA_GATEWAY_KEY_FILE to persist it (see docs/USING.md).');
       }
       if (opts.upstream) console.log(`Upstream (stdio): ${opts.upstream}`);
       if (opts.upstreamUrl) console.log(`Upstream (HTTP): ${opts.upstreamUrl}`);
@@ -198,11 +198,15 @@ program
   .description('Stop the running proxy')
   .action(async () => {
     const pidFile = getPidFile();
-    if (!fs.existsSync(pidFile)) {
+    let held: string;
+    try {
+      held = fs.readFileSync(pidFile, 'utf-8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       console.log('No running proxy found');
       return;
     }
-    const pid = parsePidFile(fs.readFileSync(pidFile, 'utf-8'));
+    const pid = parsePidFile(held);
     if (pid === null) {
       console.log('The PID file does not hold a valid process id; nothing was signalled. Remove it by hand: ' + pidFile);
       process.exitCode = 1;
@@ -211,11 +215,15 @@ program
     try {
       process.kill(pid, 'SIGTERM');
       console.log(`Sent SIGTERM to proxy (PID ${pid})`);
-      fs.unlinkSync(pidFile);
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+        console.log(`Process ${pid} could not be signalled, and the PID file stays: ${(error as Error).message}`);
+        process.exitCode = 1;
+        return;
+      }
       console.log('Proxy process not found, cleaning up PID file');
-      fs.unlinkSync(pidFile);
     }
+    fs.rmSync(pidFile, { force: true }); // the proxy may have removed it first
   });
 
 // ── status ───────────────────────────────────────────────────
@@ -227,18 +235,23 @@ program
     if (proxy) {
       console.log(JSON.stringify(proxy.getStatus(), null, 2));
     } else {
-      const pidFile = getPidFile();
-      if (fs.existsSync(pidFile)) {
-        const pid = parsePidFile(fs.readFileSync(pidFile, 'utf-8'));
-        try {
-          if (pid === null) throw new Error('invalid pid file');
-          process.kill(pid, 0); // Check if alive
-          console.log(JSON.stringify({ running: true, pid }, null, 2));
-        } catch {
-          console.log(JSON.stringify({ running: false, stale_pid: pid }, null, 2));
-        }
-      } else {
+      let held: string;
+      try {
+        held = fs.readFileSync(getPidFile(), 'utf-8'); // as in stop: the proxy may remove it at any moment
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         console.log(JSON.stringify({ running: false }, null, 2));
+        return;
+      }
+      const pid = parsePidFile(held);
+      try {
+        if (pid === null) throw new Error('invalid pid file');
+        process.kill(pid, 0); // Check if alive
+        console.log(JSON.stringify({ running: true, pid }, null, 2));
+      } catch (error) {
+        // As in stop: only ESRCH says that the process is gone. One that may not be signalled is there.
+        const there = pid !== null && (error as NodeJS.ErrnoException).code !== 'ESRCH';
+        console.log(JSON.stringify(there ? { running: true, pid } : { running: false, stale_pid: pid }, null, 2));
       }
     }
   });

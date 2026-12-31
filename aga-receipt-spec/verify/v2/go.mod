@@ -7,4 +7,4 @@ go 1.25.0
 
 require github.com/cloudflare/circl v1.6.3
 
-require golang.org/x/sys v0.43.0 // indirect
+require golang.org/x/sys v0.44.0 // indirect

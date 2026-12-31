@@ -13,9 +13,9 @@ import { gzipSync } from 'node:zlib';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'scripts', 'check-version-coherence.mjs');
-const DOCS = ['package.json', 'README.md', 'CHANGELOG.md', 'DEPLOYMENT.md', 'THREAT_BOUNDARY.md', 'SECURITY.md',
-  'REPRODUCIBILITY.md', 'independent-verifier/package.json', 'independent-verifier/README.md',
-  'independent-verifier/CHANGELOG.md', 'independent-verifier/SECURITY.md'];
+const DOCS = ['package.json', 'README.md', 'CHANGELOG.md', 'SPEC.md', 'LIMITS.md', 'SECURITY.md',
+  'docs/USING.md', 'docs/CHECK-A-RELEASE.md', 'independent-verifier/package.json', 'independent-verifier/README.md',
+  'independent-verifier/CHANGELOG.md'];
 const RUNTIME_V = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const VERIFIER_V = JSON.parse(readFileSync(join(ROOT, 'independent-verifier', 'package.json'), 'utf8')).version;
 const STALE = '0.0.1';
@@ -23,6 +23,7 @@ const STALE = '0.0.1';
 function copyRepo() {
   const dir = mkdtempSync(join(tmpdir(), 'coherence-'));
   mkdirSync(join(dir, 'independent-verifier'));
+  mkdirSync(join(dir, 'docs'));
   for (const d of DOCS) copyFileSync(join(ROOT, d), join(dir, d));
   return dir;
 }
@@ -57,12 +58,12 @@ test('a historical sentence naming an older version is not a current-version lit
 for (const [name, doc, text] of [
   ['a runtime install reference', 'README.md', `npx -y @attested-intelligence/aga-mcp-server@${STALE}`],
   ['a verifier reference in the runtime documents', 'README.md', `npx -y @attested-intelligence/aga-verify@${STALE} bundle.json`],
-  ['"reference runtime"', 'DEPLOYMENT.md', `Reference runtime ${STALE} evaluates covered calls.`],
-  ['"Current runtime release:"', 'REPRODUCIBILITY.md', `Current runtime release: ${STALE}, published long ago.`],
-  ['a candidate label naming the current version', 'THREAT_BOUNDARY.md', `The ${RUNTIME_V} candidate bounds a download.`],
+  ['"reference runtime"', 'docs/USING.md', `Reference runtime ${STALE} evaluates covered calls.`],
+  ['"Current runtime release:"', 'docs/CHECK-A-RELEASE.md', `Current runtime release: ${STALE}, published long ago.`],
+  ['a candidate label naming the current version', 'LIMITS.md', `The ${RUNTIME_V} candidate bounds a download.`],
   ['a verifier install reference', 'independent-verifier/README.md', `npx @attested-intelligence/aga-verify@${STALE} sample-bundle.json`],
   ['"Current verifier release:"', 'independent-verifier/README.md', `Current verifier release: ${STALE}, published long ago.`],
-  ['a runtime reference in the verifier documents', 'independent-verifier/SECURITY.md', `npx -p @attested-intelligence/aga-mcp-server@${STALE} aga-proxy export`],
+  ['a runtime reference in the verifier documents', 'independent-verifier/README.md', `npx -p @attested-intelligence/aga-mcp-server@${STALE} aga-proxy export`],
   ['a verifier candidate label', 'independent-verifier/CHANGELOG.md', `The ${VERIFIER_V} candidate is not yet published.`],
 ]) {
   test(`a planted stale literal fails: ${name}`, (t) => {
@@ -174,12 +175,15 @@ test('a packed tarball: clean passes, a planted literal fails, the peer is check
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+/** A document's text on the release day: the date and every place in double square brackets filled. */
+const onTheDay = (s, date = '2026-12-31') => s.replaceAll('YYYY-MM-DD', date).replace(/\[\[.*?\]\]/g, '1');
+
 test('a packed tarball with --release: a release-date placeholder fails, a filled date passes', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'coherence-release-'));
   try {
     // The committed documents may hold placeholders until the release day: fill them, then plant one
     // line in another wording, so the failure can only come from the planted line.
-    const fill = (entries) => entries.map(([p, s]) => [p, s.replaceAll('YYYY-MM-DD', '2026-12-31')]);
+    const fill = (entries) => entries.map(([p, s]) => [p, onTheDay(s)]);
     const held = join(dir, 'held.tgz');
     const planted = fill(packOf('')).map(([p, s]) => [p, p === 'package/README.md' ? `${s}## Notes | YYYY-MM-DD\n` : s]);
     writeFileSync(held, tgz(planted));
@@ -193,6 +197,17 @@ test('a packed tarball with --release: a release-date placeholder fails, a fille
     assert.match(hits[0], new RegExp(`held\\.tgz:package/README\\.md:${line}: the release date is still the placeholder`));
     t.diagnostic(`exit ${r.status}; ${r.out.split('\n').filter((l) => l.includes('placeholder')).join(' | ').trim()}`);
     assert.equal(run(held, '--repo', ROOT).status, 0, 'without --release the placeholder is not checked');
+    for (const [file, place] of [['README.md', '[[MEDIAN]]'], ['CHANGELOG.md', '[[the slowest [ms] of all]]']]) {
+      const unfilled = join(dir, 'unfilled.tgz');
+      const pack = fill(packOf(''));
+      assert.ok(pack.some(([p]) => p === `package/${file}`), file);
+      writeFileSync(unfilled, tgz(pack.map(([p, s]) => [p, p === `package/${file}` ? `${s}It takes ${place} ms.\n` : s])));
+      r = run(unfilled, '--repo', ROOT, '--release');
+      assert.equal(r.status, 1, r.out);
+      const said = r.out.split('\n').filter((l) => l.includes('that nobody has filled'));
+      assert.equal(said.length, 1, r.out);
+      assert.ok(said[0].includes(`package/${file}:`) && said[0].includes(`: ${place} is a placeholder`), said[0]);
+    }
     const dated = join(dir, 'dated.tgz');
     writeFileSync(dated, tgz(fill(packOf('## Notes (released 2026-12-31)'))));
     r = run(dated, '--repo', ROOT, '--release');
@@ -284,7 +299,7 @@ test('a packed tarball: the package changelog, long names, links and damaged arc
 
 test('--release: every "(released ...)" is a calendar date, and the package gives its own version one date', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'coherence-dates-'));
-  const fill = (entries, date = '2026-12-31') => entries.map(([p, s]) => [p, s.replaceAll('YYYY-MM-DD', date)]);
+  const fill = (entries, date = '2026-12-31') => entries.map(([p, s]) => [p, onTheDay(s, date)]);
   try {
     // Control: every placeholder filled with one real date passes.
     const good = join(dir, 'good.tgz');

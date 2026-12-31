@@ -50,7 +50,7 @@ export interface ResolveGatewayKeyOptions {
 
 const EPHEMERAL_NOTE =
   'it rotates on restart, so evidence-bundle provenance cannot be pinned across restarts. ' +
-  'Set AGA_GATEWAY_KEY (64-hex 32-byte seed) or AGA_GATEWAY_KEY_FILE to persist it. See DEPLOYMENT.md.';
+  'Set AGA_GATEWAY_KEY (64-hex 32-byte seed) or AGA_GATEWAY_KEY_FILE to persist it. See docs/USING.md.';
 
 /**
  * Resolve the gateway signing key from the operator's environment.

@@ -5,7 +5,7 @@ name: known-answer-tests
 # and Wycheproof vectors fetched at pinned commits and checked by SHA-256 (fixtures/kat/). These
 # test the libraries; the composite ML-DSA-65+Ed25519 framing has no third-party vectors.
 # Two controls must fail on every run: a changed vector file is refused, and a planted wrong
-# answer fails each implementation's signature-verification groups. See fixtures/kat/README.md.
+# answer fails each implementation's signature-verification groups. See fixtures/README.md.
 on:
   pull_request:
     paths:

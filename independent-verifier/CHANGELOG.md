@@ -1,107 +1,57 @@
 # Changelog
 
-All notable changes to `@attested-intelligence/aga-verify` are recorded here, newest first. This package follows [Semantic Versioning](https://semver.org). Any change that can flip a verification verdict is called out explicitly, first.
+The changes to `@attested-intelligence/aga-verify`, newest first. Versions follow [Semantic Versioning](https://semver.org).
+
+## Unreleased
+
+- The package no longer carries `SECURITY.md`: its README says how to report a weakness, and names `SPEC.md`, the specification that replaces `VERIFICATION_RULE.md`. No verdict or exit code changes.
 
 ## 3.0.0 (released 2026-12-08)
 
-Applies `VERIFICATION_RULE.md` and verifies the hybrid suite. Verdict changes, all toward FAILED or
-UNSUPPORTED_PROFILE except the first:
+The verifier now follows one written rule, `VERIFICATION_RULE.md` (now `SPEC.md`). Some bundles that 2.2.3 verified are now FAILED or UNSUPPORTED_PROFILE. The [full entry](https://github.com/attestedintelligence/aga-mcp-server/blob/8149781ade093bdf660e144479d4f4383d8d37e7/independent-verifier/CHANGELOG.md#300-released-2026-12-08) has the details.
 
-- `ML-DSA-65+Ed25519-SHA256-JCS` bundles are verified through `node:crypto` on Node.js 24.6.0 or later, still
-  with zero dependencies (they were FAILED). Where `node:crypto` has no ML-DSA, such a bundle is
-  UNSUPPORTED_PROFILE, exit 3, naming that version.
-- A member name repeated in any object is FAILED (it verified, reading the last copy).
-- A string or member name holding an unpaired surrogate escape (a lone `\ud800` to `\udfff`) is FAILED wherever it
-  appears (it was FAILED only inside a signed object; elsewhere, such as an added envelope member, it verified).
-- A missing or malformed `schema_version`, a receipt whose suite differs from the envelope's, and a Merkle
-  proof without exactly its five members (`directions` included) are FAILED.
-- A well-formed suite or format version this verifier does not implement is UNSUPPORTED_PROFILE, exit 3 (an
-  unregistered suite was FAILED).
-- A malformed `--pubkey` is judged against the bundle's suite after the bundle is read and is FAILED, exit 1
-  (it was a usage error, exit 2, before reading, which left an S2 key impossible to pin). It never downgrades
-  to an integrity-only check.
-- `--allow legacy-ok|hybrid-only|<suites>` sets the accepted suites (default `legacy-ok`, both); a suite
-  outside it is FAILED with reason policy, exit 4.
-- Results also report suite class, key trust, time evidence and continuity.
-- Each Merkle proof must be the canonical tree's proof for its index (odd nodes promoted, never duplicated), and
-  the root that tree's root. A checkpoint signed over a padded tree, a tree with leaves outside the bundle, a
-  duplicated odd node or reversed children verified before.
-- Every signed member has one type: in a receipt, `receipt_version` "1.0", `decision` PERMITTED or DENIED,
-  `request_id` a string, a safe integer or null, `arguments_hash` and `previous_receipt_hash` 64 lowercase hex
-  characters or empty, the rest strings; in the checkpoint, `head_leaf_hash` and `merkle_root` 64 lowercase hex
-  characters, `leaf_count` a safe integer, `generated_at` a timestamp of the receipts' form, the rest strings.
-  An object or array as a member's value is FAILED. A first receipt's `previous_receipt_hash` of null, false or
-  0 is FAILED (it read as empty).
-- The envelope has its twelve required members and may have `roughtime_attestations` (an array) and
-  `batch_metadata` and `identity_metadata` (each an object or null), as the Python emitter writes them; any
-  other member is FAILED.
-- A `--pubkey` that is a well-formed key of the other suite is FAILED with reason policy, exit 4, when the
-  verifier implements the bundle's suite. In 2.2.3 a
-  well-formed S1 key given for an S2 bundle was FAILED, exit 1, and a composite key was a usage error, exit 2.
-- An ML-DSA-65 key whose `t1` is all zero is refused as not well-formed, because a signature on any message can
-  be computed from it. This refuses one evident encoding and is not a test of a key's strength; a pin is trusted
-  because of where it was obtained (`VERIFICATION_RULE.md` section 5).
-- Exit codes: `--help`, `-h` or `--version` with a bundle or any other argument is a usage error, exit 2; it
-  printed and exited 0 whatever the bundle. Any other argument that begins with `-` (`-V`, `-hh`, a lone `-`) is
-  an option, an unknown one is a usage error, no option value begins with `-`, and `--` ends the options, so a
-  caller passing a path it does not control writes `-- <path>`.
-- The suite class of ML-DSA-65+Ed25519-SHA256-JCS prints as `hybrid`, and its allow-list shorthand is
-  `hybrid-only`; `--allow post-quantum` is a usage error, exit 2. (2.2.3 printed no suite class and had no `--allow`.)
-- Output only: an unreadable bundle file prints the metadata line after its verdict, and bytes that are not
-  UTF-8 print `FAIL  unambiguous_json` as well. `verifyEvidenceBundle` returns the step `unambiguous_json`
-  (not an empty step list) for any text the rule's reading clause refuses, so the command line names it.
-- A member name with an unpaired surrogate in an object passed to `verifySepBundle` already parsed is refused
-  in canonicalization, as such a string value was; the text path already refused both.
-- Output only: a number that is not a JS-safe integer in a signed receipt prints `FAIL  structural`, the check
-  that refuses it, with the floor's message among the errors. It printed `FAIL  verifier_exception` alone, the line for any
-  error thrown during the checks, because the safe-integer floor threw after the structural check and the
-  steps recorded before it were dropped. Any other error thrown there still prints `FAIL  verifier_exception`.
-- The library returns `issuerVerified` true only with VERIFIED; throws a TypeError unless the allow-list, new in
-  3.0.0, is an array of strings; and reads a suite's class only from its own table, so a
-  suite named `constructor` is UNSUPPORTED_PROFILE with class unknown.
+### Security fixes
 
-## 2.2.3 · 2026-09-30
+- A bundle that repeats a member name in any object is FAILED ([GHSA-v8gx-67h7-wgrc](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-v8gx-67h7-wgrc)).
+- The unsigned envelope, metadata and Merkle proofs must have exactly the members and types of the format ([GHSA-wq35-3p83-q33r](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-wq35-3p83-q33r)).
+- The type of every signed member is checked, and the envelope, the receipts and the checkpoint must name the same signature suite ([GHSA-v33q-mp2c-542m](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-v33q-mp2c-542m)).
+- Each Merkle proof, and the root, must be those of the one tree that the format defines ([GHSA-g38c-mpqv-4h33](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-g38c-mpqv-4h33)).
+- A bundle file that is not valid UTF-8 is FAILED ([GHSA-9mr2-f5wx-gxrv](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-9mr2-f5wx-gxrv)).
+- `--help`, `-h` or `--version` with a bundle or any other argument is a usage error, exit 2. It exited 0 whatever the bundle ([GHSA-jf58-jh72-p37c](https://github.com/attestedintelligence/aga-mcp-server/security/advisories/GHSA-jf58-jh72-p37c)).
 
-Malformed supplied expected keys now produce FAILED in the library API rather than an integrity-only VERIFIED result. This is an intentional verdict change for invalid trust inputs; the signed record construction is unchanged.
+### Breaking changes
 
-- A trailing `--pubkey`, repeated options, unknown options and ambiguous file/sample selection are usage errors, exit 2.
-- Options consume their values, so a key before the bundle filename is handled correctly.
-- Correct keys, well-formed wrong keys and deliberately absent keys preserve their existing verification semantics.
-- Integrity-only output uses a semicolon in place of an em dash.
-- Added bounded expected-key and CLI controls. Runtime gateway code is outside this package release.
+- A well-formed suite or `schema_version` that this verifier does not implement is UNSUPPORTED_PROFILE, exit 3. An unregistered suite was FAILED, and an unknown `schema_version` was VERIFIED.
+- A missing or malformed `schema_version`, and an unpaired surrogate escape such as `\ud800` anywhere, are FAILED.
+- A malformed `--pubkey` is FAILED, exit 1. It was a usage error, exit 2. A well-formed key of the other suite is FAILED with reason `policy`, exit 4.
+- Any argument that begins with `-` is an option, and an unknown one is a usage error. Write `-- <path>` for a path that you do not control.
+- In the library, `issuerVerified` is true only with a VERIFIED verdict.
 
-## 2.2.2 · 2026-09-25
+### New
 
-Documentation and version only; `dist/` and `verify.ts` are 2.2.1's, byte for byte.
+- Bundles in the suite `ML-DSA-65+Ed25519-SHA256-JCS` are verified on Node.js 24.6.0 or later. They were FAILED. On an older Node.js they are UNSUPPORTED_PROFILE. An ML-DSA-65 key whose `t1` is all zero is refused.
+- `--allow legacy-ok|hybrid-only|<suites>` sets which suites are accepted. The default is both. A bundle in another suite is FAILED with reason `policy`, exit 4. In the library, an allow-list that is not an array of strings throws a TypeError.
+- Results also give the suite class, the key trust, the time evidence and the continuity.
+- The output names the check that failed in more cases, such as `unambiguous_json` for a file that is not UTF-8.
 
-- Adds `SECURITY.md` to the package: how to report a vulnerability privately (GitHub private vulnerability reporting
-  or email).
-- The README's provenance example says which key to pin: for the site's sample bundle, the published sample-bundle
-  key (a fixture no gateway holds); for your own bundles, your gateway's key.
+## 2.2.3 (released 2026-09-30)
 
-## 2.2.1 · 2026-09-23
+- **Breaking:** the library gives FAILED for a malformed expected key. It ignored the key and could answer VERIFIED.
+- A `--pubkey` without a value, a repeated or unknown option, and a file together with a sample are usage errors, exit 2.
+- A key given before the name of the bundle is read correctly.
 
-Documentation only; no code change. `dist/aga-verify.mjs`, `verify.ts`, `README.md`, `example-bundle.json` and
-`LICENSE` are byte-identical to 2.2.0. The CHANGELOG shipped inside the 2.2.0 package called 2.2.0 unreleased and
-filed the malformed-pin guard under "Unreleased". Both shipped in 2.2.0 on 2026-08-29, and this file now says so.
+## 2.2.2 (released 2026-09-25)
 
-## 2.2.0 · 2026-08-29
+Documentation only.
 
-Published to npm on 2026-08-29 with SLSA provenance. The work was completed 2026-07-31; the malformed-pin guard
-was added 2026-08-28.
+## 2.2.1 (released 2026-09-23)
 
-- **Verification now fail-closed rejects integers outside ±2^53 in receipt/checkpoint numeric fields; bundles previously VERIFIED may now FAIL; this closes the cross-language verdict split.** JavaScript loses integer precision beyond `Number.MAX_SAFE_INTEGER`, so a bundle carrying e.g. `leaf_count > 2^53` could VERIFY here on bytes the Go and Python verifiers read as a different number. Every stack now rejects the same out-of-range bundles at the same floor.
-- **A malformed `--pubkey` is now a hard usage error (exit 2), never a silent downgrade.** A key that
-  is not exactly 64 lowercase hex previously fell through to `pinned = false`, skipping the
-  `gateway_key_match` step entirely, so a truncated or mistyped key printed
-  an integrity-only success message and exited 0, telling an operator who *did* pass a
-  key that they had not. The reference verifier (`aga-receipt-spec/verify/verify-sep.mjs`) has always
-  refused this; the guard had never propagated here, the file that becomes this package.
-  `REVIEWER_GUIDE.md`'s claim that "a malformed `--pubkey` is a hard error, not a silent downgrade"
-  was false for the shipped tool and is now true. Regression-tested in both directions.
-- CLI entry guard: the CLI now runs only when this module itself is the executed entry script; resolved `process.argv[1]` must equal the module's own file path (realpath-resolved, so npm `.bin` symlinks still match; case-folded on Windows). The previous check ran the CLI whenever the entry script's path merely contained the substring `verify`, so importing the library from such a path hijacked stdout and called `process.exit()`. Regression-tested in both directions.
-- Internal: `node:` builtin imports are now static, removing the module's only top-level awaits.
+Documentation only.
 
-## 2.1.1 and earlier
+## 2.2.0 (released 2026-08-29)
 
-See `git log -- independent-verifier/` in the repository.
+- **Breaking:** an integer outside ±2^53 in a signed member is FAILED. JavaScript could verify a bundle that Go and Python read as another number.
+- **Breaking:** a malformed `--pubkey` is an error, exit 2. It was ignored, and the result was VERIFIED without a check of the key.
+- Importing the library no longer starts the command line when the path of the importing script contains `verify`.
+
+Earlier versions are in the history of the repository.

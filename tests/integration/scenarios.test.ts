@@ -1,19 +1,19 @@
 /**
- * Integration tests for all 3 deployment scenarios.
+ * Integration tests of the three scenarios in tests/scenarios/.
  * Each scenario produces a canonical SEP evidence bundle that verifies offline (with provenance),
  * plus a continuity chain with the expected event types.
  */
 import { describe, it, expect } from 'vitest';
-import { runScadaScenario } from '../../scenarios/scada-enforcement.js';
-import { runAutonomousVehicleScenario } from '../../scenarios/autonomous-vehicle.js';
-import { runAiAgentScenario } from '../../scenarios/ai-agent-governance.js';
+import { runQuarantineScenario } from '../scenarios/quarantine.js';
+import { runDisclosureScenario } from '../scenarios/disclosure.js';
+import { runDelegationScenario } from '../scenarios/delegation.js';
 import { verifyEvidenceBundle } from '../../independent-verifier/verify.js';
 
 const verifies = (b: { public_key: string }) => verifyEvidenceBundle(JSON.stringify(b), b.public_key);
 
-describe('Integration - Deployment Scenarios', () => {
-  it('SCADA: seal -> monitor -> drift -> quarantine -> forensic -> revoke -> SEP bundle verifies', () => {
-    const result = runScadaScenario();
+describe('Integration: scenarios', () => {
+  it('quarantine: seal -> monitor -> drift -> quarantine -> capture -> revoke -> SEP bundle verifies', () => {
+    const result = runQuarantineScenario();
     const v = verifies(result.sepBundle);
     expect(v.verdict).toBe('VERIFIED');
     expect(v.issuerVerified).toBe(true);
@@ -26,16 +26,16 @@ describe('Integration - Deployment Scenarios', () => {
     expect(types).toContain('REVOCATION');
   });
 
-  it('Drone: seal -> monitor -> disclose (substitution) -> drift -> SAFE_STATE -> SEP bundle verifies', () => {
-    const result = runAutonomousVehicleScenario();
+  it('disclosure: seal -> monitor -> disclose (substitution) -> drift -> SAFE_STATE -> SEP bundle verifies', () => {
+    const result = runDisclosureScenario();
     expect(verifies(result.sepBundle).verdict).toBe('VERIFIED');
     const types = result.chain.map(e => e.event_type);
     expect(types).toContain('DISCLOSURE');
     expect(types).toContain('SUBSTITUTION');
   });
 
-  it('AI Agent: seal -> monitor -> behavioral checks -> delegate -> behavioral drift -> SEP bundle verifies', () => {
-    const result = runAiAgentScenario();
+  it('delegation: seal -> monitor -> behavioral checks -> delegate -> behavioral drift -> SEP bundle verifies', () => {
+    const result = runDelegationScenario();
     expect(verifies(result.sepBundle).verdict).toBe('VERIFIED');
     const types = result.chain.map(e => e.event_type);
     expect(types).toContain('DELEGATION');

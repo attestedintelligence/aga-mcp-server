@@ -29,8 +29,8 @@ const ALLOWED_TOPLEVEL = new Set([
   'CHANGELOG.md',
   'LICENSE',
   'SECURITY.md',
-  'THREAT_BOUNDARY.md',
-  'DEPLOYMENT.md',
+  'LIMITS.md',
+  'docs/USING.md',
 ]);
 const ALLOWED_DIR_PREFIX = 'dist/';
 
@@ -51,7 +51,7 @@ const REQUIRED = [
   'dist/sep/verify.js',
   'README.md',
   'LICENSE',
-  'THREAT_BOUNDARY.md',
+  'LIMITS.md',
 ];
 
 // Apply every path gate to a list of tarball paths (forward slashes).

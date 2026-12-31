@@ -8,6 +8,6 @@
     "sourceMap": false,
     "types": ["node"]
   },
-  "include": ["tests/**/*.ts", "scenarios/**/*.ts", "independent-verifier/test/**/*.ts"],
+  "include": ["tests/**/*.ts", "independent-verifier/test/**/*.ts"],
   "exclude": []
 }

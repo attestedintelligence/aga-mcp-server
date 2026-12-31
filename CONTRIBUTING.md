@@ -1,89 +1,29 @@
-# Contributing to AGA
+# Contributing
 
-Thank you for your interest in contributing to Attested Governance Artifacts.
+Bug reports and pull requests are welcome.
 
-## Development Setup
+## Report a problem
 
-```bash
+Report a vulnerability privately, as [`SECURITY.md`](SECURITY.md) says, not in an issue. For anything else, look in [`LIMITS.md`](LIMITS.md) first, then [open an issue](https://github.com/attestedintelligence/aga-mcp-server/issues) with the version, what you ran, what you expected and what happened. Never attach a signing key.
+
+## Change something
+
+Send a pull request against `main`. For a large change, open an issue first. You need Node.js 22, 24 or 26.
+
+```sh
 git clone https://github.com/attestedintelligence/aga-mcp-server.git
 cd aga-mcp-server
-npm install
-npm test
+npm ci
+npm run check    # build, type check, tests, conformance bundles, package contents
+npm run verify   # the tests of aga-verify
 ```
 
-### Prerequisites
+A pull request must pass every [workflow](.github/workflows/) that it starts. They run these checks and more: the examples in the documents, the statement in `SECURITY.md` by the commands in [`CLAIMS.md`](CLAIMS.md), and every verifier on the [test vectors](fixtures/README.md).
 
-- Node.js 20+
-- npm 9+
+- A change of behavior comes with a test that fails without it.
+- No change may alter a verdict that [`SPEC.md`](SPEC.md) gives (section 10).
+- After a change in `aga-receipt-spec/`, run `node scripts/receipt-spec-pins.mjs --write` and commit the hashes with it.
+- The JSON Schema is to be served at the address in its `$id`. Once it is there, the file never changes. A schema with other rules gets another address.
+- The vectors that `anchors/0002/inclusion.json` names keep their bytes, because a time-stamped statement covers them.
 
-### Running Tests
-
-```bash
-npm test                    # Run all tests
-npm run test:conformance    # Cross-language conformance vectors
-npm run test:watch          # Watch mode
-```
-
-### Project Structure
-
-```
-src/               # Core AGA implementation
-independent-verifier/  # Standalone verification tool
-scenarios/         # Deployment scenario implementations
-tests/             # Test suite
-scripts/           # Utility scripts
-```
-
-## Guidelines
-
-### Code Style
-
-- TypeScript strict mode
-- No `any` types without explicit justification
-- All public functions must include JSDoc comments
-- Cryptographic operations must be deterministic and offline-capable
-
-### Commit Messages
-
-Use clear, descriptive commit messages:
-
-```
-Add a signed Merkle checkpoint to the receipt chain
-Fix sealed hash computation for empty claim arrays
-Update Evidence Bundle schema to v1.1
-```
-
-### Pull Requests
-
-1. Fork the repository
-2. Create a feature branch from `main`
-3. Write tests for new functionality
-4. Ensure all existing tests pass (`npm test`)
-5. Submit a pull request with a clear description
-
-### Testing Requirements
-
-- All new features must include tests
-- Cryptographic operations require both positive and negative test cases
-- Evidence Bundle tests must verify offline verification capability
-- Maintain or improve the existing test count
-
-### Areas of Contribution
-
-- Test coverage improvements
-- Documentation clarification
-- Scenario implementations for new deployment environments
-- Performance optimizations (especially for O(1) receipt generation)
-- Independent verifier enhancements
-
-## Code of Conduct
-
-Be professional. Be constructive. Focus on the technical merits. We are building critical infrastructure governance technology and take quality seriously.
-
-## Questions
-
-For questions about contributing, open a GitHub issue or email [admin@attestedintelligence.com](mailto:admin@attestedintelligence.com).
-
----
-
-Attested Intelligence Holdings LLC
+[`docs/RELEASING.md`](docs/RELEASING.md) says how the maintainer makes a release.

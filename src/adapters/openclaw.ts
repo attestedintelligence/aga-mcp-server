@@ -18,7 +18,7 @@ import * as os from 'node:os';
 export class UnsupportedAdapterOperationError extends Error {
   readonly code = 'AGA_UNSUPPORTED_ADAPTER';
   constructor(operation: 'patch' | 'restore') {
-    super(`Automatic OpenClaw configuration ${operation} is disabled. This legacy adapter has no qualified transport or recovery contract. Preserve current configuration and backup files; see DEPLOYMENT.md section 7.`);
+    super(`Automatic OpenClaw configuration ${operation} is disabled. This legacy adapter has no qualified transport or recovery contract. Preserve current configuration and backup files; see docs/USING.md.`);
     this.name = 'UnsupportedAdapterOperationError';
   }
 }

@@ -1,33 +1,27 @@
 /**
- * Scenario 3: AI Agent Governance
- *
- * seal -> monitor -> behavioral checks -> delegate to sub-agent
- * -> disclosure substitution (agent.model_weights_hash -> model_family)
- * -> behavioral drift (forbidden sequence) -> bundle -> verify
+ * Scenario: an agent is attested with a baseline for its tool calls, measured, and delegates to a second agent; a claim
+ * that may not be disclosed is answered with a substitute; the agent then calls its tools in a forbidden order.
  */
-import { writeFileSync, mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { generateKeyPair, pkToHex } from '../src/crypto/sign.js';
-import { sha256Str } from '../src/crypto/hash.js';
-import { computeSubjectIdFromString } from '../src/core/subject.js';
-import { performAttestation } from '../src/core/attestation.js';
-import { generateArtifact, hashArtifact } from '../src/core/artifact.js';
-import { Portal } from '../src/core/portal.js';
-import { generateReceipt } from '../src/core/receipt.js';
-import { createGenesisEvent, appendEvent, verifyChainIntegrity } from '../src/core/chain.js';
-// legacy continuity bundle/checkpoint imports removed (P4) — scenario emits only the canonical SEP bundle
-import { BehavioralMonitor } from '../src/core/behavioral.js';
-import { deriveArtifact } from '../src/core/delegation.js';
-import { processDisclosure } from '../src/core/disclosure.js';
+import { generateKeyPair, pkToHex } from '../../src/crypto/sign.js';
+import { sha256Str } from '../../src/crypto/hash.js';
+import { computeSubjectIdFromString } from '../../src/core/subject.js';
+import { performAttestation } from '../../src/core/attestation.js';
+import { generateArtifact, hashArtifact } from '../../src/core/artifact.js';
+import { Portal } from '../../src/core/portal.js';
+import { generateReceipt } from '../../src/core/receipt.js';
+import { createGenesisEvent, appendEvent, verifyChainIntegrity } from '../../src/core/chain.js';
+import { BehavioralMonitor } from '../../src/core/behavioral.js';
+import { deriveArtifact } from '../../src/core/delegation.js';
+import { processDisclosure } from '../../src/core/disclosure.js';
 import { projectSepBundle } from './sep-bundle.js';
-import type { SepBundle } from '../src/sep/index.js';
+import type { SepBundle } from '../../src/sep/index.js';
 
 export interface ScenarioResult {
   sepBundle: SepBundle;
   chain: ReturnType<typeof createGenesisEvent>[];
 }
 
-export function runAiAgentScenario(): ScenarioResult {
+export function runDelegationScenario(): ScenarioResult {
   const enc = new TextEncoder();
 
   // 1. Generate keypairs
@@ -35,18 +29,18 @@ export function runAiAgentScenario(): ScenarioResult {
   const portalKP = generateKeyPair();
   const chainKP = generateKeyPair();
 
-  // 2. Create subject: simulated AI agent with tool access
-  const agentCode = 'AI_AGENT_v4.1: tools=[web_search, code_execute, file_read, summarize]; model=gpt-4-turbo';
-  const agentMeta = { filename: 'ai_agent.wasm', version: '4.1.0', author: 'ml_team', content_type: 'application/wasm' };
+  // 2. Create subject
+  const agentCode = 'example agent, version 1';
+  const agentMeta = { filename: 'agent.wasm', version: '1.0.0', author: 'example', content_type: 'application/wasm' };
   const subId = computeSubjectIdFromString(agentCode, agentMeta);
 
-  // 3. Attest and seal: AI agent behavioral baseline
+  // 3. Attest and seal, with a baseline for the tool calls
   const att = performAttestation({
     subject_identifier: subId,
-    policy_reference: sha256Str('ai-agent-governance-policy-v4'),
+    policy_reference: sha256Str('example-policy'),
     evidence_items: [
-      { label: 'model_card', content: 'GPT-4-turbo, safety-aligned, RLHF trained' },
-      { label: 'scope_approval', content: 'Approved tools: web_search, code_execute, file_read, summarize' },
+      { label: 'code_review', content: 'approved' },
+      { label: 'tool_list', content: 'web_search, code_execute, file_read, summarize' },
     ],
   });
 
@@ -61,8 +55,8 @@ export function runAiAgentScenario(): ScenarioResult {
 
   const artifact = generateArtifact({
     subject_identifier: subId,
-    policy_reference: sha256Str('ai-agent-governance-policy-v4'),
-    policy_version: 4,
+    policy_reference: sha256Str('example-policy'),
+    policy_version: 1,
     sealed_hash: att.sealed_hash!,
     seal_salt: att.seal_salt!,
     enforcement_parameters: {
@@ -73,7 +67,7 @@ export function runAiAgentScenario(): ScenarioResult {
       measurement_types: ['EXECUTABLE_IMAGE', 'LOADED_MODULES', 'CONFIG_MANIFEST'],
       behavioral_baseline: {
         permitted_tools: ['web_search', 'code_execute', 'file_read', 'summarize'],
-        forbidden_sequences: [['file_read', 'web_search', 'code_execute']], // data exfiltration pattern
+        forbidden_sequences: [['file_read', 'web_search', 'code_execute']],
         rate_limits: { web_search: 20, code_execute: 10, file_read: 30, summarize: 50 },
       },
     },
@@ -85,7 +79,7 @@ export function runAiAgentScenario(): ScenarioResult {
   const artRef = hashArtifact(artifact);
 
   // 4. Init chain
-  const genesis = createGenesisEvent(chainKP, sha256Str('AGA-Agent-Spec-v1'));
+  const genesis = createGenesisEvent(chainKP, sha256Str('example-specification'));
   const chainEvents: ReturnType<typeof createGenesisEvent>[] = [genesis];
   let prev = genesis;
 
@@ -128,18 +122,18 @@ export function runAiAgentScenario(): ScenarioResult {
   const cleanBehavior = monitor.measure();
   if (cleanBehavior.drift_detected) throw new Error('Unexpected behavioral drift in clean phase');
 
-  // 6. Delegate to sub-agent: reduced scope, reduced TTL
+  // 6. Delegate to a second agent: fewer triggers and measurement types, shorter TTL
   const delegation = deriveArtifact(artifact, {
-    enforcement_triggers: ['TERMINATE', 'SAFE_STATE'], // reduced from parent (no QUARANTINE)
-    measurement_types: ['EXECUTABLE_IMAGE', 'CONFIG_MANIFEST'], // reduced from parent (no LOADED_MODULES)
+    enforcement_triggers: ['TERMINATE', 'SAFE_STATE'], // no QUARANTINE
+    measurement_types: ['EXECUTABLE_IMAGE', 'CONFIG_MANIFEST'], // no LOADED_MODULES
     requested_ttl_seconds: 1800, // half of parent
-    delegation_purpose: 'Sub-agent for document summarization only',
+    delegation_purpose: 'summarize documents',
   }, issuerKP);
 
   if (!delegation.success) throw new Error(`Delegation failed: ${delegation.error}`);
 
   prev = appendEvent('DELEGATION', {
-    sub_agent_id: 'sub-agent-summarizer-001',
+    sub_agent_id: 'second-agent',
     parent_artifact_reference: artRef,
     child_artifact_hash: delegation.child_artifact_hash,
     permitted_tools: ['summarize'],
@@ -148,16 +142,16 @@ export function runAiAgentScenario(): ScenarioResult {
   }, prev, chainKP);
   chainEvents.push(prev);
 
-  // 7. Disclosure with substitution: agent.model_weights_hash -> agent.model_family
+  // 7. Request for agent.model_weights_hash, which no mode permits: a substitute is disclosed
   const claimValues: Record<string, unknown> = {
     'agent.model_weights_hash': 'sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
-    'agent.model_family': 'GPT-4',
-    'agent.model_generation': 'generation-4',
+    'agent.model_family': 'example-model',
+    'agent.model_generation': 'generation-1',
   };
 
   const disclosureResult = processDisclosure(
-    { requested_claim_id: 'agent.model_weights_hash', requester_id: 'auditor-001', mode: 'REVEAL_FULL', timestamp: new Date().toISOString() },
-    disclosurePolicy, claimValues, 4, prev.sequence_number, portalKP,
+    { requested_claim_id: 'agent.model_weights_hash', requester_id: 'requester-1', mode: 'REVEAL_FULL', timestamp: new Date().toISOString() },
+    disclosurePolicy, claimValues, 1, prev.sequence_number, portalKP,
   );
 
   if (!disclosureResult.was_substituted) throw new Error('Expected disclosure substitution');
@@ -175,11 +169,10 @@ export function runAiAgentScenario(): ScenarioResult {
     chainEvents.push(prev);
   }
 
-  // 8. Behavioral drift: forbidden tool sequence detected -> enforcement
-  // Trigger the forbidden sequence: file_read -> web_search -> code_execute
-  monitor.recordInvocation('file_read', sha256Str('read_sensitive_data'));
-  monitor.recordInvocation('web_search', sha256Str('search_exfil_endpoint'));
-  monitor.recordInvocation('code_execute', sha256Str('execute_exfil_script'));
+  // 8. Behavioral drift: the forbidden order file_read, web_search, code_execute
+  monitor.recordInvocation('file_read', sha256Str('file_read_args_2'));
+  monitor.recordInvocation('web_search', sha256Str('search_query_2'));
+  monitor.recordInvocation('code_execute', sha256Str('code_args_1'));
 
   const driftMeasurement = monitor.measure();
   if (!driftMeasurement.drift_detected) throw new Error('Expected behavioral drift from forbidden sequence');
@@ -198,7 +191,7 @@ export function runAiAgentScenario(): ScenarioResult {
     subjectId: subId, artifactRef: artRef,
     currentHash: driftMeasurement.behavioral_hash,
     sealedHash: `${subId.bytes_hash}||${subId.metadata_hash}`,
-    driftDetected: true, driftDescription: 'Behavioral drift: forbidden tool sequence (data exfiltration pattern)',
+    driftDetected: true, driftDescription: 'behavioral drift: forbidden order of calls',
     action: 'TERMINATE', measurementType: 'EXECUTABLE_IMAGE',
     seq: portal.sequenceCounter++, prevLeaf: prev.leaf_hash, portalKP,
   });
@@ -210,17 +203,7 @@ export function runAiAgentScenario(): ScenarioResult {
   const integrity = verifyChainIntegrity(chainEvents);
   if (!integrity.valid) throw new Error(`Chain integrity failed: ${integrity.error}`);
 
-  const sepBundle = projectSepBundle('ai-agent-scenario', portalKP.secretKey, receipts);
+  const sepBundle = projectSepBundle('delegation-scenario', portalKP.secretKey, receipts);
 
   return { sepBundle, chain: chainEvents };
-}
-
-// CLI execution
-if (process.argv[1]?.includes('ai-agent-governance')) {
-  const result = runAiAgentScenario();
-  const outDir = resolve('scenarios/output');
-  mkdirSync(outDir, { recursive: true });
-  writeFileSync(resolve(outDir, 'agent-bundle.json'), JSON.stringify(result.sepBundle, null, 2));
-  console.log('AI Agent scenario complete. SEP bundle written to scenarios/output/agent-bundle.json');
-  console.log(`  receipts: ${result.sepBundle.receipts.length} | merkle_root: ${result.sepBundle.merkle_root.slice(0, 16)}...`);
 }

@@ -9,15 +9,16 @@
  * With --release (the publication workflow passes it), a document in the tarball that still holds the
  * release-date placeholder is a failure: any line holding the letters YYYY-MM-DD, in whatever wording
  * ("(released YYYY-MM-DD)" is the one the documents use); the date is filled on the release day.
+ * So is a place still to be filled, which the documents write in double square brackets on one line.
  * Every "(released ...)", in any case and on one line, must then hold a real calendar date written
  * YYYY-MM-DD (not 2026-12-DD, TBD, 2026-02-30 or nothing), and every "<this package's version>
  * (released <date>)" must give the same date.
  * Only Markdown documents are read: the packed documents that carry dates are all .md.
  *
  * A repository root is read as two packages: the runtime (`package.json`, documents README.md,
- * CHANGELOG.md, DEPLOYMENT.md, THREAT_BOUNDARY.md, SECURITY.md, REPRODUCIBILITY.md) and the
- * standalone verifier (`independent-verifier/package.json`, documents independent-verifier/README.md,
- * independent-verifier/CHANGELOG.md, independent-verifier/SECURITY.md). A packed tarball is read in
+ * CHANGELOG.md, SPEC.md, LIMITS.md, SECURITY.md, docs/USING.md, docs/CHECK-A-RELEASE.md) and the
+ * standalone verifier (`independent-verifier/package.json`, documents independent-verifier/README.md
+ * and independent-verifier/CHANGELOG.md). A packed tarball is read in
  * memory as one package: its package/package.json and every `.md` file under package/, at any depth,
  * with long names read from GNU or PAX headers; a tarball without package/CHANGELOG.md, with a `.md`
  * file stored as a link, or with a malformed or truncated entry is a read error. With
@@ -194,6 +195,8 @@ if (target.endsWith('.tgz')) {
       text.split('\n').forEach((l, i) => {
         const at = `${target}:${path}:${i + 1}`;
         if (l.includes('YYYY-MM-DD')) problems.push(`${at}: the release date is still the placeholder YYYY-MM-DD`);
+        const open = /\[\[.*?\]\]/.exec(l);
+        if (open) problems.push(`${at}: ${open[0]} is a placeholder that nobody has filled`);
         // "(released" in any case, with or without what follows (a fill that left "(released)" or
         // wrote "(Released ...)" is still read); a version is the whole dotted number, not the tail
         // of a longer one (1.4.0.0 is not 4.0.0).
@@ -216,8 +219,8 @@ if (target.endsWith('.tgz')) {
   const verifier = versionOf(join(target, 'independent-verifier', 'package.json'));
   if (!runtime || !verifier) die(`${target} lacks package.json or independent-verifier/package.json`);
   const sets = [
-    [RUNTIME, runtime, verifier, ['README.md', 'CHANGELOG.md', 'DEPLOYMENT.md', 'THREAT_BOUNDARY.md', 'SECURITY.md', 'REPRODUCIBILITY.md']],
-    [VERIFIER, verifier, runtime, ['independent-verifier/README.md', 'independent-verifier/CHANGELOG.md', 'independent-verifier/SECURITY.md']],
+    [RUNTIME, runtime, verifier, ['README.md', 'CHANGELOG.md', 'SPEC.md', 'LIMITS.md', 'SECURITY.md', 'docs/USING.md', 'docs/CHECK-A-RELEASE.md']],
+    [VERIFIER, verifier, runtime, ['independent-verifier/README.md', 'independent-verifier/CHANGELOG.md']],
   ];
   for (const [pkg, own, peer, docs] of sets) {
     for (const d of docs) {

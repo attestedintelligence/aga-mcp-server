@@ -1,6 +1,6 @@
 # Claims
 
-Every line of the statement "What signs what" in [`SECURITY.md`](SECURITY.md) has a section here: the line quoted exactly, a note on what checks it and what that leaves out, and the check. What a clone of this repository decides has one command, which exits 0 only when that part of the line is true. What depends on a registry, a running service or another party's server names a scheduled check. Some lines have both. Lines under "Intended work" describe changes that are not released, so their checks cover only the clause about today.
+Every line of the statement "What signs what" in [`SECURITY.md`](SECURITY.md) has a section here: the line quoted exactly, a note on what checks it and what that leaves out, and the check. What a clone of this repository decides has one command, which exits 0 only when that part of the line is true. What depends on a registry, a running service or another party's server names a scheduled check. Some lines have both.
 
 `python3 scripts/check_claims.py` first checks that every line has its section, that each quote matches its line, that each section has a command or names a scheduled check its file holds, that no release number is typed by hand, that no command names a tool or an address outside the clone, and that none uses a construct that lets a failing step pass unnoticed (an `&&` list, `|| true`, a bare `!`, `set +e`). Then it runs the setup and every command with bash, under errexit, nounset, pipefail and inherit_errexit, and prints PASS or FAIL for each. Run it from the repository root. It needs bash, OpenSSL 3, Node.js 24.6.0 or later (S12, S14 and S24), Go 1.27 or later (S14) and Python 3.11 or later, and no network. The `claims` workflow runs it on every pull request and every push to `main`, so a change that makes a line false must correct the statement in the same pull request.
 
@@ -95,31 +95,6 @@ grep -qxF "    - cron: '17 * * * *'" .github/workflows/monitor.yml
 grep -qxF '        run: python3 monitoring/check.py --report monitor-report.md' .github/workflows/monitor.yml
 grep -qxF '    for name, fn in statement.CHECKS:' monitoring/check.py
 grep -qxF '        run: python3 monitoring/self_test.py' .github/workflows/claims.yml
-```
-
-## S3
-
-> Lines under "Intended work" describe changes that are not released, and their commands check only the clause about today.
-
-Intended work is the last heading of the statement, each of its lines states today's position after "; today", and each of their sections here says that its command checks only that clause.
-
-```sh
-python3 - SECURITY.md CLAIMS.md <<'PY'
-import re, sys
-security = open(sys.argv[1], encoding="utf-8").read()
-body = security.split("<!-- statement:begin -->")[1].split("<!-- statement:end -->")[0]
-intended = body.split("### Intended work (not released)")[1]
-assert "###" not in intended, "Intended work must be the last heading"
-lines = [line for line in intended.splitlines() if line.startswith("- ")]
-ids = [re.search(r"\[(S\d+)\]$", line).group(1) for line in lines]
-assert ids, "no intended work"
-for line in lines:
-    assert "; today " in line, line[:80]
-claims = open(sys.argv[2], encoding="utf-8").read()
-for ident in ids:
-    section = claims.split("\n## " + ident + "\n", 1)[1].split("\n## ", 1)[0]
-    assert "checks only the clause about today" in section, ident
-PY
 ```
 
 ## S4
@@ -220,7 +195,7 @@ requires S4 S5
 
 ## S12
 
-> aga-verify implements `Ed25519-SHA256-JCS` and, on Node.js 24.6.0 or later, `ML-DSA-65+Ed25519-SHA256-JCS`: it verifies a bundle of either profile under its pinned key, reports a bundle as unsupported, with exit code 3, when its `algorithm` and `schema_version` are both present and well-formed and it does not implement one or both of them, unless the bundle's text breaks a reading rule of [`VERIFICATION_RULE.md`](VERIFICATION_RULE.md) section 4 or a pin given for a profile it implements is not a key of that profile, and fails a bundle whose `algorithm` or `schema_version` is malformed or absent.
+> aga-verify implements `Ed25519-SHA256-JCS` and, on Node.js 24.6.0 or later, `ML-DSA-65+Ed25519-SHA256-JCS`: it verifies a bundle of either profile under its pinned key, reports a bundle as unsupported, with exit code 3, when its `algorithm` and `schema_version` are both present and well-formed and it does not implement one or both of them, unless the bundle's text breaks a reading rule of [`SPEC.md`](SPEC.md) section 4 or a pin given for a profile it implements is not a key of that profile, and fails a bundle whose `algorithm` or `schema_version` is malformed or absent.
 
 The command reads the two profile names and the Node.js condition in the source, then runs that source on nine vectors of the negative corpus, each under the pin the corpus gives it: a valid bundle of each profile verifies; the valid Ed25519 bundle under a different, well-formed key fails; a well-formed `algorithm` and a well-formed `schema_version` that aga-verify does not implement are unsupported; the same `schema_version` with a malformed pin fails; and a malformed `algorithm` and a malformed or absent `schema_version` fail. Two more bundles, made from the two unsupported vectors by taking the other member out, fail: a member that is absent decides before one that is not implemented. Each refusal must name the one step that the corpus, or for the two made here the rule, has it fail at, so an unreadable file does not pass for a refusal. The workflow runs Node.js 24, whose current release provides ML-DSA. The `negative-corpus` workflow holds the built aga-verify to every vector.
 
@@ -416,9 +391,9 @@ if grep -nE '^ *(- )?if:' .github/workflows/anchoring.yml; then false; fi
 
 ## S22
 
-> The library of aga-mcp-server, and `aga-proxy verify` through it, report a bundle as unsupported, not as failed, when its `algorithm` and `schema_version` are both present and well-formed and they do not implement one or both of them, unless the bundle's text breaks a reading rule of [`VERIFICATION_RULE.md`](VERIFICATION_RULE.md) section 4 or a pin given for a profile they implement is not a key of that profile, and fail a bundle whose `algorithm` or `schema_version` is malformed or absent; `aga-proxy verify` exits with code 3 on an unsupported bundle.
+> The library of aga-mcp-server, and `aga-proxy verify` through it, report a bundle as unsupported, not as failed, when its `algorithm` and `schema_version` are both present and well-formed and they do not implement one or both of them, unless the bundle's text breaks a reading rule of [`SPEC.md`](SPEC.md) section 4 or a pin given for a profile they implement is not a key of that profile, and fail a bundle whose `algorithm` or `schema_version` is malformed or absent; `aga-proxy verify` exits with code 3 on an unsupported bundle.
 
-The library decides in the order `VERIFICATION_RULE.md` gives: a missing or malformed `algorithm` or `schema_version` fails, a well-formed one it does not implement is unsupported, and only then does the allow-list apply. The command reads that order in the source, and that a value which is not a string, as an absent one is not, is malformed; for the rest it reads the corpus. The `negative-corpus` workflow builds `aga-proxy` and holds it to these results.
+The library decides in the order `SPEC.md` gives: a missing or malformed `algorithm` or `schema_version` fails, a well-formed one it does not implement is unsupported, and only then does the allow-list apply. The command reads that order in the source, and that a value which is not a string, as an absent one is not, is malformed; for the rest it reads the corpus. The `negative-corpus` workflow builds `aga-proxy` and holds it to these results.
 
 ```sh
 grep -qxF "export const FORMAT_VERSIONS: readonly string[] = ['1.0', '2.0'];" src/sep/verify.ts
@@ -437,28 +412,39 @@ held runtime schema-absent FAILED/1
 
 ## S24
 
-> Checkpoints gain the previous checkpoint's digest and a sequence number under a new value of the bundle's `schema_version`; today aga-mcp-server writes `2.0` and the reference gateway `1.0`, aga-verify and the library of aga-mcp-server implement `1.0` and `2.0` and treat any other well-formed value as S12 and S22 say, and aga-governance does not read the member and fails a checkpoint with any member beyond `algorithm`, `gateway_id`, `generated_at`, `head_leaf_hash`, `leaf_count`, `merkle_root` and `signature`.
+> Checkpoints are not linked: a checkpoint has the members `algorithm`, `gateway_id`, `generated_at`, `head_leaf_hash`, `leaf_count`, `merkle_root` and `signature` and no other, so it names no checkpoint before it and holds no sequence number; aga-mcp-server writes the bundle's `schema_version` as `2.0` and the reference gateway as `1.0`, aga-verify and the library of aga-mcp-server implement `1.0` and `2.0` and treat any other well-formed value as S12 and S22 say, and aga-governance does not read that member and fails a checkpoint with any further member.
 
 Scheduled check: `monitoring/statement.py`, "S24 what the gateway and aga-governance do today".
 
-This line describes work that is not released, so its command checks only the clause about today, and so does its scheduled check. The command covers this repository: the version aga-mcp-server writes, and the two versions that aga-verify and the library implement, with S12 and S22 for any other. It runs aga-verify's source on the corpus's valid bundle with `schema_version` `1.0`, as S12 does on the one with `2.0`; for the library it reads the result to which the `negative-corpus` workflow holds `aga-proxy verify`. The scheduled check covers the version the gateway writes, and that aga-governance's verifier never mentions `schema_version` and compares the checkpoint's members with exactly those seven, so a chained checkpoint reaches that comparison and fails there. It reads that source as text and does not run it.
+The command covers this repository: the seven members, in the two verifiers and in the function that makes a checkpoint, the version aga-mcp-server writes, and the two versions that aga-verify and the library implement, with S12 and S22 for any other. It runs aga-verify's source on the corpus's valid bundle with `schema_version` `1.0`, as S12 does on the one with `2.0`; for the library, and for a checkpoint with an eighth member, it reads the results to which the `negative-corpus` workflow holds `aga-proxy verify` and aga-verify. The scheduled check covers the version the gateway writes, and that aga-governance's verifier never mentions `schema_version` and compares the checkpoint's members with exactly those seven. It reads that source as text and does not run it.
 
 ```sh
 requires S12 S22
+members="  'algorithm', 'gateway_id', 'generated_at', 'head_leaf_hash', 'leaf_count', 'merkle_root', 'signature',"
+grep -qxF "$members" src/sep/checkpoint.ts
+grep -qxF "$members" independent-verifier/verify.ts
+made="$(sed -n '/^  const body = {$/,/^  };$/p' src/sep/checkpoint.ts | sed -n 's/^    \([a-z_]*\):.*/\1/p' | tr '\n' ' ')"
+test "$made" = 'algorithm gateway_id generated_at head_leaf_hash leaf_count merkle_root '
+test "$(sed -n '/^  const body = {$/,/^  };$/p' src/sep/checkpoint.ts | grep -c .)" = 8
+has "return { ...body, signature" < src/sep/checkpoint.ts
 has "schema_version: '2.0'," < src/sep/bundle.ts
 grep -qxF "export const FORMAT_VERSIONS: readonly string[] = ['1.0', '2.0'];" independent-verifier/verify.ts
 gives s1-schema-1.0 0 'VERIFIED (provenance verified)' ''
 held runtime s1-schema-1.0 VERIFIED/0
 held runtime s1-valid-pinned VERIFIED/0
+held runtime checkpoint-extra-member FAILED/1
+held aga-verify checkpoint-extra-member FAILED/1
 ```
 
 ## S25
 
-> `aga-proxy` gains a command that attaches an RFC 3161 token and an OpenTimestamps proof to a checkpoint, with no default authority; today aga-mcp-server contains no RFC 3161 or OpenTimestamps code.
+> `aga-proxy` has no command that attaches third-party time evidence to a checkpoint: aga-mcp-server contains no RFC 3161 or OpenTimestamps code.
 
-This line describes work that is not released, so its command checks only the clause about today: neither the source in `src/` nor `package.json`, which lists the dependencies, mentions a time-stamp request or reply, RFC 3161 or OpenTimestamps. The first line shows that the pattern does match a file that mentions them.
+The commands of `aga-proxy` are exactly those listed here, and `help`, which describes them; none of them is for time evidence. Neither the source in `src/` nor `package.json`, which lists the dependencies, mentions a time-stamp request or reply, RFC 3161 or OpenTimestamps. The first `grep` shows that the pattern does match a file that mentions them.
 
 ```sh
+commands="$(sed -n "s/.*\.command('\([a-z-]*\).*/\1/p" src/proxy/index.ts | tr '\n' ' ')"
+test "$commands" = 'start run stop status export verify policy show switch '
 P='timestamp-query|timestamp-reply|rfc ?3161|opentimestamps'
 grep -iE "$P" ANCHOR-YOUR-RECORDS.md > /dev/null
 rc=0
@@ -468,16 +454,17 @@ test "$rc" = 1
 
 ## S26
 
-> Key transition statements, each signed by an identity's old and new keys and anchored the same day, are planned, and until the company has an offline root identity such a statement cannot protect an identity whose old key was stolen or forged before the statement was anchored; today the company has published none.
+> The company has published no key transition statement: nothing that the old and the new key of one of its identities have both signed.
 
-This line describes work that is not released, so its command checks only the clause about today: no anchor statement in this repository is a key transition statement. The first line shows the pattern does match such a statement, so the loop's silence means something; release anchors added later keep the line true.
+The command covers this repository only, and finds such a statement by its words: no anchor statement in it speaks of a change of keys. The first `grep` shows that the pattern does match such a statement, so the loop's silence means something; release anchors added later keep the line true.
 
 ```sh
-printf 'Key transition: the old key and the new key of aga-demo-001\n' | grep -iE 'key transition|transition statement|old key|new key' > /dev/null
+P='key (transition|rotation|rollover|change)|(transition|rollover) statement|(old|new|next|previous|successor) key|identity (transition|rollover)'
+printf 'Key transition: the old key and the new key of aga-demo-001\n' | grep -iE "$P" > /dev/null
 n=0
 for s in anchors/[0-9]*/statement.txt; do
   rc=0
-  grep -iE 'key transition|transition statement|old key|new key' "$s" || rc=$?
+  grep -iE "$P" "$s" || rc=$?
   test "$rc" = 1
   n=$((n + 1))
 done

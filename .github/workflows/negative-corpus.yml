@@ -1,15 +1,15 @@
 name: negative-corpus
-# Builds the negative corpus of VERIFICATION_RULE.md, runs every verifier on it and files the
+# Builds the negative corpus of SPEC.md, runs every verifier on it and files the
 # results. It gates: it fails when a cell held to the rule differs from what the rule expects, and
 # when the harness cannot be trusted (a verifier errors, the controls do not hold, or the ML-DSA
-# probe finds nothing on a Node.js that has ML-DSA). See fixtures/negative/README.md.
+# probe finds nothing on a Node.js that has ML-DSA). See fixtures/README.md.
 # The cross-stack job runs the two conformance harnesses that the publishing workflow also
 # runs as gates, so a disagreement between verifiers shows on the pull request, not first at
 # publication.
 on:
   pull_request:
     paths:
-      - 'VERIFICATION_RULE.md'
+      - 'SPEC.md'
       - 'tests/sep/reference-rule.test.ts'
       - 'fixtures/negative/**'
       - 'fixtures/cross-stack/**'
@@ -17,14 +17,15 @@ on:
       - 'src/proxy/index.ts'
       - 'src/server.ts'
       - 'independent-verifier/**'
-      - 'aga-receipt-spec/verify/**'
+      - 'aga-receipt-spec/**'
       - 'scripts/measure-record.mjs'
+      - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/negative-corpus.yml'
   push:
     branches: [main]
     paths:
-      - 'VERIFICATION_RULE.md'
+      - 'SPEC.md'
       - 'tests/sep/reference-rule.test.ts'
       - 'fixtures/negative/**'
       - 'fixtures/cross-stack/**'
@@ -32,8 +33,9 @@ on:
       - 'src/proxy/index.ts'
       - 'src/server.ts'
       - 'independent-verifier/**'
-      - 'aga-receipt-spec/verify/**'
+      - 'aga-receipt-spec/**'
       - 'scripts/measure-record.mjs'
+      - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/negative-corpus.yml'
   workflow_dispatch:
@@ -84,6 +86,8 @@ jobs:
           set -euo pipefail
           npx tsx fixtures/negative/generate.mjs --out "$RUNNER_TEMP/fresh-vectors"
           npx tsx fixtures/negative/generate.mjs --check
+      - name: The JSON Schema agrees with SPEC.md on the vectors, and planted faults in it are found
+        run: node --test fixtures/negative/schema.test.mjs
       - name: Keep the fresh generation
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -211,8 +215,24 @@ jobs:
           set -euo pipefail
           node scripts/measure-record.mjs | tee -a "$GITHUB_STEP_SUMMARY"
 
+  text-alone:
+    # A verifier written from the text of SPEC.md, before its writer had seen another verifier or an
+    # expected result. A vector on which it differs shows that the text is wrong or not enough. The
+    # last of its three runs plants a fault, which must be reported.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: The verifier written from the text meets every vector
+        run: node fixtures/negative/cleanroom/run.mjs fixtures/negative
+
   mutation:
-    # The mutation job (fixtures/negative/mutate.mjs, VERIFICATION_RULE.md section 7): for one
+    # The mutation job (fixtures/negative/mutate.mjs, SPEC.md section 7): for one
     # verifier, each rule check disabled in turn by a source patch, the verifier rebuilt, and the
     # whole corpus run; a check whose patch changes no vector's verdict is listed. It fails when the
     # catalogue is stale, a patch does not build, or a control does not hold. Survivors are observed

@@ -1,336 +1,95 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://attestedagents.com/schema/evidence-bundle.schema.json",
-  "title": "AGA Evidence Bundle",
-  "description": "Schema for AGA (Attested Governance Architecture) evidence bundles. Evidence bundles package sealed artifacts, enforcement receipts, and Merkle inclusion proofs into a single offline-verifiable JSON document.",
-  "$comment": "NON-NORMATIVE / illustrative only. The authoritative structural floor is the strict six-step algorithm in aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md §6 (exactly the 15 receipt / 7 checkpoint fields, no additional properties, lowercase-hex, small-order-key rejection, etc.). This JSON Schema is deliberately looser and MUST NOT be used as the conformance oracle; the cross-stack vectors are.",
+  "$id": "https://attestedintelligence.com/schema/evidence-bundle.schema.json",
+  "title": "AGA evidence bundle",
+  "description": "The members of an evidence bundle and the form of each. AGA stands for Attested Governance Artifacts. The specification is SPEC.md in https://github.com/attestedintelligence/aga-mcp-server; where the two differ, SPEC.md holds. A bundle that is VERIFIED passes this schema, if numbers are read as SPEC.md section 1 says; a validator that keeps more digits than an IEEE 754 double can refuse one. A bundle that passes is not thereby verified: this schema does not see how the text is encoded, a member written twice, an unpaired surrogate or the depth. It compares no member with another, computes no hash, checks no signature and no order, and does not refuse the keys that SPEC.md section 5 refuses. For one receipt alone, use #/$defs/receipt.",
   "type": "object",
-  "properties": {
-    "_comment": {
-      "type": "string",
-      "description": "Optional human-readable comment, ignored by validators."
-    },
-    "schema_version": {
-      "type": "string",
-      "enum": ["1.0", "2.0"],
-      "description": "Format version. VERIFICATION_RULE.md section 3 registers 1.0 and 2.0, which name the same present format: the reference gateway writes 1.0 and aga-mcp-server writes 2.0."
-    },
-    "bundle_id": {
-      "type": "string",
-      "description": "Unique identifier for this evidence bundle."
-    },
-    "generated_at": {
-      "type": "string",
-      "format": "date-time",
-      "description": "ISO 8601 timestamp when the bundle was generated."
-    },
-    "artifact": {
-      "description": "Sealed policy artifact. Required for internal format bundles, null or absent for SEP/gateway format.",
-      "oneOf": [
-        { "$ref": "#/$defs/PolicyArtifact" },
-        { "type": "null" }
-      ]
-    },
-    "receipts": {
-      "type": "array",
-      "minItems": 1,
-      "description": "Array of governance receipts. Format depends on bundle type (internal vs SEP)."
-    },
-    "merkle_proofs": {
-      "type": "array",
-      "items": { "$ref": "#/$defs/MerkleProof" },
-      "description": "Merkle inclusion proofs for receipt verification."
-    },
-    "merkle_root": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{64}$",
-      "description": "Root hash of the Merkle tree over all receipt leaf hashes."
-    },
-    "checkpoint": {
-      "oneOf": [
-        { "type": "object" },
-        { "type": "null" }
-      ],
-      "description": "Optional external anchor checkpoint."
-    },
-    "public_key": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{64,}$",
-      "description": "Hex-encoded public key (Ed25519 = 64 hex chars, ML-DSA-65 or hybrid may be longer)."
-    },
-    "public_key_id": {
-      "type": "string",
-      "description": "Identifier of the public key."
-    },
-    "chain_id": {
-      "type": "string",
-      "description": "Identifier for the continuity chain."
-    },
-    "offline_capable": {
-      "type": "boolean",
-      "description": "Whether this bundle can be verified without network access."
-    },
-    "algorithm": {
-      "type": "string",
-      "enum": [
-        "Ed25519-SHA256-JCS",
-        "ML-DSA-65+Ed25519-SHA256-JCS"
-      ],
-      "description": "Signing algorithm identifier. Present in SEP/gateway format bundles."
-    },
-    "gateway_id": {
-      "type": "string",
-      "description": "Identifier of the MCP gateway that produced this bundle."
-    },
-    "policy_reference": {
-      "type": "string",
-      "description": "Hash or URI of the governing policy document."
-    },
-    "identity_metadata": {
-      "$ref": "#/$defs/IdentityMetadata"
-    },
-    "roughtime_attestations": {
-      "type": "array",
-      "items": { "$ref": "#/$defs/RoughtimeAttestation" },
-      "description": "External timestamp corroboration via Roughtime servers."
-    },
-    "batch_metadata": {
-      "type": "object",
-      "properties": {
-        "batch_id": { "type": "string" },
-        "merkle_root": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-        "batch_size": { "type": "integer", "minimum": 1 }
-      },
-      "description": "Merkle batch metadata when receipt batching is enabled."
-    }
-  },
   "required": [
     "schema_version",
     "bundle_id",
+    "algorithm",
     "generated_at",
+    "gateway_id",
+    "public_key",
+    "policy_reference",
     "receipts",
+    "merkle_root",
     "merkle_proofs",
-    "public_key"
+    "checkpoint",
+    "offline_capable"
   ],
-  "additionalProperties": true,
-  "if": {
-    "properties": {
-      "algorithm": {
-        "type": "string",
-        "minLength": 1
-      }
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "description": "The format version. Both values name this one format.",
+      "enum": ["1.0", "2.0"]
     },
-    "required": ["algorithm"]
-  },
-  "then": {
-    "description": "SEP/gateway format: receipts are SEPReceipt objects, artifact is not required.",
-    "properties": {
-      "receipts": {
-        "items": { "$ref": "#/$defs/SEPReceipt" }
-      }
-    }
-  },
-  "else": {
-    "description": "Internal format: receipts are Receipt objects, artifact is required.",
-    "required": ["artifact"],
-    "properties": {
-      "artifact": {
-        "$ref": "#/$defs/PolicyArtifact"
+    "bundle_id": {
+      "description": "The gateway's identifier for the bundle. Any value: no verdict depends on it."
+    },
+    "algorithm": {
+      "description": "The suite. Every receipt and the checkpoint name the same one.",
+      "$ref": "#/$defs/suite"
+    },
+    "generated_at": {
+      "description": "Equal to the checkpoint's.",
+      "$ref": "#/$defs/timestamp"
+    },
+    "gateway_id": {
+      "description": "The gateway's name for itself. Every receipt and the checkpoint hold the same one.",
+      "type": "string"
+    },
+    "public_key": {
+      "description": "The key that every signature is checked with. Every receipt holds the same one.",
+      "$ref": "#/$defs/publicKey"
+    },
+    "policy_reference": {
+      "description": "Any value, and not signed: no verdict depends on it. Each receipt signs its own."
+    },
+    "receipts": {
+      "description": "In the order they were signed. Exactly one, the first, has an empty previous_receipt_hash; that it is the first is not checked here.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/receipt" },
+      "contains": {
+        "type": "object",
+        "required": ["previous_receipt_hash"],
+        "properties": { "previous_receipt_hash": { "const": "" } }
       },
-      "receipts": {
-        "items": { "$ref": "#/$defs/Receipt" }
-      }
+      "minContains": 1,
+      "maxContains": 1
+    },
+    "merkle_root": {
+      "description": "The root of the tree over the receipts, equal to the checkpoint's.",
+      "$ref": "#/$defs/hash"
+    },
+    "merkle_proofs": {
+      "description": "One proof for each receipt, in any order.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/proof" }
+    },
+    "checkpoint": { "$ref": "#/$defs/checkpoint" },
+    "offline_capable": {
+      "description": "Any value: no verdict depends on it."
+    },
+    "roughtime_attestations": {
+      "description": "Optional. A verifier checks its type and reads nothing in it.",
+      "type": "array"
+    },
+    "batch_metadata": {
+      "description": "Optional. A verifier checks its type and reads nothing in it.",
+      "type": ["object", "null"]
+    },
+    "identity_metadata": {
+      "description": "Optional. A verifier checks its type and reads nothing in it.",
+      "type": ["object", "null"]
     }
   },
   "$defs": {
-    "PolicyArtifact": {
+    "receipt": {
+      "description": "SPEC.md section 3.3. One receipt, signed.",
       "type": "object",
-      "title": "PolicyArtifact",
-      "description": "A sealed policy artifact containing content hashes and cryptographic signature.",
-      "properties": {
-        "artifact_id": {
-          "type": "string",
-          "description": "Unique identifier for this artifact."
-        },
-        "sealed_hash": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "SHA-256 hash binding the artifact to its content via length-prefixed hashing."
-        },
-        "bytes_hash": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "SHA-256 hash of the artifact bytes."
-        },
-        "metadata_hash": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "SHA-256 hash of the artifact metadata."
-        },
-        "policy_reference": {
-          "type": "string",
-          "description": "Reference to the governing policy."
-        },
-        "salt": {
-          "type": "string",
-          "description": "Hex-encoded random salt used in sealed hash computation."
-        },
-        "signature": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{128,}$",
-          "description": "Hex-encoded Ed25519 (or PQC) signature over canonical JSON of all artifact fields except signature."
-        },
-        "signer_key_id": {
-          "type": "string",
-          "description": "Identifier of the signing key."
-        }
-      },
-      "required": [
-        "artifact_id",
-        "sealed_hash",
-        "bytes_hash",
-        "metadata_hash",
-        "salt",
-        "signature",
-        "signer_key_id"
-      ],
-      "additionalProperties": true
-    },
-    "Receipt": {
-      "type": "object",
-      "title": "Receipt (Internal Format)",
-      "description": "A governance receipt in AGA internal continuity chain format.",
-      "properties": {
-        "receipt_id": {
-          "type": "string",
-          "description": "Unique identifier for this receipt."
-        },
-        "event_type": {
-          "type": "string",
-          "enum": [
-            "POLICY_ISSUANCE",
-            "INTERACTION_RECEIPT",
-            "REVOCATION",
-            "ATTESTATION",
-            "ANCHOR_BATCH",
-            "KEY_ROTATION",
-            "GENESIS",
-            "TOOL_CALL_PERMITTED",
-            "TOOL_CALL_DENIED",
-            "SYSTEM_PROMPT_DRIFT",
-            "MODEL_IDENTITY_CHANGE",
-            "POLICY_ROTATION"
-          ],
-          "description": "Type of governance event."
-        },
-        "leaf_hash": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "SHA-256 leaf hash for chain linking."
-        },
-        "payload_hash": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "SHA-256 hash of the receipt payload."
-        },
-        "signature": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{128,}$",
-          "description": "Hex-encoded signature over the payload hash."
-        },
-        "signer_key_id": {
-          "type": "string",
-          "description": "Identifier of the signing key."
-        },
-        "timestamp": {
-          "type": "string",
-          "format": "date-time",
-          "description": "ISO 8601 UTC timestamp of the event."
-        }
-      },
-      "required": [
-        "receipt_id",
-        "event_type",
-        "leaf_hash",
-        "payload_hash",
-        "signature",
-        "signer_key_id",
-        "timestamp"
-      ],
-      "additionalProperties": true
-    },
-    "SEPReceipt": {
-      "type": "object",
-      "title": "SEPReceipt (MCP Gateway Format)",
-      "description": "A governance receipt in Structured Enforcement Protocol format, produced by MCP gateways.",
-      "properties": {
-        "receipt_id": {
-          "type": "string",
-          "description": "Unique identifier for this receipt."
-        },
-        "receipt_version": {
-          "type": "string",
-          "description": "Version of the receipt format."
-        },
-        "algorithm": {
-          "type": "string",
-          "description": "Signing algorithm used (e.g. Ed25519-SHA256-JCS)."
-        },
-        "timestamp": {
-          "type": "string",
-          "format": "date-time",
-          "description": "ISO 8601 UTC timestamp of the decision."
-        },
-        "request_id": {
-          "type": "string",
-          "description": "Upstream request identifier."
-        },
-        "method": {
-          "type": "string",
-          "description": "JSON-RPC method (e.g. tools/call)."
-        },
-        "tool_name": {
-          "type": "string",
-          "description": "Name of the tool being governed."
-        },
-        "decision": {
-          "type": "string",
-          "enum": ["PERMITTED", "DENIED"],
-          "description": "Governance decision."
-        },
-        "reason": {
-          "type": "string",
-          "description": "Human-readable reason for the decision."
-        },
-        "policy_reference": {
-          "type": "string",
-          "description": "Hash or URI of the governing policy."
-        },
-        "arguments_hash": {
-          "type": "string",
-          "pattern": "^([0-9a-f]{64})?$",
-          "description": "SHA-256 hash of the canonicalized tool arguments, or empty string."
-        },
-        "previous_receipt_hash": {
-          "type": "string",
-          "pattern": "^([0-9a-f]{64})?$",
-          "description": "Chain hash of the previous receipt (empty string for first receipt)."
-        },
-        "gateway_id": {
-          "type": "string",
-          "description": "Identifier of the MCP gateway."
-        },
-        "signature": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{128,}$",
-          "description": "Hex-encoded cryptographic signature."
-        },
-        "public_key": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64,}$",
-          "description": "Hex-encoded public key of the signer."
-        }
-      },
       "required": [
         "receipt_id",
         "receipt_version",
@@ -340,112 +99,170 @@
         "method",
         "tool_name",
         "decision",
+        "reason",
+        "policy_reference",
+        "arguments_hash",
+        "previous_receipt_hash",
+        "gateway_id",
+        "public_key",
         "signature"
       ],
-      "additionalProperties": true
-    },
-    "MerkleProof": {
-      "type": "object",
-      "title": "MerkleProof",
-      "description": "A Merkle inclusion proof demonstrating that a leaf hash is part of the receipt tree.",
+      "additionalProperties": false,
       "properties": {
-        "leaf_hash": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "The leaf hash being proved."
+        "receipt_id": {
+          "description": "The gateway's identifier for the receipt.",
+          "type": "string"
         },
+        "receipt_version": { "const": "1.0" },
+        "algorithm": { "$ref": "#/$defs/suite" },
+        "timestamp": {
+          "description": "By the gateway's own clock. No receipt's is earlier than that of the one before it.",
+          "$ref": "#/$defs/timestamp"
+        },
+        "request_id": {
+          "description": "The identifier of the request, if it has one. The range is that of an integer in SPEC.md section 1.",
+          "anyOf": [
+            { "type": "string" },
+            { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+            { "type": "null" }
+          ]
+        },
+        "method": {
+          "description": "For example tools/call.",
+          "type": "string"
+        },
+        "tool_name": { "type": "string" },
+        "decision": { "enum": ["PERMITTED", "DENIED"] },
+        "reason": {
+          "description": "The gateway's reason.",
+          "type": "string"
+        },
+        "policy_reference": {
+          "description": "The gateway's reference to its policy.",
+          "type": "string"
+        },
+        "arguments_hash": {
+          "description": "SPEC.md says of what. No verifier recomputes it.",
+          "$ref": "#/$defs/hashOrEmpty"
+        },
+        "previous_receipt_hash": {
+          "description": "The leaf hash of the receipt before it. Empty in the first receipt and in no other.",
+          "$ref": "#/$defs/hashOrEmpty"
+        },
+        "gateway_id": { "type": "string" },
+        "public_key": { "$ref": "#/$defs/publicKey" },
+        "signature": {
+          "description": "Over the RFC 8785 form of the other fourteen members.",
+          "$ref": "#/$defs/signature"
+        }
+      }
+    },
+    "proof": {
+      "description": "SPEC.md section 3.5. The path from one receipt's leaf to the root.",
+      "type": "object",
+      "required": ["leaf_hash", "leaf_index", "siblings", "directions", "merkle_root"],
+      "additionalProperties": false,
+      "properties": {
+        "leaf_hash": { "$ref": "#/$defs/hash" },
         "leaf_index": {
+          "description": "The place of the receipt in receipts, counted from 0.",
           "type": "integer",
           "minimum": 0,
-          "description": "Zero-based index of the leaf in the tree."
+          "maximum": 9007199254740990
         },
         "siblings": {
           "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$"
-          },
-          "description": "Sibling hashes along the path from leaf to root."
+          "items": { "$ref": "#/$defs/hash" }
         },
         "directions": {
+          "description": "The side of each sibling. As long as siblings.",
           "type": "array",
-          "items": {
-            "type": "string",
-            "enum": ["left", "right"]
-          },
-          "description": "Direction of each sibling (left or right)."
+          "items": { "enum": ["left", "right"] }
         },
-        "merkle_root": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "Expected Merkle root."
-        }
-      },
+        "merkle_root": { "$ref": "#/$defs/hash" }
+      }
+    },
+    "checkpoint": {
+      "description": "SPEC.md section 3.6. The signed summary that closes the bundle.",
+      "type": "object",
       "required": [
-        "leaf_hash",
-        "leaf_index",
-        "siblings",
-        "directions",
-        "merkle_root"
+        "algorithm",
+        "gateway_id",
+        "generated_at",
+        "head_leaf_hash",
+        "leaf_count",
+        "merkle_root",
+        "signature"
       ],
-      "additionalProperties": true
-    },
-    "IdentityMetadata": {
-      "type": "object",
-      "title": "IdentityMetadata",
-      "description": "Cryptographic identity binding for the bundle signer.",
+      "additionalProperties": false,
       "properties": {
-        "identity_method": {
-          "type": "string",
-          "enum": ["none", "self-signed", "spiffe"],
-          "description": "Identity binding type."
+        "algorithm": { "$ref": "#/$defs/suite" },
+        "gateway_id": { "type": "string" },
+        "generated_at": {
+          "description": "When the bundle was made, by the gateway's own clock.",
+          "$ref": "#/$defs/timestamp"
         },
-        "workload_id": {
-          "type": "string",
-          "description": "Workload identity URI."
+        "head_leaf_hash": {
+          "description": "The leaf hash of the last receipt.",
+          "$ref": "#/$defs/hash"
         },
-        "trust_domain": {
-          "type": "string",
-          "description": "Trust domain for SPIFFE identities."
+        "leaf_count": {
+          "description": "The number of receipts.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
         },
-        "certificate_chain": {
-          "type": "array",
-          "items": { "type": "string" },
-          "minItems": 1,
-          "description": "PEM-encoded certificate chain, leaf first, root last."
-        },
-        "cert_chain_hash": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "SHA-256 hex hash of concatenated PEM certificates."
-        },
-        "issued_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the identity credential was issued."
-        },
-        "expires_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the identity credential expires."
+        "merkle_root": { "$ref": "#/$defs/hash" },
+        "signature": {
+          "description": "Over the RFC 8785 form of the other six members.",
+          "$ref": "#/$defs/signature"
         }
-      },
-      "required": ["identity_method"],
-      "additionalProperties": true
+      }
     },
-    "RoughtimeAttestation": {
-      "type": "object",
-      "title": "RoughtimeAttestation",
-      "description": "External timestamp corroboration from a Roughtime server.",
-      "properties": {
-        "server_addr": { "type": "string", "description": "Roughtime server address." },
-        "timestamp": { "type": "string", "format": "date-time", "description": "Attested timestamp." },
-        "signature": { "type": "string", "description": "Server Ed25519 signature (hex)." },
-        "public_key": { "type": "string", "description": "Server Ed25519 public key (hex)." },
-        "radius": { "type": "string", "description": "Uncertainty radius." }
-      },
-      "required": ["server_addr", "timestamp"],
-      "additionalProperties": false
+    "suite": {
+      "description": "SPEC.md section 2. The signature construction.",
+      "enum": ["Ed25519-SHA256-JCS", "ML-DSA-65+Ed25519-SHA256-JCS"]
+    },
+    "hash": {
+      "description": "64 characters of lowercase hex. In some languages $ in a pattern also matches before a last line feed, so each pattern here has a length or another rule beside it that refuses one.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "maxLength": 64
+    },
+    "hashOrEmpty": {
+      "anyOf": [{ "const": "" }, { "$ref": "#/$defs/hash" }]
+    },
+    "timestamp": {
+      "description": "SPEC.md section 3.3. YYYY-MM-DDTHH:MM:SS.sssZ, in UTC. The pattern refuses a day that its month does not have.",
+      "type": "string",
+      "pattern": "^([0-9]{4}-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8]))|([0-9]{2}(0[48]|[2468][048]|[13579][26])|([02468][048]|[13579][26])00)-02-29)T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9][.][0-9]{3}Z$",
+      "maxLength": 24
+    },
+    "publicKey": {
+      "description": "SPEC.md section 2. In lowercase hex, 32 bytes for Ed25519; or 1992 bytes for ML-DSA-65 with Ed25519, each part after its length in four bytes.",
+      "type": "string",
+      "anyOf": [
+        { "pattern": "^[0-9a-f]{64}$", "maxLength": 64 },
+        {
+          "pattern": "^000007a0[0-9a-f]+00000020[0-9a-f]{64}$",
+          "minLength": 3984,
+          "maxLength": 3984,
+          "not": { "pattern": "[^0-9a-f]" }
+        }
+      ]
+    },
+    "signature": {
+      "description": "SPEC.md section 2. In lowercase hex, 64 bytes for Ed25519; or 3381 bytes for ML-DSA-65 with Ed25519, each part after its length in four bytes.",
+      "type": "string",
+      "anyOf": [
+        { "pattern": "^[0-9a-f]{128}$", "maxLength": 128 },
+        {
+          "pattern": "^00000ced[0-9a-f]+00000040[0-9a-f]{128}$",
+          "minLength": 6762,
+          "maxLength": 6762,
+          "not": { "pattern": "[^0-9a-f]" }
+        }
+      ]
     }
   }
 }
