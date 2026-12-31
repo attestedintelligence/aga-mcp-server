@@ -1,0 +1,92 @@
+name: Ledger record
+
+# The tests of src/ledger/ on both systems that it is written for, and what they cannot try inside one process: killed
+# writers, other programs, another version of Node.js, a full disk, a power cut. ci.yml runs the tests on Ubuntu as well.
+
+on:
+  push:
+    paths:
+      - 'src/ledger/**'
+      - 'src/sep/**'
+      - 'tests/ledger/**'
+      - 'scripts/ledger-*'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - 'vitest.config.ts'
+      - '.github/workflows/ledger.yml'
+  pull_request:
+    paths:
+      - 'src/ledger/**'
+      - 'src/sep/**'
+      - 'tests/ledger/**'
+      - 'scripts/ledger-*'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - 'vitest.config.ts'
+      - '.github/workflows/ledger.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ledger-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ledger:
+    name: ledger (${{ matrix.os }}, ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, node: 22 }
+          - { os: ubuntu-24.04, node: 24 }
+          - { os: ubuntu-24.04, node: 26 }
+          - { os: windows-2022, node: 22 }
+          - { os: windows-2022, node: 24 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Node.js 22 as the other version
+        if: matrix.node != 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - if: matrix.node != 22
+        run: node -p '`OTHER_NODE=${process.execPath}`' >> "$GITHUB_ENV"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm run build
+      - name: Tests
+        run: node node_modules/vitest/vitest.mjs run tests/ledger
+      - name: A disk of 1 MB, and a disk that can lose its power
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/small" "$RUNNER_TEMP/cut"
+          sudo mount -t tmpfs -o size=1m,mode=1777 tmpfs "$RUNNER_TEMP/small"
+          truncate -s 64M "$RUNNER_TEMP/disk.img"
+          mkfs.ext4 -q -E "root_owner=$(id -u):$(id -g)" "$RUNNER_TEMP/disk.img"
+          sudo mount -o loop "$RUNNER_TEMP/disk.img" "$RUNNER_TEMP/cut"
+          {
+            echo "SMALL_DISK=$RUNNER_TEMP/small"
+            echo "CUT_DISK=$RUNNER_TEMP/cut"
+            echo "CUT_POWER=bash scripts/ledger-cut-power.sh"
+          } >> "$GITHUB_ENV"
+      - name: Other processes, other programs, full disk, power cut
+        if: ${{ !cancelled() }}
+        run: node scripts/ledger-stress.mjs
+      - name: Each fault turns its test red
+        if: ${{ !cancelled() && matrix.node == 24 }}
+        run: node scripts/ledger-controls.mjs
