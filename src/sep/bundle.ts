@@ -1,11 +1,11 @@
 /**
  * SEP Evidence Bundle + the stateful SepGateway that the MCP server tools and the proxy
- * both build on. Single source of truth for evidence construction (CANONICAL_CONSTRUCTION_v2.md).
+ * both build on. A ledger makes its bundles itself, from the lines on disk (src/ledger/record.ts).
  */
 import type { SepSigner } from './crypto.js';
 import { newId } from './crypto.js';
 import {
-  buildReceipt, leafHash,
+  buildReceipt, leafHash, LEDGER_GATEWAYS,
   type SepReceipt, type Decision,
 } from './receipt.js';
 import { merkleProofs, type MerkleProof } from './merkle.js';
@@ -57,6 +57,7 @@ export class SepGateway {
   private lastTimestamp = '';
 
   constructor(opts: SepGatewayOptions) {
+    if (String(opts.gatewayId).startsWith(LEDGER_GATEWAYS)) throw new Error(`A gateway cannot have the id ${opts.gatewayId}: names that begin with ${LEDGER_GATEWAYS} belong to the ledger.`);
     this.gatewayId = opts.gatewayId;
     this.signer = opts.signer;
     this.policyReference = opts.policyReference ?? '';
@@ -91,8 +92,10 @@ export class SepGateway {
       previous_receipt_hash: this.lastLeaf,
       gateway_id: this.gatewayId,
     }, this.signer);
+    // The leaf comes first: a receipt that is kept and has none would make every later export throw.
+    const leaf = leafHash(receipt);
     this.receipts.push(receipt);
-    this.lastLeaf = leafHash(receipt);
+    this.lastLeaf = leaf;
     this.lastTimestamp = timestamp;
     // Receipts contain only scalar signed fields. Return a detached object so a
     // library caller or event listener cannot corrupt the private ledger.

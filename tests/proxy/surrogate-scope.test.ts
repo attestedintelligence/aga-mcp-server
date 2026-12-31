@@ -285,7 +285,7 @@ describe('a policy that reads the arguments, on arguments whose member name hold
     const replies = await exchange(port, [call(21, '{"k\\ud800":"evil"}')], 1);
     expect((byId(replies, 21).error as { code: number }).code).toBe(-32600);
     const added = proxy.getReceipts().slice(before);
-    expect(added.map((x) => [x.decision, x.reason, x.arguments_hash])).toEqual([['DENIED', 'argument value matches denied pattern "evil"', sha256(`{${JSON.stringify('k\ud800')}:"evil"}`)]]);
+    expect(added.map((x) => [x.decision, x.reason, x.arguments_hash])).toEqual([['DENIED', 'pattern_denied', sha256(`{${JSON.stringify('k\ud800')}:"evil"}`)]]);
     expect(forwarded).toEqual([]);
   });
 

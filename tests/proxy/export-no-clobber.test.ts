@@ -4,7 +4,7 @@
  * The defect: exportBundleToFile called fs.writeFileSync unconditionally, so pointing
  * `--output` at an EXISTING file silently truncated it and exited 0 reporting success.
  * No attacker, no unusual deployment, no symlink — an ordinary path, on the exact artifact
- * a verifier consumes. Founder ruling D-21.7 (exclusive-create default, replacement opt-in)
+ * a verifier consumes. The decision against it (exclusive-create default, replacement opt-in)
  * was made and never implemented.
  *
  * These tests assert on the BYTES of the pre-existing file, not merely on a thrown error —

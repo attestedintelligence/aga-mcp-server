@@ -9,12 +9,14 @@
 //                                   package is then put into a new project folder from this checkout:
 //                                   aga-verify as a copy of the files its package.json ships,
 //                                   aga-mcp-server as a link, so that its dependencies resolve.
-//       npx <command> <arguments>   run as node on the `bin` file of a package that an earlier line
+//       npx [--no] <command> <arguments>
+//                                   run as node on the `bin` file of a package that an earlier line
 //                                   installed. A scoped package name stands for its command.
 //       node -e "<script>"          run. It makes the changed copy of the sample: every .json file it
 //                                   writes must be the shipped sample with exactly one byte changed.
-//       node <name>.mjs             the `js` block above it is saved under that name and run. Every
-//                                   .json file it writes must be VERIFIED by the built aga-verify.
+//       node <name>.mjs             the `js` block above it is saved under that name and run.
+//   - Every .json file that an npx or a `node <name>.mjs` line writes must be VERIFIED by the built
+//     aga-verify. All commands have one new, empty home folder.
 //   - A `text` block after a `sh` block quotes output of that block's last command: its lines must
 //     stand in that command's standard output as whole lines, together and in order. The command must
 //     exit 1 if the quoted lines hold OVERALL: FAILED. Every other command must exit 0.
@@ -84,7 +86,8 @@ function install(project, name) {
 }
 
 function node(project, args) {
-  const r = spawnSync(process.execPath, args, { cwd: project.dir, encoding: 'utf8', timeout: 60_000 });
+  const env = { ...process.env, HOME: project.home, USERPROFILE: project.home };
+  const r = spawnSync(process.execPath, args, { cwd: project.dir, env, encoding: 'utf8', timeout: 60_000 });
   return { status: r.status, stdout: String(r.stdout ?? '').replace(/\r\n/g, '\n'), stderr: String(r.stderr ?? '') };
 }
 
@@ -102,7 +105,7 @@ function execute(project, command, script) {
     for (const name of names) install(project, name);
     return null;
   }
-  if ((m = /^npx (\S+)((?: \S+)*)$/.exec(command))) {
+  if ((m = /^npx(?: --no)? (\S+)((?: \S+)*)$/.exec(command))) {
     const bins = project.installed.map((dir) => [dir, manifest(dir)])
       .map(([dir, pkg]) => [dir, pkg.bin?.[pkg.name === m[1] ? m[1].split('/').pop() : m[1]]])
       .filter(([, file]) => typeof file === 'string');
@@ -154,6 +157,7 @@ function remove(project) {
     try { unlinkSync(link); } catch { rmdirSync(link); }
   }
   rmSync(project.dir, { recursive: true, force: true });
+  rmSync(project.home, { recursive: true, force: true });
 }
 
 /**
@@ -164,7 +168,9 @@ function examples(markdown) {
   for (const file of BUILT) {
     assert.ok(existsSync(file), `${file} is missing: run "npm run build" at the root and in independent-verifier/`);
   }
-  const project = { dir: mkdtempSync(join(tmpdir(), 'readme-examples-')), links: [], installed: [] };
+  const project = {
+    dir: mkdtempSync(join(tmpdir(), 'readme-examples-')), home: mkdtempSync(join(tmpdir(), 'readme-home-')), links: [], installed: [],
+  };
   const jsonFiles = () => readdirSync(project.dir).filter((name) => name.endsWith('.json'));
   const problems = [];
   const ran = { commands: 0, outputs: 0, receipts: 0 };
@@ -215,9 +221,32 @@ function examples(markdown) {
 test('README.md: every command, the receipt and the code block do what the README says', () => {
   const { problems, ran } = examples(README);
   assert.deepEqual(problems, []);
-  // Not a pass for want of anything to run: the sample and its changed copy are checked, the code
-  // block is run, three outputs are compared and the receipt is.
-  assert.ok(ran.commands >= 4 && ran.outputs >= 3 && ran.receipts >= 1, `too little was run: ${JSON.stringify(ran)}`);
+  // Not a pass for want of anything to run: the sample and its changed copy are checked, a ledger is
+  // made, the code block is run and its record exported, three outputs are compared and the receipt is.
+  assert.ok(ran.commands >= 6 && ran.outputs >= 3 && ran.receipts >= 1, `too little was run: ${JSON.stringify(ran)}`);
+});
+
+/** Section 10 of docs/USING.md as a README would hold it: its program, the line that starts it, and what that prints. */
+function inMemory(guide) {
+  const section = guide.replaceAll('\r\n', '\n').split('\n## 10. Signing in memory\n')[1].split('\n## ')[0];
+  const [program] = blocks(section).filter((block) => block.lang === 'js');
+  const [, command, printed] = /`(node memory\.mjs)` prints `([^`]+)`/.exec(section);
+  assert.match(section, /Save this as `memory\.mjs`/);
+  const fenced = (lang, text) => ['```' + lang, text, '```'];
+  return [...fenced('sh', 'npm install @attested-intelligence/aga-mcp-server'), ...fenced('js', program.text), ...fenced('sh', command), ...fenced('text', printed)].join('\n');
+}
+const USING = readFileSync(join(ROOT, 'docs', 'USING.md'), 'utf8');
+
+test('docs/USING.md section 10: the program prints what the guide says, and its bundle verifies', () => {
+  const { problems, ran } = examples(inMemory(USING));
+  assert.deepEqual(problems, []);
+  assert.deepEqual(ran, { commands: 1, outputs: 1, receipts: 0 });
+});
+
+test('control: a bundle of section 10 with a decision changed after signing is reported', () => {
+  const changed = USING.replace("writeFileSync('memory.json', text)", "writeFileSync('memory.json', text.replace('DENIED', 'PERMITTED'))");
+  assert.notEqual(changed, USING);
+  assert.ok(examples(inMemory(changed)).problems.some((problem) => /aga-verify does not verify memory\.json/.test(problem)));
 });
 
 test('README.md: every relative link names a file or folder of this repository', () => {
@@ -245,12 +274,15 @@ for (const [name, from, to, reports] of [
   ['a changed copy in which two bytes are changed',
     "replace('search_web','search_wed')", "replace('search_web','search_bed')",
     [/changed\.json differs from the shipped sample in 2 bytes/]],
-  ['a summary the library does not give',
-    'provenance verified; expected signing key matched', 'integrity only; no independently expected signing key supplied',
+  ['an answer the ledger does not give',
+    'delete_file: no_deletes', 'delete_file: allowed',
     [/`node record\.mjs` does not print the lines the README quotes/]],
-  ['a bundle written with a decision changed after signing',
-    "writeFileSync('bundle.json', text)", "writeFileSync('bundle.json', text.replace('DENIED', 'PERMITTED'))",
-    [/aga-verify does not verify bundle\.json/]],
+  ['a file that is written and does not verify',
+    '// Your tools.', "import { writeFileSync } from 'node:fs';\nwriteFileSync('other.json', '{}');",
+    [/aga-verify does not verify other\.json/]],
+  ['a ledger that no line has made',
+    'aga-ledger init shop', 'aga-ledger init other',
+    [/`node record\.mjs` exited 1, not 0/, /`npx --no aga-ledger export shop bundle\.json` exited 1, not 0/]],
   ['a receipt that is not in the sample',
     '"decision": "DENIED"', '"decision": "PERMITTED"',
     [/the receipt is not the third receipt of independent-verifier\/example-bundle\.json/]],

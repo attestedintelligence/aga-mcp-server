@@ -148,7 +148,7 @@ const hasExactKeys = (o: unknown, fields: readonly string[]): boolean => {
   return keys.length === fields.length && fields.every((f) => Object.prototype.hasOwnProperty.call(o, f));
 };
 
-/** The canonical tree of section 5 over the recomputed leaves, built here rather than through the
+/** The canonical tree of SPEC.md section 3.5 over the recomputed leaves, built here rather than through the
  *  emitter's merkle.ts: an odd node is promoted, never duplicated. Returns the root and, for each
  *  index, the siblings and directions of that leaf's canonical proof. A bundle's proofs must equal
  *  these; a proof that walks to some other root its checkpoint signs (padding, a hidden subtree, a

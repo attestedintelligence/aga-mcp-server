@@ -1,6 +1,6 @@
 # Running the programs
 
-The npm package `@attested-intelligence/aga-mcp-server` installs two programs. `aga-proxy` stands between an AI agent and a tool server: it decides by a policy which tool calls pass, and signs a record of each decision, a receipt. `aga-mcp-server` is a tool server for the Model Context Protocol (MCP) that signs receipts for calls to four of its own tools. Both export their receipts as one JSON document, a bundle. What they do not do is in [`LIMITS.md`](../LIMITS.md).
+The npm package `@attested-intelligence/aga-mcp-server` installs three programs. `aga-ledger` keeps signed records of an agent's tool calls on your disk: your own program writes them through `openLedger`, or Claude Code has each call recorded (section 9). `aga-proxy` stands between an AI agent and a tool server: it decides by a policy which tool calls pass, and signs a record of each decision, a receipt. `aga-mcp-server` is a tool server for the Model Context Protocol (MCP) that signs receipts for calls to four of its own tools. Each exports its receipts as JSON documents, bundles. The proxy and the server are examples: they stay in every 4.x release and leave the package with the next major version. What the three do not do is in [`LIMITS.md`](../LIMITS.md).
 
 If a program's message sent you here, see section 4, 6 or 7.
 
@@ -153,9 +153,9 @@ The package `aga-governance` on PyPI, which records decisions from Python code, 
 
 ## 4. The gateway signing key: `AGA_GATEWAY_KEY` and `AGA_GATEWAY_KEY_FILE`
 
-Both programs make their Ed25519 key from a seed of 64 hexadecimal characters. They read it at the start from `AGA_GATEWAY_KEY` or, if that is not set, from the file that `AGA_GATEWAY_KEY_FILE` names.
+aga-proxy and aga-mcp-server make their Ed25519 key from a seed of 64 hexadecimal characters. They read it at the start from `AGA_GATEWAY_KEY` or, if that is not set, from the file that `AGA_GATEWAY_KEY_FILE` names.
 
-With no seed, or one they cannot read, they only warn that the key is EPHEMERAL, and sign with a new one that is gone when they stop. So check the key in use: aga-proxy prints it, and `get_server_info` returns it as `gateway_public_key`.
+With no seed (an empty variable counts as none), they only warn that the key is EPHEMERAL, and sign with a new one that is gone when they stop. From 4.1.0 a seed that is given and cannot be read or is malformed stops the start. So check the key in use: aga-proxy prints it, and `get_server_info` returns it as `gateway_public_key`.
 
 Prefer the file to `AGA_GATEWAY_KEY`: a variable reaches every program that is started from the same shell, and can end up in a crash report. Keep the seed out of source code, shell history and screenshots. Rotation is not provided: a new seed is a new identity, and whoever checks needs its public key. Bundles made before still verify with the old one.
 
@@ -174,9 +174,11 @@ Prefer the file to `AGA_GATEWAY_KEY`: a variable reaches every program that is s
 | `--profile permissive` | Built-in policy, used without `--policy` |
 | `--ephemeral` | Sign with a new key, not the seed |
 
-The `--upstream` command is split at spaces and run without a shell, so no argument can hold a space. On Windows it cannot be `npx` or another `.cmd` file: install the tool server and start its script with `node`. Of your environment the tool server gets only `PATH`, `LANG`, `LC_ALL`, `TEMP`, `TMP` and three Windows variables. It gets neither `HOME` nor an API key, and no option adds one: start it through a script of your own that sets what it needs. Without an upstream the proxy answers permitted calls itself.
+The `--upstream` command is split at spaces and run without a shell, so no argument can hold a space. On Windows it cannot be `npx` or another `.cmd` file: install the tool server and start its script with `node`. Of your environment the tool server gets only `PATH`, `LANG`, `LC_ALL`, `TEMP` and `TMP`, and on Windows also `SystemRoot`, `WINDIR`, `PATHEXT` and what Node.js itself adds there, such as `USERNAME` and `USERPROFILE`. It gets neither `HOME` nor an API key, and no option adds one: start it through a script of your own that sets what it needs. Without an upstream the proxy answers permitted calls itself.
 
 In a bundle, the tool name `(passthrough)` marks a request other than `tools/call`, which the policy does not check. `(notification)` marks a notification that the proxy refused, and `UNKNOWN` a `tools/call` without a usable tool name, or with arguments that are not an object. The last two are DENIED under every policy, `permissive` included. A client can also call a tool by one of these three names; the receipt's `reason` is then the policy's.
+
+The receipt's `reason` is a code. PERMITTED has `tool_allowed`, `tool_not_denied` or `audit_only`, and `method_unchecked` for a request that the policy does not check. DENIED has `tool_denied`, `tool_disallowed`, `tool_not_listed`, `rate_exceeded`, `path_invalid` (missing, empty or not a string), `path_outside` or `pattern_denied` from the policy, and `call_invalid`, `arguments_unreadable` or `notification_refused` before the policy is asked. The answer to the client, if it gets one, holds a sentence in place of the code.
 
 ### The policy file
 
@@ -222,3 +224,176 @@ If it changed your file, keep both that file and `openclaw.json.aga-backup`: a s
 ## 8. The demonstration gateway
 
 <https://aga-mcp-gateway.attested-intelligence.workers.dev> is a separate deployment. `/bundle` returns a signed bundle and `/health` the public key. One host serves both, so they show the format and not who signed.
+
+## 9. The ledger: `openLedger` and `aga-ledger`
+
+A ledger is a folder on your disk with a signing key and numbered records. A record is a file that holds one signed receipt on each line, and it exports as one bundle. Your own program asks the ledger before each tool call, or Claude Code tells it about each call. Several programs on one computer can use one ledger at the same time (but not from Windows and WSL together, or from two containers), and after a restart the next receipt continues the chain. A ledger needs Node.js 22 or later, on Windows or Linux.
+
+What a ledger does not show, and where it must not lie, is in [section 5 of the limits](../LIMITS.md#5-the-ledger-openledger-and-aga-ledger).
+
+### Make a ledger
+
+```sh
+npm install @attested-intelligence/aga-mcp-server
+npx --no aga-ledger init shop
+```
+
+`shop` is a short name: up to 32 lowercase letters, digits, `_` and `-`, beginning with a letter or a digit. It stands for the folder `.aga-ledger/shop` in your home folder. In its place every command also takes the full path of a folder. `init` refuses both inside a git working tree, so if your home folder is one, give a full path outside of it. On Windows choose one inside your home folder: elsewhere other accounts of the computer can often read the key. With `--no`, `npx` never fetches a package of that name.
+
+`init` prints the folder and the public key. Note the key in another place: whoever checks your records needs it from you.
+
+### In your own program
+
+```js
+import { openLedger } from '@attested-intelligence/aga-mcp-server/ledger';
+import * as tools from './tools.js'; // your own module: one function for each tool
+
+const ledger = await openLedger('shop', {
+  refuseIf: {
+    no_deletes: (tool) => tool === 'delete_file',
+    refund_over_100: (tool, args) => tool === 'refund'
+      && !(typeof args.amount === 'number' && args.amount > 0 && args.amount <= 100),
+  },
+});
+export const callTool = (name, args) => ledger.guard(name, args, tools[name]);
+```
+
+`refuseIf` holds your rules, each a function under its name. They are asked in the order of their names, until one returns `true` and so refuses the call. Each is asked about every tool, so let it look at `tool` before `args`. A rule that throws, or that returns anything but `true` or `false`, refuses the call too, and the `cause` of the `RefusedError` that `guard` throws says why. A rule may also return a promise. `guard` sets it no time limit, so a rule that never answers holds its call up. Without `refuseIf` every call is permitted and written down, except one whose arguments are not plain JSON values, such as one that holds a `Date`: that is always refused.
+
+When the rules have answered, `guard` writes the receipt and flushes it to the disk. Only then it goes on:
+
+| The call | What `guard` does then |
+|---|---|
+| No rule refuses it | Calls your function with two arguments, a copy of the call's arguments and the receipt's id, and gives back what it returns |
+| It is refused | Throws `RefusedError`, with the reason in `code` and the receipt's id in `receiptId` |
+| No receipt can be written | Throws `LedgerError` and does not call your function. Its `code` is `busy`, `damaged`, `key`, `platform` or `write` |
+
+For a name that is no tool, `tools[name]` is undefined, and `guard` throws a `TypeError` before it writes. Calls that overlap stand in the record in the order in which their receipts were written, which need not be the order in which they were made.
+
+### From Claude Code
+
+In the project's folder, with this package installed there and Claude Code 2.1.295 or later:
+
+```sh
+npx --no aga-ledger init shop --hook
+```
+
+This also makes the ledger, if it is not there yet. It writes two hooks to `.claude/settings.local.json`: one tells the ledger about each tool call, the other checks the ledger when a session starts. If the project has that file, `init` leaves it as it is and prints the entries, which you put into it. The file holds full paths of this computer, so keep it out of git.
+
+In a git repository on Linux, run the command in the root folder of the main checkout: Claude Code looks for the file there. On Windows, outside a git repository, and when the repository is your home folder or belongs to another user, it looks in the folder where a session starts, so a session that starts in a subfolder or in another worktree is not recorded.
+
+The first of the two entries is:
+
+```json
+{ "type": "command", "command": "/usr/bin/node",
+  "args": ["/home/sam/project/node_modules/.bin/aga-ledger", "hook", "/home/sam/.aga-ledger/shop"],
+  "async": true }
+```
+
+This recorder refuses nothing, and no call waits for it. So a call can run without a receipt: when a `claude -p` run ends, for example, Claude Code stops a recorder that is still at work.
+
+To refuse calls as well, write a module with your rules:
+
+```js
+// rules.mjs
+export const refuseIf = {
+  no_web: (tool) => tool === 'WebFetch' || tool === 'WebSearch',
+};
+```
+
+```sh
+npx --no aga-ledger init shop --hook --rules rules.mjs
+```
+
+If the project has the settings file by now, as after the first command, this only prints the entries: put them in place of the old ones. From then on each call waits for the answer, and one that is refused does not run. A call is also refused when the recorder cannot answer: when the package is gone, for example, or when your rules end its process or have not answered 4 seconds after its start. But a call that the rules permit runs even if its receipt cannot be written, unlike with `guard`; that is a gap. An agent that can write to `rules.mjs` can change your rules. Receipts made after that carry another `policy_reference`, because it covers the bytes of this file, though not of files that it imports.
+
+After a move of the project, of Node.js or of `rules.mjs`, run the last of these commands that you have used again, and put in the entries that it prints.
+
+The wait is one start of Node.js, the rules and a few file steps. Measured on 2026-12-31, on two hosted runners of each system: 49 and 73 ms at the median on Linux (95th percentile 53 and 78 ms), 63 and 94 ms on Windows (67 and 99 ms). Of that, 21 to 39 ms are the start of Node.js. With eight sessions calling at once, the longest wait was 810 ms.
+
+When a session starts, one line says how the record stands:
+
+```text
+AGA record 7 (/home/sam/.aga-ledger/shop): 1,545 calls, last 23 Dec 09:12. Known gaps in 24 hours: 4.
+```
+
+A gap is a call that the recorder could not write down; `gaps.txt` in the ledger's folder has its time and cause. A recorder that was stopped, or that could not start, notes none, so more calls can be missing. If the line is missing, the recorder is not running. To stop it, take the two entries out of the settings.
+
+### Export a record, and show one call
+
+```sh
+npx --no aga-ledger export shop shop.json
+npx @attested-intelligence/aga-verify shop.json --pubkey PUBLIC_KEY
+```
+
+`export` checks the current record, writes it as a bundle and never replaces a file. It needs a disk with hard links, which a USB drive often lacks: export to another disk and copy the file. A new record begins by itself after about 10,000 receipts, and when the clock is more than a minute behind the last receipt; `--record 6` exports record 6.
+
+A receipt holds no arguments, only a hash that nobody can test a guess on without your key file. While you still have a call's exact arguments as JSON, you can show that they are the ones that were hashed:
+
+```sh
+npx --no aga-ledger open shop arguments.json
+```
+
+This prints one line for each receipt that was made for them, with the number of its record and a key that opens this receipt and no other. Give the line to whoever has the bundle of that record. Section 3.8 of [`SPEC.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/SPEC.md) says how they check it, without your key file and without this package. [`ledger-open.py`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/scripts/ledger-open.py) does it with Python 3 alone, once a verifier has passed the bundle: `python3 ledger-open.py shop.json line.json`, where `line.json` holds one line only. `open` prints just one with `--id` and the receipt's id.
+
+### After damage
+
+`openLedger` checks the current record whole. Of an older one that was checked to its end it looks only at the last line, and `guard` looks only at the last lines of the current one. When they find a changed line, or that lines are missing, they throw a `LedgerError` with the code `damaged`, and no call runs. To check an older record whole, export it. Lines that no whole check has covered yet can be cut from the end without a trace.
+
+The recorder begins the next record by itself after damage and says so when a session starts. To see what was found, and to go on:
+
+```sh
+npx --no aga-ledger new shop
+```
+
+What stands before the damage can still be exported, with `--record` and the number of the damaged record. The exit status is then 3. Without `--record` it is 3 too when the newest record is gone, its seal or damage mark is still there, and an older record is left: `export` then writes the newest one left.
+
+The other exit statuses of `aga-ledger` are 0 when all was done, 1 when something was refused or failed, and 2 for wrong use. For `hook`, 0 lets the call go on and 2 refuses it.
+
+### The reason in a receipt
+
+| `reason` | `decision` | Meaning |
+|---|---|---|
+| `allowed` | PERMITTED | Your rules were asked and none refused |
+| `not_judged` | PERMITTED | No rule was asked; the call was only written down |
+| the name of a rule | DENIED | That rule returned `true` |
+| `rule_failed` | DENIED | A rule threw or gave no `true` or `false`, or the rules could not be loaded |
+| `arguments_unreadable` | DENIED | The arguments could not be read as JSON values, so no rule could judge them |
+
+A rule's name begins with a lowercase letter, followed by up to 63 lowercase letters, digits or `_`. No rule can have the name of one of the four other reasons in this table.
+
+### The key file
+
+The file `key` in the ledger's folder holds 64 hexadecimal characters, the seed of the Ed25519 key. The same seed makes the secret of the hash: HMAC-SHA-256 with the 32 bytes of the seed as key, over the 17 ASCII bytes `aga-ledger/1 salt`. This is the `secret` of section 3.8 of `SPEC.md`.
+
+Every program that runs under your account can read this file, a recorded agent included, and can then write records that verify. Keep a copy of it where only you can read it. Give others an export, never the folder.
+
+Deleting the folder deletes the key and the records. Before you delete or move it, end the programs that use it. After a move give its full path, also in the entries for Claude Code: `init shop` would make a new ledger with another key.
+
+## 10. Signing in memory
+
+`SepGateway`, in the library below the ledger, keeps its receipts in memory, for a program that stores them in its own way. Save this as `memory.mjs`:
+
+```js
+import { writeFileSync } from 'node:fs';
+import { SepGateway, generateSigner, derivePolicyReference, verifySepBundleText }
+  from '@attested-intelligence/aga-mcp-server/sep';
+
+const policy = { allowed_tools: ['read_file'] }; // your own rule, as any JSON value
+const { signer } = generateSigner(); // a new Ed25519 key
+const gateway = new SepGateway({
+  gatewayId: 'my-gateway', signer, policyReference: derivePolicyReference(policy),
+});
+
+// You decide. The gateway signs each decision and chains it to the one before.
+gateway.record({ tool_name: 'read_file', decision: 'PERMITTED', reason: 'allowed', arguments: { path: 'notes.txt' } });
+gateway.record({ tool_name: 'delete_file', decision: 'DENIED', reason: 'not allowed', arguments: { path: 'notes.txt' } });
+
+const text = JSON.stringify(gateway.exportBundle(), null, 2);
+writeFileSync('memory.json', text);
+console.log(verifySepBundleText(text, gateway.publicKeyHex).summary);
+```
+
+`node memory.mjs` prints `VERIFIED (Ed25519-SHA256-JCS; provenance verified; expected signing key matched)`.
+
+`generateSigner()` also returns the key's `seed`. Keep it secret, and pass it to `signerFromSeed` to sign with the same key next time. Every export holds all receipts since the start, and what has not been exported is lost when the process ends. The hash of the arguments is not keyed here: whoever can guess them can confirm the guess.

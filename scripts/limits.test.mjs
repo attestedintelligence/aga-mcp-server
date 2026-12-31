@@ -21,6 +21,15 @@ const ROWS = [
     "independent-verifier/verify.ts": ["if (depth > 1024) fail();"],
   }],
   ["Nesting in call arguments", "100 levels", { "src/sep/canonical.ts": ["const MAX_CANON_DEPTH = 100;"] }],
+  ["Nesting in a ledger's arguments", "100 levels", { "src/sep/canonical.ts": ["const MAX_CANON_DEPTH = 100;"] }],
+  ["Values, and nesting, in a recorder's input", "100,000 and 1024 levels", { "src/proxy/strict-json.ts": ["if (depth > 1024 || ++nodes > 100000) fail();"] }],
+  ["A ledger's record", "8,000,000 bytes", { "src/ledger/record.ts": ["const RECORD_BYTES = 8_000_000;"] }],
+  ["The clock behind a ledger's last receipt", "60 seconds", { "src/ledger/record.ts": ["const STEP_BACK_MS = 60_000;"] }],
+  ["A ledger's tool name, or a recorder's call id", "128 characters, printable ASCII only", {
+    "src/ledger/index.ts": ["/^[ -~]{1,128}$/.test(tool)"], "src/ledger/hook.ts": ["/^[ -~]{1,128}$/.test(text)"],
+  }],
+  ["A ledger writer's wait for the lock", "10 seconds, and 2", { "src/ledger/folder.ts": ["const LIMIT_MS = 10_000;"], "src/ledger/hook.ts": ["const LIMIT_MS = 2_000;"] }],
+  ["A recorder with rules", "4 seconds", { "src/ledger/hook.ts": ["const DEADLINE_MS = 4_000;"] }],
   ["Agent connections", "64", { "src/proxy/server.ts": ["if (this.sockets.size >= 64) {"] }],
   ["Unanswered requests", "16 a connection, 128 in all", { "src/proxy/server.ts": ["if (active >= 16 || this.inFlight >= 128) {"] }],
   // The same call stands twice, for tools/call and for the other methods: the indentation tells them apart.

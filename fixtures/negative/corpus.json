@@ -2,7 +2,7 @@
   "format": "aga-negative-corpus/1",
   "rule": "VERIFICATION_RULE.md",
   "notation": "VERDICT/exit code. A verifier marked \"needs\": \"node-mldsa\" verifies S2 through node:crypto, which has ML-DSA from Node.js 24.6.0. Its expected cell is the result on a Node.js that has ML-DSA. On one that lacks it the verifier does not implement S2, so where a vector gives \"without_node_mldsa\", that value is expected instead (VERIFICATION_RULE.md section 4, step 2). A vector's \"args\" are options the runner passes after the bundle and the pin; the Python verifiers, which do not take them, are not run on such a vector.",
-  "predictions": "Filed before any run: each predicted cell is what the verifier at this commit was expected to return, read from its source. Vectors marked \"added\" were added after the first run, for the section 8 read of 2026-12-04, and carry no prediction.",
+  "predictions": "Filed before any run: each predicted cell is what the verifier at this commit was expected to return, read from its source. Vectors marked \"added\" were added after the first run, on the date given there, and carry no prediction.",
   "verifiers": [
     {
       "id": "runtime",
@@ -2646,6 +2646,37 @@
       "fails_at": "step 4",
       "source": "Review of the survivors' reasons, 2026-12-06: three verifiers also refuse s2-signature-trailing-byte by its total length",
       "construction": "A two-receipt S2 bundle whose first receipt's composite signature has its ML-DSA-65 length prefix changed from 3309 to 3310 and its length unchanged; the chain, the tree and the checkpoint are built over it.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      },
+      "without_node_mldsa": "UNSUPPORTED_PROFILE/3"
+    },
+    {
+      "id": "s1-ed25519-small-order-r",
+      "added": "2026-12-26, R of small order",
+      "rule": "SPEC.md section 2 (an R of small order is refused); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "Differences between Ed25519 libraries: Node.js refuses such an R from 24.19.0 and 26.5.0 on, Go's crypto/ed25519 accepts it",
+      "construction": "A two-receipt S1 bundle whose first receipt's signature has R = the identity point (01 00..00) and S = k*a, a being the key's secret scalar; the chain, the tree and the checkpoint are built over it. The equation of section 2 holds (generate.mjs checks it), so the refusal of an R of small order alone fails it.",
+      "expected": {
+        "runtime": "FAILED/1",
+        "aga-verify": "FAILED/1",
+        "js-reference": "FAILED/1",
+        "go-reference": "FAILED/1",
+        "go-v2": "FAILED/1"
+      }
+    },
+    {
+      "id": "s2-ed25519-small-order-r",
+      "added": "2026-12-26, R of small order",
+      "rule": "SPEC.md section 2 (an R of small order is refused); section 4, step 4",
+      "fails_at": "step 4",
+      "source": "As s1-ed25519-small-order-r",
+      "construction": "The same kind of signature as the Ed25519 component of the first receipt of an S2 bundle, with a valid ML-DSA-65 component.",
       "expected": {
         "runtime": "FAILED/1",
         "aga-verify": "FAILED/1",

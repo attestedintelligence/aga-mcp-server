@@ -1,5 +1,5 @@
 /**
- * SEP profile registry + verification dispatch (ALGORITHM_AGILITY_SPEC.md).
+ * SEP profile registry + verification dispatch (SPEC.md sections 2 and 4).
  *
  * The construction (canon / leaf / Merkle / signed checkpoint / 6-step verify) is profile-INVARIANT;
  * only the signature primitive and the public-key well-formedness change. This module is the single

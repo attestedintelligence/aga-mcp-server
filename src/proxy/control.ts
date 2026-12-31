@@ -294,11 +294,11 @@ export async function exportBundleToFile(opts: {
   proxy: { exportBundle(): unknown } | null;
   dataDir: string;
   output: string;
-  /** RC9-06 / D-21.7: replacement is opt-in only. Default refuses an existing destination. */
+  /** Replacement is opt-in only. Default refuses an existing destination. */
   force?: boolean;
   writeFile?: (filePath: string, data: string) => void;
 }): Promise<{ source: 'in-process' | 'control-channel'; output: string; receiptCount: number }> {
-  // RC9-06 (founder ruling D-21.7): this previously called fs.writeFileSync unconditionally, so
+  // This previously called fs.writeFileSync unconditionally, so
   // `export --output <existing-file>` silently TRUNCATED whatever the operator pointed at — a
   // config, a key file, a prior bundle — and exited 0 reporting success. No attacker and no
   // unusual deployment required, on the exact artifact a verifier consumes. Default is now

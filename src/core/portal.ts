@@ -61,7 +61,7 @@ export class Portal {
       expectedBytesHash: this.artifact.subject_identifier.bytes_hash,
       expectedMetaHash: this.artifact.subject_identifier.metadata_hash };
 
-    // FAIL CLOSED on TTL expiry (founder decision D1, ruled 2026-08-29).
+    // FAIL CLOSED on TTL expiry.
     //
     // This branch previously set SAFE_STATE and kept accepting measurements, so an expired artifact
     // went on being measured indefinitely and every public page describing TTL as an enforcement

@@ -31,6 +31,8 @@ for (const [name, mutate] of [
   ['missing consumer evidence', e => { delete e.rows[0].consumer; }],
   ['skipped tests', e => { e.rows[0].tests.numPendingTests = 1; }],
   ['missing test identities', e => { e.rows[0].tests.testResults = []; }],
+  ['two tests of one name', e => { const [a, b] = e.rows[0].tests.testResults[0].assertionResults; b.fullName = a.fullName; }],
+  ['a test left out', e => { const { tests } = e.rows[0]; tests.numPassedTests--; tests.testResults[0].assertionResults[0].status = 'skipped'; }],
   ['missing control', e => { e.rows[0].log = ''; }],
   ['network access', e => { e.rows[0].container.HostConfig.NetworkMode = 'bridge'; }],
 ]) test(`rejects ${name}`, () => { const value = evidence(); mutate(value); assert.throws(() => validateEvidence(value)); });

@@ -50,7 +50,7 @@ const PAST_TTL_MS = 3601 * 1000;
 describe('TTL expiry receipt honesty', () => {
   afterEach(() => { vi.useRealTimers(); });
 
-  // D1 RULED 2026-08-29 — TTL expiry fails closed.
+  // TTL expiry fails closed.
   //
   // The previous version of this file pinned the fail-OPEN behaviour and left a note saying that if
   // TTL were ever made genuinely fail-closed, these assertions should go red and force the public

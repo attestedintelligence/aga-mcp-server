@@ -1,8 +1,8 @@
 {
   "name": "@attested-intelligence/aga-mcp-server",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "mcpName": "io.github.attestedintelligence/aga-mcp-server",
-  "description": "Signed, hash-chained records of what an AI agent was allowed to do: a library, a proxy and an MCP server that write them, and a verifier that checks them offline. Attested Governance Artifacts (AGA).",
+  "description": "Signed, hash-chained records of what an AI agent was allowed to do: a ledger, a library, a proxy and an MCP server that write them, and a verifier that checks them offline. Attested Governance Artifacts (AGA).",
   "author": "Attested Intelligence Holdings LLC",
   "license": "MIT",
   "homepage": "https://attestedintelligence.com/technology",
@@ -29,6 +29,10 @@
       "types": "./dist/sep/index.d.ts",
       "default": "./dist/sep/index.js"
     },
+    "./ledger": {
+      "types": "./dist/ledger/index.d.ts",
+      "default": "./dist/ledger/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -42,7 +46,8 @@
   ],
   "bin": {
     "aga-mcp-server": "dist/index.js",
-    "aga-proxy": "dist/proxy/index.js"
+    "aga-proxy": "dist/proxy/index.js",
+    "aga-ledger": "dist/ledger/cli.js"
   },
   "scripts": {
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
@@ -99,7 +104,7 @@
     "vitest": "4.1.12"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "keywords": [
     "mcp",

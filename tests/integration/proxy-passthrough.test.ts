@@ -35,7 +35,7 @@ describe('P2: proxy passthrough receipts for non-tools/call methods', () => {
       expect(rs[0].method).toBe('resources/read');
       expect(rs[0].decision).toBe('PERMITTED');
       expect(rs[0].tool_name).toBe('(passthrough)');
-      expect(rs[0].reason).toContain('not policy-evaluated');
+      expect(rs[0].reason).toBe('method_unchecked');
 
       // 3. denylisted method -> DENIED passthrough receipt + error, not forwarded
       const denied = await sendRpc(port, { jsonrpc: '2.0', id: 3, method: 'admin/deleteAll', params: {} });
@@ -44,6 +44,7 @@ describe('P2: proxy passthrough receipts for non-tools/call methods', () => {
       expect(rs.length).toBe(2);
       expect(rs[1].method).toBe('admin/deleteAll');
       expect(rs[1].decision).toBe('DENIED');
+      expect(rs[1].reason).toBe('method_denied');
 
       // 4. a normal tools/call still gets its governed receipt
       await sendRpc(port, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'read_file', arguments: { path: '/x' } } });

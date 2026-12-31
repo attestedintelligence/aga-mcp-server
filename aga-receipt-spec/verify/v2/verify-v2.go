@@ -435,6 +435,10 @@ func sigOkV1(pubHex, msg, sigHex string) bool {
 	if !wellFormedKey(pubHex) || !isHex(sigHex, 128) {
 		return false
 	}
+	// R. crypto/ed25519 accepts one of small order where the equation holds; other libraries do not (SPEC.md section 2).
+	if _, small := smallOrderKeys[sigHex[:64]]; small {
+		return false
+	}
 	allZero := true
 	for i := 0; i < len(sigHex); i++ {
 		if sigHex[i] != '0' {

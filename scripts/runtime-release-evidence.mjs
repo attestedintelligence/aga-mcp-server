@@ -2,6 +2,21 @@ import assert from 'node:assert/strict';
 
 export const NODE_MATRIX = [22, 24];
 export const PACKAGE_NAME = '@attested-intelligence/aga-mcp-server';
+/** What a release asks of the tests in one qualification. The qualification asks it too, so that none is green and cannot be released. */
+export function validateTests(tests) {
+  assert.equal(tests.success, true);
+  const assertions = tests.testResults.flatMap(s => s.assertionResults);
+  const left = assertions.filter(t => t.status !== 'passed').map(t => t.fullName);
+  assert(tests.numTotalTests >= 461 && tests.numPassedTests === tests.numTotalTests, `Test set incomplete: ${left.join('; ')}`);
+  assert.equal(tests.numFailedTests, 0);
+  assert.equal(tests.numPendingTests, 0);
+  assert.equal(tests.numTodoTests ?? 0, 0);
+  assert.equal(assertions.length, tests.numTotalTests);
+  assert(assertions.every(t => t.status === 'passed' && typeof t.fullName === 'string' && t.fullName.length), 'Missing test identities');
+  const names = assertions.map(t => t.fullName);
+  const twice = [...new Set(names.filter((name, i) => names.indexOf(name) !== i))];
+  assert.equal(twice.length, 0, `Duplicate test identities: ${twice.join('; ')}`);
+}
 export function validateEvidence({ commit, pkg, run, jobs, rows }) {
   assert.match(commit, /^[a-f0-9]{40}$/);
   assert.equal(pkg.name, PACKAGE_NAME);
@@ -25,16 +40,7 @@ export function validateEvidence({ commit, pkg, run, jobs, rows }) {
     assert.equal(row.consumer?.passed, true, 'Extracted package consumer check missing');
     assert.equal(row.consumer.version, pkg.version);
     assert.equal(row.consumer.packageSHA256, row.sha256, 'Consumer tested another archive');
-    const tests = row.tests;
-    assert.equal(tests.success, true);
-    assert(tests.numTotalTests >= 461 && tests.numPassedTests === tests.numTotalTests, 'Test set incomplete');
-    assert.equal(tests.numFailedTests, 0);
-    assert.equal(tests.numPendingTests, 0);
-    assert.equal(tests.numTodoTests ?? 0, 0);
-    const assertions = tests.testResults.flatMap(s => s.assertionResults);
-    assert.equal(assertions.length, tests.numTotalTests);
-    assert(assertions.every(t => t.status === 'passed' && typeof t.fullName === 'string' && t.fullName.length), 'Missing test identities');
-    assert.equal(new Set(assertions.map(t => t.fullName)).size, assertions.length, 'Duplicate test identities');
+    validateTests(row.tests);
     const c = row.container, h = c.HostConfig;
     assert.equal(c.State.ExitCode, 0); assert.equal(c.State.OOMKilled, false);
     assert.equal(h.NetworkMode, 'none'); assert.equal(h.ReadonlyRootfs, true);

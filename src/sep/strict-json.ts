@@ -7,7 +7,7 @@
  * step 1). It also rejects a string or member name holding an unpaired surrogate (a lone \uD800-\uDFFF
  * escape): Go's encoding/json decodes one to U+FFFD, so the same text would read differently there.
  *
- * Inside this package, bundle verification (verifySepBundleText) is its only caller, and passes no
+ * Inside this package, bundle verification (verifySepBundleText) and `aga-ledger open` call it, and pass no
  * node limit, because a large bundle legitimately has more than 100000 values; the proxy parses
  * policies and wire messages with its own copy, src/proxy/strict-json.ts.
  */

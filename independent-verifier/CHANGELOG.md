@@ -2,9 +2,10 @@
 
 The changes to `@attested-intelligence/aga-verify`, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 3.0.1 (released 2027-01-02)
 
-- The package no longer carries `SECURITY.md`: its README says how to report a weakness, and names `SPEC.md`, the specification that replaces `VERIFICATION_RULE.md`. No verdict or exit code changes.
+- **A verdict changes, toward FAILED.** An Ed25519 signature whose `R` is a point of small order is refused, alone and in the composite suite. Node.js 24 refuses it itself from 24.19.0 on, and Node.js 26 from 26.5.0; on other versions that can check its suite, such a bundle was VERIFIED. Only the holder of the signing key can make one, and it gives the key away.
+- The package no longer carries `SECURITY.md`: its README says how to report a weakness, and names `SPEC.md`, the specification that replaces `VERIFICATION_RULE.md`.
 
 ## 3.0.0 (released 2026-12-08)
 

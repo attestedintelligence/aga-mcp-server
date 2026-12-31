@@ -23,15 +23,21 @@ export const SEP_RECEIPT_FIELDS = [
 
 export type Decision = 'PERMITTED' | 'DENIED';
 
+/**
+ * A `gateway_id` that begins with this names a record of the ledger (src/ledger/), and tells a reader that the receipt's
+ * `arguments_hash` is a keyed hash. No other gateway may use such a name.
+ */
+export const LEDGER_GATEWAYS = 'aga-ledger/';
+
 const isString = (v: unknown): boolean => typeof v === 'string';
 const isHexOrEmpty = (v: unknown): boolean => v === '' || isHex(v, 64);
 
 /**
  * VERIFICATION_RULE.md section 3: the type of each member of a signed receipt. The library's verifier
  * judges every receipt by this table (src/sep/verify.ts), and buildReceipt refuses to sign a receipt
- * that fails it, so this emitter cannot write a receipt that the verifiers fail on a member's type,
- * unless its signer returns a signature that is not a string (SepSigner.sign is typed to return one;
- * a JavaScript signer may not).
+ * that fails it, so this emitter cannot write a receipt that the verifiers fail on a member's type.
+ * The signature is held to it once the signer has made it (SepSigner.sign is typed to return a string;
+ * a JavaScript signer may not). buildCheckpoint holds the receipts it is given to the same table.
  * request_id may be a safe integer in another emitter's bundle; this one writes a string or null.
  * The timestamp's grammar is checked with the chain, not here.
  */
@@ -107,6 +113,9 @@ export function safeArgumentsHash(args: unknown): { hash: string; ok: boolean } 
 }
 
 export function buildReceipt(input: ReceiptInput, signer: SepSigner): SepReceipt {
+  if (typeof input.argumentsHash !== 'string' && String(input.gateway_id).startsWith(LEDGER_GATEWAYS)) {
+    throw new Error(`SEP signed-field guard: a gateway_id that begins with ${LEDGER_GATEWAYS} belongs to the ledger, whose arguments_hash is a keyed hash and has to be given as argumentsHash; the receipt is not signed.`);
+  }
   const unsigned = {
     receipt_id: input.receipt_id,
     receipt_version: SEP_RECEIPT_VERSION,
@@ -130,7 +139,8 @@ export function buildReceipt(input: ReceiptInput, signer: SepSigner): SepReceipt
       throw new Error(`SEP signed-field guard: receipt.${member} is not of the type VERIFICATION_RULE.md section 3 gives it (arguments_hash and previous_receipt_hash: 64 lowercase hex characters or empty; decision: PERMITTED or DENIED), so no verifier held to that rule (this package's from 4.0.0, aga-verify from 3.0.0, and verify-sep.mjs, verify.go and v2/verify-v2.go in aga-receipt-spec/verify from the commit that brings the rule) would verify the receipt; it is not signed.`);
     }
   }
-  const signature = signer.sign(canonicalize(unsigned));
+  const signature: unknown = signer.sign(canonicalize(unsigned));
+  if (typeof signature !== 'string') throw new Error('SEP signed-field guard: receipt.signature is not a string; the signer has to return its signature as lowercase hex.');
   return { ...unsigned, signature };
 }
 
