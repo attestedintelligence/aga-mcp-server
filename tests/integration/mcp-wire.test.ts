@@ -41,6 +41,7 @@ function start() {
     const resolve = waiting.get(answer.id);
     if (resolve) resolve(answer);
     else unasked.push(line);
+    waiting.delete(answer.id); // a second answer to one request counts as unasked
   });
   const write = (message: object) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
   let id = 0;
@@ -55,7 +56,7 @@ function start() {
 }
 
 describe('aga-mcp-server on the wire', () => {
-  it.each(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'])('protocol %s: its tools, a signed record, a refusal and the end', async (version) => {
+  it.each(['2024-10-07', '2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'])('protocol %s: its tools, a signed record, a refusal and the end', async (version) => {
     const { child, ask, hello, write, unasked, ended } = start();
     try {
       const { result } = await hello(version);
@@ -72,10 +73,10 @@ describe('aga-mcp-server on the wire', () => {
       expect((await call('attest_subject', subject)).success).toBe(true);
       await call('measure_integrity', subject);
 
-      // Neither an unknown tool nor a wrong argument reaches a handler, so neither leaves a receipt.
-      for (const params of [{ name: 'no_such_tool', arguments: {} }, { name: 'measure_integrity', arguments: { subject_content: 1 } }]) {
-        const answer = await ask('tools/call', params);
-        expect(answer.error?.code === -32602 || answer.result?.isError === true, JSON.stringify(answer)).toBe(true);
+      // Neither an unknown tool nor a wrong or missing argument reaches a handler, so none leaves a receipt.
+      expect((await ask('tools/call', { name: 'no_such_tool', arguments: {} })).error?.code).toBe(-32602);
+      for (const args of [{ subject_content: 1, subject_metadata: {} }, { subject_content: 'content' }]) {
+        expect((await ask('tools/call', { name: 'measure_integrity', arguments: args })).result?.isError, JSON.stringify(args)).toBe(true);
       }
       const { gateway_public_key, sep_receipt_count } = await call('get_server_info');
       expect(sep_receipt_count).toBe(1);
@@ -86,6 +87,26 @@ describe('aga-mcp-server on the wire', () => {
       expect((await ask('ping')).result).toEqual({});
 
       child.stdin.end();
+      expect(await ended).toBe(0);
+      expect(unasked).toEqual([]);
+    } finally {
+      child.kill();
+    }
+  }, 30_000);
+
+  it('answers every request of a client that writes them all and ends its input at once', async () => {
+    const { child, ask, hello, write, unasked, ended } = start();
+    try {
+      const answers: Promise<Answer>[] = [hello('2025-11-25')];
+      write({ method: 'notifications/initialized' });
+      const subject = { subject_content: 'content', subject_metadata: {} };
+      for (const name of ['attest_subject', 'measure_integrity', 'generate_evidence_bundle']) {
+        answers.push(ask('tools/call', { name, arguments: name === 'generate_evidence_bundle' ? {} : subject }));
+      }
+      child.stdin.end();
+      const got = await Promise.race([Promise.all(answers), ended.then((code) => `ended with ${code} before every answer`)]);
+      expect(got).toHaveLength(4);
+      expect(JSON.parse((got as Answer[])[3].result.content[0].text).receipts).toMatchObject([{ tool_name: 'measure_integrity', decision: 'PERMITTED' }]);
       expect(await ended).toBe(0);
       expect(unasked).toEqual([]);
     } finally {
