@@ -3,7 +3,7 @@
  *
  * The full tool registry with its intended governance. Adding a tool? Update this map AND
  * register it correctly: governedTool(...) for a side-effecting agent action (emits a signed
- * PERMITTED/DENIED receipt), server.tool(...) otherwise. If UNGOVERNED_TOOLS drifts from this
+ * PERMITTED/DENIED receipt), server.registerTool(...) otherwise. If UNGOVERNED_TOOLS drifts from this
  * map, the test fails — making any change to the governance boundary a conscious one.
  */
 import { describe, it, expect } from 'vitest';

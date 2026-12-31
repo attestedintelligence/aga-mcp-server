@@ -25,8 +25,7 @@
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createAGAServer } from '../../src/server.js';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 
 // Fake ONLY Date. The MCP in-memory transport is async and needs real timers to settle.
 const useFakeClock = () => vi.useFakeTimers({ toFake: ['Date'] });

@@ -8,7 +8,7 @@
  * 4. Governance middleware: portal state checked before tool execution
  * 5. Auto-chaining: every operation writes to continuity chain
  */
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { generateKeyPair, pkToHex } from './crypto/sign.js';
 import { sha256Str } from './crypto/hash.js';
@@ -110,7 +110,7 @@ export async function createAGAServer(): Promise<McpServer> {
 
   // Registration convention (single partition, enforced by tests/core/governance-partition.test.ts):
   //   governedTool(...) → side-effecting agent action → emits a signed PERMITTED/DENIED SEP receipt.
-  //   server.tool(...)  → read / bootstrap / evidence / detective-monitor → ungoverned (in UNGOVERNED_TOOLS).
+  //   server.registerTool(...) → read / bootstrap / evidence / detective-monitor → ungoverned (in UNGOVERNED_TOOLS).
   // createGovernanceWrapper double-checks UNGOVERNED_TOOLS, so a tool can never be both.
   function governedTool(
     name: string, description: string, schema: any,
@@ -118,13 +118,13 @@ export async function createAGAServer(): Promise<McpServer> {
   ) {
     const wrap = createGovernanceWrapper(portal, quarantineRef, name, behavioralMonitor,
       (d) => { sep.record({ tool_name: d.tool, decision: d.decision, reason: d.reason, argumentsHash: d.argsHash }); });
-    server.tool(name, description, schema, wrap(handler));
+    server.registerTool(name, { description, inputSchema: z.object(schema) }, wrap(handler));
   }
 
   // ══════════════════════════════════════════════════════════════
   // TOOL: get_server_info
   // ══════════════════════════════════════════════════════════════
-  server.tool('get_server_info', 'Get AGA server info, public keys, and portal state.', {}, async () => j({
+  server.registerTool('get_server_info', { description: 'Get AGA server info, public keys, and portal state.', inputSchema: z.object({}) }, async () => j({
     server: 'AGA MCP Server', version: SERVER_VERSION,
     protocol: 'Attested Governance Artifacts',
     bundle_format: 'Ed25519-SHA256-JCS (canonical SEP evidence bundle)',
@@ -140,7 +140,7 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: get_portal_state - V3 RESTORED (was dropped in V2)
   // ══════════════════════════════════════════════════════════════
-  server.tool('get_portal_state', 'Get current portal state, loaded artifact info, and enforcement status.', {}, async () => j({
+  server.registerTool('get_portal_state', { description: 'Get current portal state, loaded artifact info, and enforcement status.', inputSchema: z.object({}) }, async () => j({
     state: portal.state,
     artifact_loaded: !!portal.artifact,
     sealed_hash: portal.artifact?.sealed_hash ?? null,
@@ -154,8 +154,11 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: init_chain
   // ══════════════════════════════════════════════════════════════
-  server.tool('init_chain', 'Initialize continuity chain with genesis event.',
-    { specification_hash: z.string().optional() },
+  server.registerTool('init_chain',
+    {
+      description: 'Initialize continuity chain with genesis event.',
+      inputSchema: z.object({ specification_hash: z.string().optional() }),
+    },
     async ({ specification_hash }) => {
       if (chainInitialized) return j({ success: false, error: 'Chain already initialized' });
       const genesis = createGenesisEvent(chainKP, specification_hash ?? sha256Str('AGA Protocol Specification v1.0.0'));
@@ -170,18 +173,20 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: attest_subject
   // ══════════════════════════════════════════════════════════════
-  server.tool('attest_subject',
-    'Attest subject, generate sealed Policy Artifact. Auto-loads into portal.',
+  server.registerTool('attest_subject',
     {
-      subject_content: z.string().describe('Content/bytes of the subject'),
-      subject_metadata: z.object({ filename: z.string().optional(), version: z.string().optional(), author: z.string().optional(), content_type: z.string().optional() }),
-      evidence_items: z.array(z.object({ label: z.string(), content: z.string() })).default([]),
-      behavioral_baseline: z.object({
-        permitted_tools: z.array(z.string()),
-        rate_limits: z.record(z.string(), z.number()),
-        forbidden_sequences: z.array(z.array(z.string())),
-        window_ms: z.number(),
-      }).optional(),
+      description: 'Attest subject, generate sealed Policy Artifact. Auto-loads into portal.',
+      inputSchema: z.object({
+        subject_content: z.string().describe('Content/bytes of the subject'),
+        subject_metadata: z.object({ filename: z.string().optional(), version: z.string().optional(), author: z.string().optional(), content_type: z.string().optional() }),
+        evidence_items: z.array(z.object({ label: z.string(), content: z.string() })).default([]),
+        behavioral_baseline: z.object({
+          permitted_tools: z.array(z.string()),
+          rate_limits: z.record(z.string(), z.number()),
+          forbidden_sequences: z.array(z.array(z.string())),
+          window_ms: z.number(),
+        }).optional(),
+      }),
     },
     async ({ subject_content, subject_metadata, evidence_items, behavioral_baseline }) => {
       const subId = computeSubjectIdFromString(subject_content, subject_metadata);
@@ -310,7 +315,7 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: verify_chain
   // ══════════════════════════════════════════════════════════════
-  server.tool('verify_chain', 'Verify continuity chain integrity.', {}, async () => {
+  server.registerTool('verify_chain', { description: 'Verify continuity chain integrity.', inputSchema: z.object({}) }, async () => {
     const events = await storage.getAllEvents();
     if (!events.length) return j({ success: false, error: 'No events in chain' });
     const result = verifyChainIntegrity(events, chainKP.publicKey);
@@ -324,7 +329,7 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: generate_evidence_bundle
   // ══════════════════════════════════════════════════════════════
-  server.tool('generate_evidence_bundle', 'Export the canonical SEP evidence bundle: signed PERMITTED/DENIED tool-call receipts + Merkle proofs + a mandatory signed checkpoint, for offline third-party verification (verify_bundle_offline, aga-verify, or aga-receipt-spec/verify/verify-sep.mjs). Pin gateway_public_key to prove provenance.', {}, async () => {
+  server.registerTool('generate_evidence_bundle', { description: 'Export the canonical SEP evidence bundle: signed PERMITTED/DENIED tool-call receipts + Merkle proofs + a mandatory signed checkpoint, for offline third-party verification (verify_bundle_offline, aga-verify, or aga-receipt-spec/verify/verify-sep.mjs). Pin gateway_public_key to prove provenance.', inputSchema: z.object({}) }, async () => {
     if (sep.count === 0) return j({ success: false, error: 'No governed tool-call receipts yet. Exercise a governed tool (e.g. measure_integrity) first.' });
     return j(sep.exportBundle());
   });
@@ -332,8 +337,11 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: verify_bundle_offline (Section J)
   // ══════════════════════════════════════════════════════════════
-  server.tool('verify_bundle_offline', 'Verify a canonical SEP evidence bundle offline (full §6 algorithm: structural floor, receipt signatures, chain+ordering, leaf-recompute + Merkle bijection, signed checkpoint) under VERIFICATION_RULE.md. Pass the bundle as its JSON text to have the rule\'s checks of that text applied: among them, a repeated member name, nesting deeper than 1024 levels, an unpaired surrogate escape and a leading byte order mark are FAILED. The text arrives already decoded, so the rule\'s check that the bytes are UTF-8 does not apply here. An object has already been parsed, so none of the rule\'s checks of the text applies to it: a repeated member keeps its last value, and an unpaired surrogate is refused only inside the signed receipts and checkpoint, so an object can be VERIFIED where the same bundle as text is FAILED. Pass pinned_public_key to also prove provenance.',
-    { bundle: z.any(), pinned_public_key: z.string().optional() },
+  server.registerTool('verify_bundle_offline',
+    {
+      description: 'Verify a canonical SEP evidence bundle offline (full §6 algorithm: structural floor, receipt signatures, chain+ordering, leaf-recompute + Merkle bijection, signed checkpoint) under VERIFICATION_RULE.md. Pass the bundle as its JSON text to have the rule\'s checks of that text applied: among them, a repeated member name, nesting deeper than 1024 levels, an unpaired surrogate escape and a leading byte order mark are FAILED. The text arrives already decoded, so the rule\'s check that the bytes are UTF-8 does not apply here. An object has already been parsed, so none of the rule\'s checks of the text applies to it: a repeated member keeps its last value, and an unpaired surrogate is refused only inside the signed receipts and checkpoint, so an object can be VERIFIED where the same bundle as text is FAILED. Pass pinned_public_key to also prove provenance.',
+      inputSchema: z.object({ bundle: z.any(), pinned_public_key: z.string().optional() }),
+    },
     async ({ bundle, pinned_public_key }) => {
       try { return j(typeof bundle === 'string' ? verifySepBundleText(bundle, pinned_public_key) : verifySepBundle(bundle, pinned_public_key)); }
       catch (e) { return j({ verdict: 'FAILED', summary: 'FAILED: could not parse or verify the bundle', error: String(e) }); }
@@ -360,7 +368,7 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: list_claims
   // ══════════════════════════════════════════════════════════════
-  server.tool('list_claims', 'List available claims with sensitivity levels.', {}, async () => {
+  server.registerTool('list_claims', { description: 'List available claims with sensitivity levels.', inputSchema: z.object({}) }, async () => {
     return j({ claims: DEFAULT_CLAIMS.claims_taxonomy.map(c => ({ claim_id: c.claim_id, sensitivity: c.sensitivity, substitutes: c.substitutes, permitted_modes: c.permitted_modes })) });
   });
 
@@ -403,9 +411,11 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: measure_behavior
   // ══════════════════════════════════════════════════════════════
-  server.tool('measure_behavior',
-    'Measure behavioral patterns (unauthorized tools, rate violations, forbidden sequences). DETECTIVE-ONLY by default: it records and PROVES drift but does not block. Pass enforce=true to also trip the portal into phantom quarantine on drift (opt-in; off by default).',
-    { enforce: z.boolean().default(false) },
+  server.registerTool('measure_behavior',
+    {
+      description: 'Measure behavioral patterns (unauthorized tools, rate violations, forbidden sequences). DETECTIVE-ONLY by default: it records and PROVES drift but does not block. Pass enforce=true to also trip the portal into phantom quarantine on drift (opt-in; off by default).',
+      inputSchema: z.object({ enforce: z.boolean().default(false) }),
+    },
     async ({ enforce }) => {
       const measurement = behavioralMonitor.measure();
       let enforced = false;
@@ -444,8 +454,11 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: get_receipts - V3 NEW
   // ══════════════════════════════════════════════════════════════
-  server.tool('get_receipts', 'Get all signed receipts, optionally filtered by artifact.',
-    { artifact_hash: z.string().optional() },
+  server.registerTool('get_receipts',
+    {
+      description: 'Get all signed receipts, optionally filtered by artifact.',
+      inputSchema: z.object({ artifact_hash: z.string().optional() }),
+    },
     async ({ artifact_hash }) => {
       const receipts = artifact_hash
         ? await storage.getReceiptsByArtifact(artifact_hash)
@@ -457,8 +470,11 @@ export async function createAGAServer(): Promise<McpServer> {
   // ══════════════════════════════════════════════════════════════
   // TOOL: get_chain_events - V3 NEW
   // ══════════════════════════════════════════════════════════════
-  server.tool('get_chain_events', 'Get continuity chain events.',
-    { start_seq: z.number().optional(), end_seq: z.number().optional() },
+  server.registerTool('get_chain_events',
+    {
+      description: 'Get continuity chain events.',
+      inputSchema: z.object({ start_seq: z.number().optional(), end_seq: z.number().optional() }),
+    },
     async ({ start_seq, end_seq }) => {
       const events = (start_seq !== undefined && end_seq !== undefined)
         ? await storage.getEvents(start_seq, end_seq)

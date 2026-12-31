@@ -4,8 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { createAGAServer } from '../../src/server.js';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { signerFromSeed, seedFromHex } from '../../src/sep/index.js';
 
 const SEED = 'ab'.repeat(32);
