@@ -71,7 +71,7 @@ It does not show:
 
 ## Put it in your project
 
-In the same folder, on Windows or Linux:
+In the same folder, on Windows or Linux (not macOS):
 
 ```sh
 npm install @attested-intelligence/aga-mcp-server
