@@ -16,6 +16,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import socket
 import ssl
 import subprocess
@@ -27,18 +28,26 @@ import statement
 
 UA = "aga-surface-monitor (+https://github.com/attestedintelligence/aga-mcp-server)"
 NOW = dt.datetime.now(dt.timezone.utc)
+STARTED = time.monotonic()
 HERE = os.path.dirname(os.path.abspath(__file__))
 results = []
 
 
+def final(e):
+    """Whether this error is an answer: a certificate that does not verify, or a 4xx other than 429, from a page or from gh."""
+    said = re.search(r"\(HTTP (\d+)\)", getattr(e, "stderr", None) or "")
+    code = int(said[1]) if said else getattr(e, "code", 0)
+    return 400 <= code < 500 and code != 429 or any(isinstance(x, ssl.SSLCertVerificationError) for x in (e, getattr(e, "reason", None)))
+
+
 def again(ask):
-    """What ask() answers. A lost connection, a 429, a 5xx or a failed gh call is asked again twice, so that a blip opens no issue."""
+    """What ask() answers. After an error that is no answer it asks again, 5 and then 20 seconds later, but only in the run's
+    first two minutes: in a long outage the job would be stopped before it writes its report, and no issue would open."""
     for wait in (5, 20, None):
         try:
             return ask()
         except (OSError, http.client.HTTPException, subprocess.CalledProcessError) as e:
-            refused = 400 <= getattr(e, "code", 0) < 500 and e.code != 429
-            if refused or wait is None:
+            if wait is None or final(e) or time.monotonic() - STARTED > 120:
                 raise
             time.sleep(wait)
 
@@ -62,7 +71,8 @@ def check(name, fn):
     try:
         ok, detail = fn()
     except Exception as e:  # any error is a failed check, never a skipped one
-        ok, detail = False, f"{type(e).__name__}: {e}"
+        said = " ".join(str(getattr(e, "stderr", None) or "").split())[:300]  # gh's own words
+        ok, detail = False, f"{type(e).__name__}: {e} {said}".rstrip()
     results.append((name, ok, detail))
     print(f"{'OK  ' if ok else 'FAIL'} {name}: {detail}", flush=True)
 
@@ -163,7 +173,7 @@ def main(argv):
         check(f"security.txt {u}", lambda u=u: security_txt(u, pins["security_txt_min_days"]))
     check(f"pending deployments to {pins['publish_environment']}", lambda: pending_publish(pins["publish_environment"]))
     for name, fn in statement.CHECKS:
-        check(name, lambda fn=fn: (True, fn(pins, lambda url, accept=None: get(url, accept)[1])))
+        check(name, lambda fn=fn: (True, fn(pins, lambda *asked: get(*asked)[1])))
     if "--force-failure" in argv or os.environ.get("FORCE_FAILURE") == "1":
         check("forced failure", lambda: (False, "a deliberate failure, to test that an alert reaches the owner"))
     failed = [r for r in results if not r[1]]

@@ -13,8 +13,10 @@ for the reference verifier. Last, check.py must run every registered check, and 
 import base64
 import contextlib
 import hashlib
+import http.client
 import io
 import json
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -192,37 +194,63 @@ def judged(verifier, pinned="cc", answer=printed, fn=st.boundary_verifies, **cha
         return outcome(fn, {**PINS, "boundary_key": pinned}, web(**changes))
 
 
-def answered(*codes):
-    """What check.get makes of these answers in turn, and how many of them it took."""
-    left = list(codes)
-
-    def urlopen(request, timeout):
-        code = left.pop(0)
-        if code != 200:
-            raise urllib.error.HTTPError(request.full_url, code, "planted", {}, None)
-        reply = io.BytesIO(b"page")
-        reply.status = code
-        return reply
-
-    urllib.request.urlopen, check.time.sleep = urlopen, lambda seconds: None
-    return outcome(check.get, f"https://planted.example/{codes}"), len(codes) - len(left)
+def lost(why="planted"):
+    return ConnectionResetError(why)
 
 
-def after(failures, fn, *args):
-    """What fn makes of a host or of gh that fails this often before it answers, and how many times it asked."""
-    asked = []
+def refused(code):
+    return urllib.error.HTTPError("https://planted.example/", code, "planted", {}, None)
+
+
+def bad_certificate():
+    return ssl.SSLCertVerificationError(1, "expired")
+
+
+def gh_says(words):
+    return subprocess.CalledProcessError(1, "gh", stderr=words)
+
+
+def page():
+    reply = io.BytesIO(b"page")
+    reply.status = 200
+    return reply
+
+
+def certificate(day):
+    """A connection whose certificate ends on this day."""
+    connection = mock.MagicMock()
+    connection.__enter__.return_value.getpeercert.return_value = {"notAfter": f"{day} 00:00:00 {check.NOW.year + 1} GMT"}
+    return connection
+
+
+def asked(fn, *answers, late=False):
+    """What fn makes of these answers in turn, and the seconds it waited before it asked again. A ConnectionError meets it
+    at the connection, any other answer at the handshake; late is a run that has gone on for more than two minutes."""
+    left, waits = list(answers), []
 
     def ask(*_, **__):
-        asked.append(1)
-        if len(asked) <= failures:
-            raise subprocess.CalledProcessError(1, "gh") if fn is check.pending_publish else ConnectionResetError("planted")
-        return mock.MagicMock(stdout='{"workflow_runs": []}')
+        answer = left.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
-    context = mock.MagicMock()
-    context.wrap_socket.return_value.__enter__.return_value.getpeercert.return_value = {"notAfter": "Jan  1 00:00:00 2100 GMT"}
-    with (mock.patch.object(check.socket, "create_connection", ask), mock.patch.object(check.subprocess, "run", ask),
-          mock.patch.object(check.ssl, "create_default_context", lambda: context), mock.patch.object(check.time, "sleep")):
-        return outcome(lambda: st.need(fn(*args)[0], "the check fails")), len(asked)
+    def connect(*_, **__):
+        return ask() if isinstance(left[0], ConnectionError) else mock.MagicMock()
+
+    started = check.time.monotonic() - (121 if late else 0)
+    with (mock.patch.object(check.socket, "create_connection", connect), mock.patch.object(check.ssl, "create_default_context") as context,
+          mock.patch.object(check.subprocess, "run", ask), mock.patch.object(check.urllib.request, "urlopen", ask),
+          mock.patch.object(check.time, "sleep", waits.append), mock.patch.object(check, "STARTED", started)):
+        context.return_value.wrap_socket = ask
+        check.get.cache_clear()
+        return outcome(lambda: st.need(fn()[0], "the check fails")), waits
+
+
+def reported(error):
+    """The line check.py writes about a check that ends with this error."""
+    with mock.patch.object(check, "results", []) as results, contextlib.redirect_stdout(io.StringIO()):
+        check.check("planted", mock.Mock(side_effect=error))
+        return results[0][2]
 
 
 def main():
@@ -340,6 +368,19 @@ def main():
             ("issuer", st.npm_attestations, "not a certificate from Sigstore"),
         )]
 
+    def a_page():
+        return check.get("https://planted.example/")[0] == 200, ""
+
+    def a_host():
+        return check.tls("planted.example", 1)
+
+    def publish():
+        return check.pending_publish("publish")
+
+    def gh_lists(runs):
+        return mock.Mock(stdout=json.dumps({"workflow_runs": runs}))
+
+    a_run = {"id": 1, "name": "planted", "head_branch": "main", "html_url": "https://planted.example/"}
     names = [name for name, _ in st.CHECKS]
     results.append(("check.py runs every registered check", str(monitored() == (0, names)), "True"))
     results += [(f"check.py fails when this check fails: {name}", str(monitored(name) == (1, names)), "True") for name in names]
@@ -349,13 +390,21 @@ def main():
         ("build metadata does not count in the order", outcome(lambda: st.need(all(st.order(a) == st.order(b) for a, b in built.items()), "it counts")), "passed"),
         ("npm's latest carries build metadata", outcome(st.npm_latest, PINS, web(npm="999.0.0+build.1")), "newer than the " + a_release),
         ("versions sort as Semantic Versioning says", str(sorted(reversed(ordered), key=st.order) == ordered), "True"),
-        ("two 503 answers, then the page", str(answered(503, 503, 200)), "('passed', 3)"),
-        ("three 503 answers", str(answered(503, 503, 503)), "HTTP Error 503: planted', 3)"),
-        ("a 404 answer is not asked again", str(answered(404, 200)), "HTTP Error 404: planted', 1)"),
-        ("two lost connections, then the certificate", str(after(2, check.tls, "planted.example", 14)), "('passed', 3)"),
-        ("three lost connections to a certificate's host", str(after(3, check.tls, "planted.example", 14)), "ConnectionResetError: planted', 3)"),
-        ("two failed gh calls, then the waiting runs", str(after(2, check.pending_publish, "publish")), "('passed', 3)"),
-        ("three failed gh calls", str(after(3, check.pending_publish, "publish")), "CalledProcessError"),
+        ("two 503 answers, then the page", str(asked(a_page, refused(503), refused(503), page())), "('passed', [5, 20])"),
+        ("a 429 and half a page, then the page", str(asked(a_page, refused(429), http.client.IncompleteRead(b""), page())), "('passed', [5, 20])"),
+        ("three 503 answers", str(asked(a_page, *[refused(503)] * 3)), "HTTP Error 503: planted', [5, 20])"),
+        ("a 404 answer is not asked again", str(asked(a_page, refused(404), page())), "HTTP Error 404: planted', [])"),
+        ("a page behind a bad certificate is not asked again", str(asked(a_page, urllib.error.URLError(bad_certificate()), page())), "expired>', [])"),
+        ("a lost page late in a long run is not asked again", str(asked(a_page, lost(), page(), late=True)), "ConnectionResetError: planted', [])"),
+        ("two lost connections, then the certificate", str(asked(a_host, lost(), TimeoutError(), certificate("Dec 31"))), "('passed', [5, 20])"),
+        ("three lost connections to a certificate's host", str(asked(a_host, TimeoutError(), lost(), lost())), "ConnectionResetError: planted', [5, 20])"),
+        ("a bad certificate, then a good one", str(asked(a_host, bad_certificate(), certificate("Dec 31"))), "SSLCertVerificationError: expired', [])"),
+        ("a certificate that ends too soon", str(asked(lambda: check.tls("planted.example", 800), certificate("Dec 31"))), "the check fails', [])"),
+        ("two failed gh calls, then no waiting run", str(asked(publish, gh_says("lost"), gh_says("gh: planted (HTTP 502)"), gh_lists([]))), "('passed', [5, 20])"),
+        ("three failed gh calls", str(asked(publish, *[gh_says("lost")] * 3)), "exit status 1.\", [5, 20])"),
+        ("a refusal by gh is not asked again", str(asked(publish, gh_says("gh: planted (HTTP 403)"), gh_lists([]))), "exit status 1.\", [])"),
+        ("a run that waits for the environment", str(asked(publish, gh_lists([a_run]), mock.Mock(stdout='[{"environment": {"name": "publish"}}]'))), "the check fails', [])"),
+        ("the report holds gh's own words", reported(gh_says("gh: planted\n(HTTP 403)")), "exit status 1. gh: planted (HTTP 403)"),
     ]
     wrong = [f"self-test FAIL: {planted}: wanted {words!r}, got {got!r}" for planted, got, words in results if words not in got]
     print("\n".join(wrong + [f"self-test: {len(results) - len(wrong)} of {len(results)} cases behave as expected"]))
