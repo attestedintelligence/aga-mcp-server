@@ -31,19 +31,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 results = []
 
 
-@functools.lru_cache(maxsize=None)
-def get(url, accept=None):
-    """One answer per address and run. A lost connection, a 429 or a 5xx is asked again twice, so that a blip opens no issue."""
-    req = urllib.request.Request(url, headers={"User-Agent": UA, **({"Accept": accept} if accept else {})})
+def again(ask):
+    """What ask() answers. A lost connection, a 429, a 5xx or a failed gh call is asked again twice, so that a blip opens no issue."""
     for wait in (5, 20, None):
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return r.status, r.read()
-        except (OSError, http.client.HTTPException) as e:
+            return ask()
+        except (OSError, http.client.HTTPException, subprocess.CalledProcessError) as e:
             refused = 400 <= getattr(e, "code", 0) < 500 and e.code != 429
             if refused or wait is None:
                 raise
             time.sleep(wait)
+
+
+@functools.lru_cache(maxsize=None)
+def get(url, accept=None):
+    """One answer per address and run."""
+    req = urllib.request.Request(url, headers={"User-Agent": UA, **({"Accept": accept} if accept else {})})
+
+    def ask():
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read()
+    return again(ask)
 
 
 def days_until(when):
@@ -93,10 +101,12 @@ def gateway(pin):
 
 def tls(host, min_days):
     ctx = ssl.create_default_context()
-    with socket.create_connection((host, 443), timeout=30) as sock:
-        with ctx.wrap_socket(sock, server_hostname=host) as s:
-            cert = s.getpeercert()
-    expires = dt.datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]), dt.timezone.utc)
+
+    def ask():
+        with socket.create_connection((host, 443), timeout=30) as sock:
+            with ctx.wrap_socket(sock, server_hostname=host) as s:
+                return s.getpeercert()
+    expires = dt.datetime.fromtimestamp(ssl.cert_time_to_seconds(again(ask)["notAfter"]), dt.timezone.utc)
     left = days_until(expires)
     return left >= min_days, f"certificate valid to {expires:%Y-%m-%d}, {left:.0f} days left (minimum {min_days})"
 
@@ -125,8 +135,7 @@ def pending_publish(env):
     repo = os.environ.get("GITHUB_REPOSITORY", "attestedintelligence/aga-mcp-server")
 
     def gh(path):
-        out = subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout
-        return json.loads(out)
+        return json.loads(again(lambda: subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout))
 
     waiting = gh(f"repos/{repo}/actions/runs?status=waiting&per_page=100").get("workflow_runs", [])
     hits = []

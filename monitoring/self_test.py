@@ -208,6 +208,23 @@ def answered(*codes):
     return outcome(check.get, f"https://planted.example/{codes}"), len(codes) - len(left)
 
 
+def after(failures, fn, *args):
+    """What fn makes of a host or of gh that fails this often before it answers, and how many times it asked."""
+    asked = []
+
+    def ask(*_, **__):
+        asked.append(1)
+        if len(asked) <= failures:
+            raise subprocess.CalledProcessError(1, "gh") if fn is check.pending_publish else ConnectionResetError("planted")
+        return mock.MagicMock(stdout='{"workflow_runs": []}')
+
+    context = mock.MagicMock()
+    context.wrap_socket.return_value.__enter__.return_value.getpeercert.return_value = {"notAfter": "Jan  1 00:00:00 2100 GMT"}
+    with (mock.patch.object(check.socket, "create_connection", ask), mock.patch.object(check.subprocess, "run", ask),
+          mock.patch.object(check.ssl, "create_default_context", lambda: context), mock.patch.object(check.time, "sleep")):
+        return outcome(lambda: st.need(fn(*args)[0], "the check fails")), len(asked)
+
+
 def main():
     a_release = [version for _, version in st.packages()][0]
     results = [(f"right pages, {fn.__name__}", outcome(fn, PINS, web()), "passed") for fn in
@@ -271,7 +288,7 @@ def main():
         ("a verifier that accepts what the valid bundles say, however it is written", judged(right), "passed"),
         ("a verifier that accepts the text of /boundary only", judged(same_text), "exits 1, not 0, on the bundle on /boundary written another way"),
         ("both addresses of the static sample verify", judged(no_repeats, fn=st.site_sample_verifies), "passed"),
-        ("the static sample under another key", judged(no_repeats, fn=st.site_sample_verifies, **{"site/sample-bundle.json": bundle("dd")}),
+        ("the static sample under another key", judged(no_repeats, fn=st.site_sample_verifies, **{"site/sample-bundle.json": recorded()}),
          "exits 1, not 0, on the static sample at /sample-bundle.json under its pinned key"),
         ("a member repeated at the sample's second address", judged(no_repeats, fn=st.site_sample_verifies, **{
             "site/api/demo-bundle": bundle("bb").replace('{"schema_version"', '{"public_key": "dd", "schema_version"', 1)}),
@@ -335,6 +352,10 @@ def main():
         ("two 503 answers, then the page", str(answered(503, 503, 200)), "('passed', 3)"),
         ("three 503 answers", str(answered(503, 503, 503)), "HTTP Error 503: planted', 3)"),
         ("a 404 answer is not asked again", str(answered(404, 200)), "HTTP Error 404: planted', 1)"),
+        ("two lost connections, then the certificate", str(after(2, check.tls, "planted.example", 14)), "('passed', 3)"),
+        ("three lost connections to a certificate's host", str(after(3, check.tls, "planted.example", 14)), "ConnectionResetError: planted', 3)"),
+        ("two failed gh calls, then the waiting runs", str(after(2, check.pending_publish, "publish")), "('passed', 3)"),
+        ("three failed gh calls", str(after(3, check.pending_publish, "publish")), "CalledProcessError"),
     ]
     wrong = [f"self-test FAIL: {planted}: wanted {words!r}, got {got!r}" for planted, got, words in results if words not in got]
     print("\n".join(wrong + [f"self-test: {len(results) - len(wrong)} of {len(results)} cases behave as expected"]))
