@@ -34,10 +34,13 @@ results = []
 
 
 def final(e):
-    """Whether this error is an answer: a certificate that does not verify, or a 4xx other than 429, from a page or from gh."""
-    said = re.search(r"\(HTTP (\d+)\)", getattr(e, "stderr", None) or "")
-    code = int(said[1]) if said else getattr(e, "code", 0)
-    return 400 <= code < 500 and code != 429 or any(isinstance(x, ssl.SSLCertVerificationError) for x in (e, getattr(e, "reason", None)))
+    """Whether this error is an answer: a certificate that does not verify, a TLS alert, or a 4xx other than 429, from a page or from gh."""
+    said = str(getattr(e, "stderr", None) or "")
+    status = re.search(r"\bHTTP (\d{3})\b", said)
+    code = int(status[1]) if status else getattr(e, "code", 0)
+    if 400 <= code < 500 and code != 429 or "x509: " in said:
+        return True
+    return any(type(x) in (ssl.SSLError, ssl.SSLCertVerificationError) for x in (e, getattr(e, "reason", None)))
 
 
 def again(ask):
@@ -46,15 +49,15 @@ def again(ask):
     for wait in (5, 20, None):
         try:
             return ask()
-        except (OSError, http.client.HTTPException, subprocess.CalledProcessError) as e:
-            if wait is None or final(e) or time.monotonic() - STARTED > 120:
+        except (OSError, http.client.HTTPException, subprocess.SubprocessError) as e:
+            if wait is None or final(e) or time.monotonic() - STARTED + wait > 120:
                 raise
             time.sleep(wait)
 
 
 @functools.lru_cache(maxsize=None)
 def get(url, accept=None):
-    """One answer per address and run."""
+    """What a page answers. The same call is answered once in a run; an error is not kept."""
     req = urllib.request.Request(url, headers={"User-Agent": UA, **({"Accept": accept} if accept else {})})
 
     def ask():
@@ -69,10 +72,13 @@ def days_until(when):
 
 def check(name, fn):
     try:
+        if time.monotonic() - STARTED > 1200:  # the job is stopped after 1800 seconds, and then writes no report
+            raise TimeoutError("not asked, the run has used up its time")
         ok, detail = fn()
     except Exception as e:  # any error is a failed check, never a skipped one
-        said = " ".join(str(getattr(e, "stderr", None) or "").split())[:300]  # gh's own words
-        ok, detail = False, f"{type(e).__name__}: {e} {said}".rstrip()
+        ok, detail = False, f"{type(e).__name__}: {e}"
+        if getattr(e, "stderr", None):  # gh's own words: for the run's log only, not for the public report
+            print("gh says:", " ".join(str(e.stderr).split())[:300])
     results.append((name, ok, detail))
     print(f"{'OK  ' if ok else 'FAIL'} {name}: {detail}", flush=True)
 
@@ -145,7 +151,7 @@ def pending_publish(env):
     repo = os.environ.get("GITHUB_REPOSITORY", "attestedintelligence/aga-mcp-server")
 
     def gh(path):
-        return json.loads(again(lambda: subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout))
+        return json.loads(again(lambda: subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True, timeout=60).stdout))
 
     waiting = gh(f"repos/{repo}/actions/runs?status=waiting&per_page=100").get("workflow_runs", [])
     hits = []
@@ -173,7 +179,7 @@ def main(argv):
         check(f"security.txt {u}", lambda u=u: security_txt(u, pins["security_txt_min_days"]))
     check(f"pending deployments to {pins['publish_environment']}", lambda: pending_publish(pins["publish_environment"]))
     for name, fn in statement.CHECKS:
-        check(name, lambda fn=fn: (True, fn(pins, lambda *asked: get(*asked)[1])))
+        check(name, lambda fn=fn: (True, fn(pins, lambda url, accept=None: get(url, accept)[1])))
     if "--force-failure" in argv or os.environ.get("FORCE_FAILURE") == "1":
         check("forced failure", lambda: (False, "a deliberate failure, to test that an alert reaches the owner"))
     failed = [r for r in results if not r[1]]
