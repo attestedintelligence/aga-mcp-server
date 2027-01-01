@@ -23,7 +23,7 @@ Please do not publish a vulnerability before a fix is released or 90 days have p
 
 The newest release of `@attested-intelligence/aga-mcp-server` and of `@attested-intelligence/aga-verify`. Fixes come in new releases. Versions of aga-mcp-server before 4.0.0 and of aga-verify before 3.0.0 accept some bundles that `SPEC.md` refuses. The [advisories](https://github.com/attestedintelligence/aga-mcp-server/security/advisories) and the changelogs ([aga-mcp-server](https://github.com/attestedintelligence/aga-mcp-server/blob/main/CHANGELOG.md), [aga-verify](https://github.com/attestedintelligence/aga-mcp-server/blob/main/independent-verifier/CHANGELOG.md)) describe them. Do not use `aga-proxy verify` of aga-mcp-server 2.1.0 to 2.2.2: it takes no expected key, so it accepts a bundle that anyone signed with a key of their own.
 
-## What signs what: statement of 2026-12-27
+## What signs what: statement of 2027-01-03
 
 Each line ends with an identifier. Missing numbers belong to lines that were withdrawn.
 
@@ -39,7 +39,7 @@ Each line ends with an identifier. Missing numbers belong to lines that were wit
 - The reference gateway `aga-demo-001` at <https://aga-mcp-gateway.attested-intelligence.workers.dev> signs its receipts and checkpoint with `Ed25519-SHA256-JCS` under the public key its `/health` endpoint publishes; the bundle envelope around them carries no signature of its own. [S6]
 - attestedintelligence.com serves two sample bundles signed with `Ed25519-SHA256-JCS` under keys that are not the reference gateway's key: a static one at `/api/demo-bundle` and `/sample-bundle.json` that names the gateway `aga-demo-001`, and a recorded `aga-proxy` run on `/boundary`. [S7]
 - aga-governance signs receipts with Ed25519 only (`Ed25519-SHA256-JCS`). [S8]
-- VerifyBundle signs each record in the browser with a new ML-DSA-65 and Ed25519 key pair under the profile `ML-DSA-65+Ed25519-SHA256-JCS`, in its own record format (`vb-seal/1`); its source is not public, so this line rests on its home page and its published sample record. [S9]
+- VerifyBundle signs each record in the browser with a new ML-DSA-65 and Ed25519 key pair under the profile `ML-DSA-65+Ed25519-SHA256-JCS`, in its own record format (`vb-seal/1`); its source is not public, so this line rests on its public pages and its published sample record. [S9]
 - VerifyBundle's time service signs each time attestation with one Ed25519 key, `vb-time-1`, published at <https://verifybundle.com/.well-known/verifybundle-time-keys.json>, over the time and a commitment to the sealed content; the attestation is the service's own assertion, not an accredited time-stamp. [S10]
 - Within what S1 covers, and by the company's own count, the emitters that sign with a classical algorithm alone, with no post-quantum signature beside it, are both commands of aga-mcp-server, its library when called with `Ed25519-SHA256-JCS`, the reference gateway, the website's sample bundles, aga-governance and VerifyBundle's time service. [S11]
 
