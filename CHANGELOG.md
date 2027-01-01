@@ -2,7 +2,7 @@
 
 The changes to `@attested-intelligence/aga-mcp-server`, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## 4.1.0 (released 2027-01-09)
+## 4.1.0 (released 2027-01-02)
 
 The package gets a ledger: signed records on your disk that a restart continues, written by your own program through `openLedger` or for Claude Code by the command `aga-ledger`. The specification is version 1.1: it adds section 3.8 and says some things more clearly, among them the year in section 3.3, `leaf_index` in 3.5 and the order of the arguments in 6. A signing key that is given and cannot be used now stops the start, the receipts of `aga-proxy` give a code as their reason, and Node.js 22 is the oldest version. The bundle format does not change. One verdict does: a signature whose `R` is a point of small order is FAILED on every version of Node.js.
 
