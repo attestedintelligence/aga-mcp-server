@@ -65,7 +65,7 @@ It does not show:
 
 - That every call was recorded. A call that never reached the signer left no receipt, and an export of a ledger holds one of its records, not all of them.
 - That a permitted call ran, what it returned, or that anyone approved it: in a ledger the reason `not_judged` means that no rule was asked.
-- Who signed, unless you got the key some other way than from the bundle.
+- Who signed. With a key you got some other way than from the bundle, it shows that a holder of that key signed, not which person or organization that is.
 - That the time is right or the content true. Whoever holds the key can sign anything.
 - That this is the latest export. An earlier one also verifies.
 
@@ -112,7 +112,7 @@ the text of notes.txt
 delete_file: no_deletes
 ```
 
-Each decision is signed and on your disk before the tool runs or the call is refused. The next start continues the same chain, and several programs can share a ledger. The receipts hold no arguments, only a hash that nobody can test a guess on without your key file.
+Each decision is signed and on your disk before the tool runs or the call is refused. The next start continues the same chain, and several programs can share a ledger. The receipts hold no arguments, only a hash that nobody can test a guess on without your key file. Every program of your account, an agent included, can read that key file and write a record that verifies: see [`LIMITS.md`](LIMITS.md).
 
 ```sh
 npx --no aga-ledger export shop bundle.json
@@ -140,7 +140,7 @@ This is the third receipt of the sample:
   // PERMITTED or DENIED.
   "decision": "DENIED",
   "reason": "tool explicitly disallowed by policy",
-  // A hash that names the policy applied. May be empty.
+  // The signer's hash for its policy. No verifier compares it with a policy. May be empty.
   "policy_reference": "0e705e25519d3a1bf3aa09fa39498cd6d15bf6dca45d290514f9f6b2a6d321bf",
   // SHA-256 over the canonical form of the call's arguments, which the receipt does not hold.
   // It has no salt: whoever can guess the arguments can confirm the guess.

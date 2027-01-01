@@ -740,7 +740,7 @@ if (isCliEntry()) {
   console.log(`\nOVERALL: ${result.verdict}${prov}`);
   console.log(`suite class: ${result.suiteClass ?? 'unknown'}; key trust: ${result.keyTrust}; time evidence: signer clock; continuity: not applicable`);
   if (!result.pinned && result.verdict === 'VERIFIED') {
-    console.log('NOTE: nothing has changed since signing, but anyone can sign with a key of their own. Give --pubkey the key you got independently, to check that this key signed.');
+    console.log('NOTE: the receipts and the checkpoint agree with the key inside this bundle, but anyone can make such a bundle with a key of their own. Give --pubkey the key you got independently, to check that this key signed.');
   }
   if (result.errors.length) { console.log('\nErrors:'); result.errors.forEach((e) => console.log(`  - ${e}`)); }
   process.exit(exitCodeFor(result));
