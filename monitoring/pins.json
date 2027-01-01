@@ -1,13 +1,14 @@
 {
-  "_comment": "Expected values for monitoring/check.py and monitoring/statement.py. Measured on 2026-12-04 UTC, those from bundle_url, site, boundary_key, npm_registry_key, sample_record and sentences on 2026-12-23 UTC; sample_key is that of the static sample re-issued on 2026-12-09 UTC. A legitimate change (a new verifier, a rotated key, a reworded page) is made here by pull request; until then the monitor reports the drift.",
+  "_comment": "Expected values for monitoring/check.py and monitoring/statement.py. Measured on 2026-12-04 UTC, those from bundle_url, site, boundary_key, npm_registry_key, sample_record and sentences on 2026-12-23 UTC; sample_key is that of the static sample re-issued on 2026-12-09 UTC. A legitimate change (a new verifier, a rotated key, a reworded page) is made here by pull request; until then the monitor reports the drift. A value with an outgoing one beside it is that of VerifyBundle's release in January 2027; the monitor also accepts the outgoing one, through the day (UTC) it gives as until.",
   "home_pages": [
     {"url": "https://attestedintelligence.com/", "marker": "<title>Verifiable decision records for AI agents | AGA</title>"},
-    {"url": "https://verifybundle.com/", "marker": "<title>Portable file and note records"}
+    {"url": "https://verifybundle.com/", "marker": "· VerifyBundle</title>"}
   ],
   "verifier": {
     "url": "https://verifybundle.com/verifier.html",
-    "sha256": "6452907bb7c5062a0193e3f1528d427c614231a313b879e285d7d901c5d76987",
-    "displayed_on": ["https://verifybundle.com/", "https://verifybundle.com/standard"]
+    "sha256": "ae8728b44bd3f2e21d8a02d5c03e20e5154c466d996813f94772800f791031b5",
+    "outgoing": {"sha256": "6452907bb7c5062a0193e3f1528d427c614231a313b879e285d7d901c5d76987", "until": "2027-01-22"},
+    "displayed_on": ["https://verifybundle.com/standard"]
   },
   "time_keys": {
     "urls": ["https://verifybundle.com/api/time-keys", "https://verifybundle.com/.well-known/verifybundle-time-keys.json"],
@@ -33,7 +34,9 @@
   "npm_registry_key": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
   "sample_record": "https://verifybundle.com/sample-record.vbundle",
   "sentences": {
-    "S9": {"url": "https://verifybundle.com/", "text": "A new key pair signs each record in your browser using ML-DSA-65 and Ed25519."},
+    "S9": {"url": "https://verifybundle.com/about",
+           "text": ["a signature made in your browser with a new key", "A record sealed here is signed with ML-DSA-65 (FIPS 204) and Ed25519 together"],
+           "outgoing": {"url": "https://verifybundle.com/", "text": "A new key pair signs each record in your browser using ML-DSA-65 and Ed25519.", "until": "2027-01-22"}},
     "S10": {"url": "https://verifybundle.com/standard", "text": "not an accredited timestamping authority"}
   }
 }

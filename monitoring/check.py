@@ -93,12 +93,13 @@ def verifier(pin):
     status, body = get(pin["url"])
     served = hashlib.sha256(body).hexdigest()
     problems = [] if status == 200 else [f"HTTP {status}"]
-    if served != pin["sha256"]:
+    if served not in [p["sha256"] for p in statement.allowed(pin)]:
         problems.append(f"served sha256 {served} differs from the pin {pin['sha256']}")
     for page in pin["displayed_on"]:
         if served.encode() not in get(page)[1]:
             problems.append(f"{page} does not display the served hash")
-    return not problems, "; ".join(problems) or f"sha256 {served} equals the pin and is displayed on {len(pin['displayed_on'])} pages"
+    which = "pin" if served == pin["sha256"] else "outgoing pin"
+    return not problems, "; ".join(problems) or f"sha256 {served} equals the {which} and is displayed on {', '.join(pin['displayed_on'])}"
 
 
 def time_keys(url, want):

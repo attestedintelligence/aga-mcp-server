@@ -12,6 +12,7 @@ for the reference verifier. Last, check.py must run every registered check, and 
 """
 import base64
 import contextlib
+import datetime as dt
 import hashlib
 import http.client
 import io
@@ -260,6 +261,29 @@ def reported(fn, age=0):
         return results[0][2], log.getvalue()
 
 
+def on(day):
+    """The monitor's clock at this day."""
+    return mock.patch.object(st, "TODAY", dt.date.fromisoformat(day))
+
+
+def verifier_on(day, body, shown=None):
+    """What the check of the offline verifier makes of this file on this day, when the page displays its hash or that of `shown`."""
+    new, old, served, displayed = (hashlib.sha256(text).hexdigest() for text in (b"new", b"old", body, shown or body))
+    pin = {"url": "file", "sha256": new, "outgoing": {"sha256": old, "until": "2027-01-20"}, "displayed_on": ["page"]}
+    with on(day), mock.patch.object(check, "get", lambda url: (200, {"file": body, "page": displayed.encode()}[url])):
+        return str(check.verifier(pin)).replace(served, "SERVED")
+
+
+def sentences_on(day, home, about):
+    """What the check of S9 reports about these two pages on this day, when two texts on about replace the one on home."""
+    pin = {"url": "about", "text": ["a new key", "signed twice"], "outgoing": {**PINS["sentences"]["S9"], "until": "2027-01-20"}}
+    with on(day):
+        try:
+            return st.seal_record({**PINS, "sentences": {"S9": pin}}, web(home=home, about=about))
+        except Exception as e:
+            return f"{type(e).__name__}: {e}"
+
+
 def main():
     a_release = [version for _, version in st.packages()][0]
     results = [(f"right pages, {fn.__name__}", outcome(fn, PINS, web()), "passed") for fn in
@@ -400,6 +424,21 @@ def main():
         ("build metadata does not count in the order", outcome(lambda: st.need(all(st.order(a) == st.order(b) for a, b in built.items()), "it counts")), "passed"),
         ("npm's latest carries build metadata", outcome(st.npm_latest, PINS, web(npm="999.0.0+build.1")), "newer than the " + a_release),
         ("versions sort as Semantic Versioning says", str(sorted(reversed(ordered), key=st.order) == ordered), "True"),
+        ("the monitor's day is today's", str(st.TODAY == check.NOW.date()), "True"),
+        ("the new verifier on the old one's last day", verifier_on("2027-01-20", b"new"), "(True, 'sha256 SERVED equals the pin and is displayed on page')"),
+        ("the new verifier one day later", verifier_on("2027-01-21", b"new"), "(True, 'sha256 SERVED equals the pin and is displayed on page')"),
+        ("the replaced verifier on its last day", verifier_on("2027-01-20", b"old"), "(True, 'sha256 SERVED equals the outgoing pin and is displayed on page')"),
+        ("the replaced verifier one day later", verifier_on("2027-01-21", b"old"), "(False, 'served sha256 SERVED differs from the pin"),
+        ("a third verifier on the last day", verifier_on("2027-01-20", b"other"), "(False, 'served sha256 SERVED differs from the pin"),
+        ("the replaced verifier beside the new one's hash", verifier_on("2027-01-20", b"old", b"new"), "(False, 'page does not display the served hash')"),
+        ("the replaced sentence on its last day", sentences_on("2027-01-20", "signed in your browser", ""), "and home says how a record is signed"),
+        ("the replaced sentence one day later", sentences_on("2027-01-21", "signed in your browser", ""), "ValueError: about no longer says: a new key"),
+        ("the new sentences on the last day", sentences_on("2027-01-20", "", "a new key, signed twice"), "and about says how a record is signed"),
+        ("the new sentences one day later", sentences_on("2027-01-21", "", "a new key, signed twice"), "and about says how a record is signed"),
+        ("the first of the new sentences is missing", sentences_on("2027-01-21", "", "signed twice"), "ValueError: about no longer says: a new key"),
+        ("the second of the new sentences is missing", sentences_on("2027-01-21", "", "a new key"), "ValueError: about no longer says: signed twice"),
+        ("the sentences on each other's page", sentences_on("2027-01-20", "a new key, signed twice", "signed in your browser"),
+         "ValueError: about no longer says: a new key; about no longer says: signed twice; home no longer says: signed in your browser"),
         ("two 503 answers, then the page", str(asked(a_page, refused(503), refused(503), page())), "('passed', [5, 20])"),
         ("a 429 and half a page, then the page", str(asked(a_page, refused(429), half_a_page(), page())), "('passed', [5, 20])"),
         ("three 503 answers", str(asked(a_page, *[refused(503)] * 3)), "HTTP Error 503: planted', [5, 20])"),
