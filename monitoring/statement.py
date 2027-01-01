@@ -10,6 +10,7 @@ They need the standard library, the openssl command and, for S6 and S7, node.
 monitoring/self_test.py shows, offline, that wrong input fails them.
 """
 import base64
+import datetime as dt
 import hashlib
 import io
 import json
@@ -22,6 +23,7 @@ import textwrap
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TODAY = dt.datetime.now(dt.timezone.utc).date()
 CLASSICAL = "Ed25519-SHA256-JCS"
 COMPOSITE = "ML-DSA-65+Ed25519-SHA256-JCS"
 NPM = "https://registry.npmjs.org/"
@@ -40,6 +42,12 @@ SIGNATURE_VECTORS = (("s1-valid-pinned", None), ("s1-one-receipt", None),
 def need(condition, why):
     if not condition:
         raise ValueError(why)
+
+
+def allowed(pin):
+    """The pin and, through its last day, the one it replaces: a release and its undo then need one merge."""
+    old = pin.get("outgoing")
+    return [pin, old] if old and TODAY <= dt.date.fromisoformat(old["until"]) else [pin]
 
 
 # Signatures, checked with openssl. Each carries a control that must fail.
@@ -361,8 +369,15 @@ def sample_record(pins, fetch):
 
 
 def says(pins, fetch, ident):
-    page = pins["sentences"][ident]
-    need(page["text"] in fetch(page["url"]).decode(), f"{page['url']} no longer says: {page['text']}")
+    """The address of the page that says each text pinned for it or, through its last day, of the one it replaces."""
+    missing = []
+    for pin in allowed(pins["sentences"][ident]):
+        page, texts = fetch(pin["url"]).decode(), pin["text"]
+        lost = [f"{pin['url']} no longer says: {t}" for t in ([texts] if isinstance(texts, str) else texts) if t not in page]
+        if not lost:
+            return pin["url"]
+        missing += lost
+    raise ValueError("; ".join(missing))
 
 
 def seal_record(pins, fetch):
@@ -380,8 +395,8 @@ def seal_record(pins, fetch):
     walk(record)
     need(record["profile"] == "vb-seal/1" and "schema_version" not in record, "the sample record's format changed")
     need(found == {COMPOSITE}, f"profiles: {sorted(found)}")
-    says(pins, fetch, "S9")
-    return f"the sample record is vb-seal/1, every algorithm in it is {COMPOSITE}, and the home page says how a record is signed"
+    page = says(pins, fetch, "S9")
+    return f"the sample record is vb-seal/1, every algorithm in it is {COMPOSITE}, and {page} says how a record is signed"
 
 
 def canon(value):

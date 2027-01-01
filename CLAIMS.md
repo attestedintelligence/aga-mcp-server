@@ -169,11 +169,11 @@ In the source archive of PyPI's current release, the package imports one signing
 
 ## S9
 
-> VerifyBundle signs each record in the browser with a new ML-DSA-65 and Ed25519 key pair under the profile `ML-DSA-65+Ed25519-SHA256-JCS`, in its own record format (`vb-seal/1`); its source is not public, so this line rests on its home page and its published sample record.
+> VerifyBundle signs each record in the browser with a new ML-DSA-65 and Ed25519 key pair under the profile `ML-DSA-65+Ed25519-SHA256-JCS`, in its own record format (`vb-seal/1`); its source is not public, so this line rests on its public pages and its published sample record.
 
 Scheduled check: `monitoring/statement.py`, "S9 VerifyBundle's sample record".
 
-The home page says how a record is signed, the sample record names its format, and every `algorithm` member in it names the composite profile. The check does not verify the sample's composite signature. The record has no `schema_version` member, so aga-verify fails it (S12): it is in VerifyBundle's own format, which VerifyBundle's own verifier reads.
+A public page of VerifyBundle says how a record is signed, the sample record names its format, and every `algorithm` member in it names the composite profile. The check does not verify the sample's composite signature. The record has no `schema_version` member, so aga-verify fails it (S12): it is in VerifyBundle's own format, which VerifyBundle's own verifier reads.
 
 ## S10
 
