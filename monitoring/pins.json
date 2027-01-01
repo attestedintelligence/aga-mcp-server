@@ -7,7 +7,7 @@
   "verifier": {
     "url": "https://verifybundle.com/verifier.html",
     "sha256": "ae8728b44bd3f2e21d8a02d5c03e20e5154c466d996813f94772800f791031b5",
-    "outgoing": {"sha256": "6452907bb7c5062a0193e3f1528d427c614231a313b879e285d7d901c5d76987", "until": "2027-01-24"},
+    "outgoing": {"sha256": "6452907bb7c5062a0193e3f1528d427c614231a313b879e285d7d901c5d76987", "until": "2027-01-22"},
     "displayed_on": ["https://verifybundle.com/standard"]
   },
   "time_keys": {
@@ -36,7 +36,7 @@
   "sentences": {
     "S9": {"url": "https://verifybundle.com/about",
            "text": ["a signature made in your browser with a new key", "A record sealed here is signed with ML-DSA-65 (FIPS 204) and Ed25519 together"],
-           "outgoing": {"url": "https://verifybundle.com/", "text": "A new key pair signs each record in your browser using ML-DSA-65 and Ed25519.", "until": "2027-01-24"}},
+           "outgoing": {"url": "https://verifybundle.com/", "text": "A new key pair signs each record in your browser using ML-DSA-65 and Ed25519.", "until": "2027-01-22"}},
     "S10": {"url": "https://verifybundle.com/standard", "text": "not an accredited timestamping authority"}
   }
 }

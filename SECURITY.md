@@ -23,7 +23,7 @@ Please do not publish a vulnerability before a fix is released or 90 days have p
 
 The newest release of `@attested-intelligence/aga-mcp-server` and of `@attested-intelligence/aga-verify`. Fixes come in new releases. Versions of aga-mcp-server before 4.0.0 and of aga-verify before 3.0.0 accept some bundles that `SPEC.md` refuses. The [advisories](https://github.com/attestedintelligence/aga-mcp-server/security/advisories) and the changelogs ([aga-mcp-server](https://github.com/attestedintelligence/aga-mcp-server/blob/main/CHANGELOG.md), [aga-verify](https://github.com/attestedintelligence/aga-mcp-server/blob/main/independent-verifier/CHANGELOG.md)) describe them. Do not use `aga-proxy verify` of aga-mcp-server 2.1.0 to 2.2.2: it takes no expected key, so it accepts a bundle that anyone signed with a key of their own.
 
-## What signs what: statement of 2027-01-03
+## What signs what: statement of 2027-01-01
 
 Each line ends with an identifier. Missing numbers belong to lines that were withdrawn.
 
