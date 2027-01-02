@@ -161,6 +161,20 @@ jobs:
           grep -E 'ENOENT.*receipts-empty\.json' "$RUNNER_TEMP/missing-js.log" || { echo "the JS reference test failed for another reason"; status=1; }
           grep -E 'ENOENT.*receipts-empty\.json' "$RUNNER_TEMP/missing-av.log" || { echo "the aga-verify test failed for another reason"; status=1; }
           exit $status
+      # Node.js 22.24.0 accepts such a signature. The newest 24 and 26 refuse it themselves, so the mutation job, on 24,
+      # cannot see whether the check is there. A later 22 may refuse it too, so this version is a fixed one.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: matrix.node == 22
+        with:
+          node-version: 22.24.0
+      - name: Control, the vectors with an R of small order see that check in the three verifiers that ask node:crypto
+        if: matrix.node == 22
+        run: |
+          set -euo pipefail
+          for v in runtime aga-verify js-reference; do
+            node fixtures/negative/mutate.mjs --verifier "$v" --mutants "$v/sig.small-order-r" --vectors fixtures/negative/vectors --results "$RUNNER_TEMP/small-order-r/$v" --gate
+          done
+          test -z "$(git status --porcelain)"
       - name: Job summary
         if: always()
         run: |

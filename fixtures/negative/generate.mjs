@@ -338,6 +338,12 @@ const le32 = (value) => { const b = Buffer.alloc(32); let v = value; for (let i 
 const encodePoint = ([x, y]) => { const b = le32(y); if (x & 1n) b[31] |= 0x80; return b; };
 const sha512 = (...parts) => createHash('sha512').update(Buffer.concat(parts)).digest();
 const ED25519_SPKI = Buffer.from('302a300506032b6570032100', 'hex');
+/** The secret scalar of a seed (RFC 8032 section 5.1.5). */
+const secretScalar = (seed) => {
+  const head = Buffer.from(sha512(Buffer.from(seed)).subarray(0, 32));
+  head[0] &= 248; head[31] &= 127; head[31] |= 64;
+  return leInt(head);
+};
 
 /**
  * RFC 8032 signing, except that R is r*B plus (0, -1), the point of order 2, and S = r + k*a is
@@ -348,9 +354,7 @@ const ED25519_SPKI = Buffer.from('302a300506032b6570032100', 'hex');
  */
 function torsionSignature(seed, publicKeyHex, message) {
   const h = sha512(Buffer.from(seed));
-  const head = Buffer.from(h.subarray(0, 32));
-  head[0] &= 248; head[31] &= 127; head[31] |= 64;
-  const a = leInt(head);
+  const a = secretScalar(seed);
   const A = encodePoint(pmul(a, BASE));
   if (A.toString('hex') !== publicKeyHex) throw new Error('torsion: the BigInt arithmetic does not give the public key');
   const M = Buffer.from(message, 'utf8');
@@ -956,6 +960,27 @@ add('s2-signature-trailing-byte', onlyStepFails('s2-signature-trailing-byte',
   }));
   add('s2-signature-prefix-wrong', onlyStepFails('s2-signature-prefix-wrong', b, 'receipt_signatures'), HY.publicKeyHex);
 }
+
+/**
+ * A signature whose R is a point of small order, the identity, with S = k*a, a the secret scalar. The equation of SPEC.md
+ * section 2 holds, so only the refusal of such an R can fail it. It gives the private key away. node:crypto refuses it
+ * from Node.js 24.19.0 and 26.5.0 on, Go's crypto/ed25519 accepts it.
+ */
+function smallOrderRSignature(seed, publicKeyHex, message) {
+  const a = secretScalar(seed);
+  const A = pmul(a, BASE);
+  if (encodePoint(A).toString('hex') !== publicKeyHex) throw new Error('small-order R: the BigInt arithmetic does not give the public key');
+  const R = encodePoint([0n, 1n]);
+  const k = leInt(sha512(R, encodePoint(A), Buffer.from(message, 'utf8'))) % ORDER_L;
+  const S = (k * a) % ORDER_L;
+  if (!encodePoint(pmul(S, BASE)).equals(encodePoint(pmul(k, A)))) throw new Error('small-order R: [S]B - [k]A is not the identity');
+  return Buffer.concat([R, le32(S)]).toString('hex');
+}
+add('s1-ed25519-small-order-r', onlyStepFails('s1-ed25519-small-order-r',
+  build(signerChanging(ED, 0, (_s, m) => smallOrderRSignature(SEED_S1, ED.publicKeyHex, m))), 'receipt_signatures'), ED.publicKeyHex);
+add('s2-ed25519-small-order-r', onlyStepFails('s2-ed25519-small-order-r',
+  build(signerChanging(HY, 0, (s, m) => recompose(s, (mldsa) => encodeComposite(mldsa, fromHex(smallOrderRSignature(SEED_S2_ED, edOfComposite, m)))))),
+  'receipt_signatures'), HY.publicKeyHex);
 
 // Every corpus id is generated, and nothing else.
 const ids = corpus.vectors.map((v) => v.id);

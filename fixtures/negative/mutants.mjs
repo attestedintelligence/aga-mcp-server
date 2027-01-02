@@ -5,7 +5,7 @@
  * in `file`, and `find` must occur there exactly once. Where one function serves several checks
  * (a key check used for the pin and for the envelope's key), the patch disables it everywhere, and
  * its note says so. SURVIVORS records, by mutant id, why a mutant that changes no verdict needs no
- * vector; anything else that survives needs a vector.
+ * vector; anything else that survives needs a vector, except sig.small-order-r on a Node.js that refuses it itself (see CHECKS).
  *
  * The command-line options (usage errors, --allow parsing) are not here: fixtures/negative/cli-matrix.mjs
  * runs every argument list on every verifier.
@@ -61,6 +61,10 @@ export const CHECKS = {
   'key.canonical-y': 'section 5: y is less than 2^255 - 19',
   'sig.length': 'section 2: an Ed25519 signature is 64 bytes',
   'sig.zero': 'an all-zero Ed25519 signature is refused (defence in depth)',
+  // On Node.js 24.19.0 or later, where the mutation job runs, this patch survives in the three verifiers that ask
+  // node:crypto, because it refuses the signature itself. The corpus job runs it for them on Node.js 22.24.0, where it must
+  // be killed; so SURVIVORS holds no reason for it, which --gate would report there.
+  'sig.small-order-r': 'SPEC.md section 2: an R of small order is refused',
   's2.degenerate-key': 'section 5: an ML-DSA-65 key whose t1 is all zero is refused',
   's2.length-prefixes': 'section 2: the composite length prefixes are exact',
   's2.mldsa': 'section 2: the ML-DSA-65 component verifies',
@@ -199,6 +203,7 @@ export const MUTANTS = [
     'if (!wellFormedKey(pubHex) || /^0+$/.test(sigHex)) return false;'),
   js('sig.zero', 'if (!wellFormedKey(pubHex) || !isHex(sigHex, 128) || /^0+$/.test(sigHex)) return false;',
     'if (!wellFormedKey(pubHex) || !isHex(sigHex, 128)) return false;'),
+  js('sig.small-order-r', 'if (SMALL_ORDER_KEYS.has(sigHex.slice(0, 64))) return false;', ''),
   js('s2.degenerate-key', 'parts[0].subarray(32).some((b) => b !== 0) && wellFormedKey', 'true && wellFormedKey'),
   js('s2.length-prefixes', 'if (buf.length !== 8 + aLen + bLen || buf.readUInt32BE(0) !== aLen || buf.readUInt32BE(4 + aLen) !== bLen) return null;',
     'if (buf.length !== 8 + aLen + bLen) return null;'),
@@ -301,6 +306,7 @@ export const MUTANTS = [
     'if (!wellFormedKey(pubHex) || /^0+$/.test(sigHex)) return false;'),
   av('sig.zero', 'if (!wellFormedKey(pubHex) || !isHex(sigHex, 128) || /^0+$/.test(sigHex)) return false;',
     'if (!wellFormedKey(pubHex) || !isHex(sigHex, 128)) return false;'),
+  av('sig.small-order-r', 'if (SMALL_ORDER_KEYS.has(sigHex.slice(0, 64))) return false;', ''),
   av('s2.degenerate-key', 'parts[0].subarray(32).some((b) => b !== 0) && wellFormedKey', 'true && wellFormedKey'),
   av('s2.length-prefixes', 'if (buf.length !== 8 + aLen + bLen || buf.readUInt32BE(0) !== aLen || buf.readUInt32BE(4 + aLen) !== bLen) return null;',
     'if (buf.length !== 8 + aLen + bLen) return null;'),
@@ -402,6 +408,7 @@ export const MUTANTS = [
     'if (!wellFormedKey(pubHex) || /^0+$/.test(sigHex)) return false;', undefined, CRYPTO),
   rt('sig.zero', 'if (!wellFormedKey(pubHex) || !isHex(sigHex, 128) || /^0+$/.test(sigHex)) return false;',
     'if (!wellFormedKey(pubHex) || !isHex(sigHex, 128)) return false;', undefined, CRYPTO),
+  rt('sig.small-order-r', 'if (SMALL_ORDER_KEYS.has(sigHex.slice(0, 64))) return false;', '', undefined, CRYPTO),
   rt('s2.degenerate-key', 'return m !== null && !DEGENERATE_T1_RE.test(m[1]) && wellFormedKey(m[2]);', 'return m !== null && wellFormedKey(m[2]);', undefined, 'src/sep/profiles.ts'),
   rt('s2.length-prefixes', "if (bStart + bLen !== data.length) throw new Error('trailing bytes after composite');", '',
     'the runtime reads each component by its prefix and then checks each length; the exactness left to disable is the trailing-bytes check', HYBRID),
@@ -510,6 +517,7 @@ function goReference(g, over = {}) {
     G('key.canonical-y', 'if !isCanonicalY(h) {', 'if false && !isCanonicalY(h) {', 'the pin, the envelope key and the key a signature is checked under, together'),
     G('sig.length', 'if !wellFormedKey(pubHex) || !isHex(sigHex, 128) {', 'if !wellFormedKey(pubHex) || false && !isHex(sigHex, 128) {'),
     G('sig.zero', 'if allZero {', 'if false && allZero {'),
+    G('sig.small-order-r', 'if _, small := smallOrderKeys[sigHex[:64]]; small {', 'if _, small := smallOrderKeys[sigHex[:64]]; false && small {'),
     G('s2.degenerate-key', 'return strings.Trim(mlHex[64:], "0") == ""', 'return false && strings.Trim(mlHex[64:], "0") == ""'),
     G('s2.length-prefixes', 'h[0:8] != keyMLDSALen || h[8+m:16+m] != keyEdLen {', 'false && (h[0:8] != keyMLDSALen || h[8+m:16+m] != keyEdLen) {', 'the key prefixes and the signature prefixes, together',
       [['sigHex[0:8] != sigMLDSALen || sigHex[8+s:16+s] != sigEdLen {', 'false && (sigHex[0:8] != sigMLDSALen || sigHex[8+s:16+s] != sigEdLen) {']]),
@@ -639,11 +647,11 @@ export const SURVIVORS = {
   "aga-verify/proof.sibling-hex": "the Merkle step requires each sibling to be 64 lowercase hex characters, and the siblings equal to the canonical path for the leaf index",
   "go-reference/proof.sibling-hex": "the Merkle step requires each sibling to be 64 lowercase hex characters, and the siblings equal to the canonical path for the leaf index",
   "go-v2/proof.sibling-hex": "the Merkle step requires each sibling to be 64 lowercase hex characters, and the siblings equal to the canonical path for the leaf index",
-  "js-reference/sig.zero": "an all-zero signature is R of order 4 and S = 0; it verifies only if [k]A = -R, which for a key not of small order (refused before any signature is checked) needs k = 0 mod L, an event of probability about 2^-252 over the hash",
-  "runtime/sig.zero": "an all-zero signature is R of order 4 and S = 0; it verifies only if [k]A = -R, which for a key not of small order (refused before any signature is checked) needs k = 0 mod L, an event of probability about 2^-252 over the hash",
-  "aga-verify/sig.zero": "an all-zero signature is R of order 4 and S = 0; it verifies only if [k]A = -R, which for a key not of small order (refused before any signature is checked) needs k = 0 mod L, an event of probability about 2^-252 over the hash",
-  "go-reference/sig.zero": "an all-zero signature is R of order 4 and S = 0; it verifies only if [k]A = -R, which for a key not of small order (refused before any signature is checked) needs k = 0 mod L, an event of probability about 2^-252 over the hash",
-  "go-v2/sig.zero": "an all-zero signature is R of order 4 and S = 0; it verifies only if [k]A = -R, which for a key not of small order (refused before any signature is checked) needs k = 0 mod L, an event of probability about 2^-252 over the hash",
+  "js-reference/sig.zero": "an all-zero signature has an all-zero R, a point of order 4, and the check of sig.small-order-r refuses that too",
+  "runtime/sig.zero": "an all-zero signature has an all-zero R, a point of order 4, and the check of sig.small-order-r refuses that too",
+  "aga-verify/sig.zero": "an all-zero signature has an all-zero R, a point of order 4, and the check of sig.small-order-r refuses that too",
+  "go-reference/sig.zero": "an all-zero signature has an all-zero R, a point of order 4, and the check of sig.small-order-r refuses that too",
+  "go-v2/sig.zero": "an all-zero signature has an all-zero R, a point of order 4, and the check of sig.small-order-r refuses that too",
   "js-reference/struct.envelope-key": "every signature check tests the key first (S1: wellFormedKey; S2: the composite key, its Ed25519 part and the degenerate ML-DSA key), so a malformed or refused envelope key fails receipt_signatures and signed_checkpoint",
   "runtime/struct.envelope-key": "every signature check tests the key first (S1: wellFormedKey; S2: the composite key, its Ed25519 part and the degenerate ML-DSA key), so a malformed or refused envelope key fails receipt_signatures and signed_checkpoint",
   "aga-verify/struct.envelope-key": "every signature check tests the key first (S1: wellFormedKey; S2: the composite key, its Ed25519 part and the degenerate ML-DSA key), so a malformed or refused envelope key fails receipt_signatures and signed_checkpoint",

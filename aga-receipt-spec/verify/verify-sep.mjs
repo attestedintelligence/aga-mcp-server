@@ -191,6 +191,8 @@ function wellFormedKey(hex) {
 }
 function sigOk(pubHex, msg, sigHex) {
   if (!wellFormedKey(pubHex) || !isHex(sigHex, 128) || /^0+$/.test(sigHex)) return false;
+  // R. Node.js refuses one of small order itself only from 24.19.0 and 26.5.0 on, and libraries differ (SPEC.md section 2).
+  if (SMALL_ORDER_KEYS.has(sigHex.slice(0, 64))) return false;
   try { return cryptoVerify(null, u8(msg), createPublicKey({ key: Buffer.concat([SPKI, Buffer.from(pubHex, 'hex')]), format: 'der', type: 'spki' }), Buffer.from(sigHex, 'hex')); }
   catch { return false; }
 }

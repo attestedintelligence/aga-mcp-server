@@ -5,13 +5,13 @@ name: registry
 # names and the version from package.json.
 # The `entry` job holds no credentials. It builds the entry, has the registry's own publisher check it,
 # and compares it with npm and the registry. A pull request stops there.
-# On main, an entry the registry does not list yet goes on to the `publish` job. That job waits for
-# approval in the protected `publish` environment and signs in to the registry with the run's GitHub
-# identity (OIDC), so the repository holds no registry token. On a push, an entry already listed asks
-# for no approval.
+# On main, an entry the registry does not list yet goes on to the `approve` job, which waits for a
+# person in the protected `publish` environment, and then to the `publish` job. That one signs in to the
+# registry with the run's GitHub identity (OIDC), so the repository holds no registry token. On a push,
+# an entry already listed asks for no approval.
 # A version bump reaches main before npm has the version, and npm has a release candidate before it is
-# npm's latest. Runs of that time publish nothing; start this workflow by hand once npm's latest is the
-# new version.
+# npm's latest. Runs of that time publish nothing. release.yml calls this workflow for a new version as
+# soon as it is npm's latest. If that failed, start this workflow by hand.
 
 on:
   pull_request:
@@ -30,13 +30,21 @@ on:
       - scripts/registry-entry.mjs
       - scripts/registry-entry.test.mjs
   workflow_dispatch:
+  # A release has its approval already: the job of release.yml that gives this hash had to wait for it.
+  workflow_call:
+    inputs:
+      approved:
+        description: SHA-256 of the entry that the gate of the release has permitted
+        type: string
+        required: true
 
 permissions:
   contents: read
 
-# A run that may be writing to the registry is not cancelled by a newer one.
+# A run that may be writing to the registry is not cancelled by a newer one. One that waits for it can be, so a release
+# does not wait here. Two that write the same entry do no harm: the registry takes one, and both read it back.
 concurrency:
-  group: registry-${{ github.ref }}
+  group: registry-${{ inputs.approved || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -105,15 +113,31 @@ jobs:
           fi
           node scripts/registry-entry.mjs plan "$RUNNER_TEMP/server.json" $NPM_REQUIRED
 
-  publish:
+  approve:
     needs: entry
     # A run started by hand gets here even when the entry is listed, to repeat the last step.
     if: >-
-      github.repository == 'attestedintelligence/aga-mcp-server' && github.ref == 'refs/heads/main' &&
+      !inputs.approved && github.repository == 'attestedintelligence/aga-mcp-server' && github.ref == 'refs/heads/main' &&
       (needs.entry.outputs.state == 'publish' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     # The owner approves every publication in this protected environment, which admits branch main only.
     environment: publish
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo 'Approved. The job `publish` goes on.'
+
+  # The publisher is a program from outside, and this is the only job that gives it an identity. In this
+  # file of its own it cannot sign what would pass for a statement of release.yml. npm refuses its token, because this job
+  # has no environment and the trusted publisher of both packages names `publish`.
+  publish:
+    needs: [entry, approve]
+    if: >-
+      !cancelled() && needs.entry.result == 'success' &&
+      github.repository == 'attestedintelligence/aga-mcp-server' && github.ref == 'refs/heads/main' &&
+      (needs.approve.result == 'success' || (inputs.approved &&
+      github.workflow_ref == 'attestedintelligence/aga-mcp-server/.github/workflows/release.yml@refs/heads/main'))
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
@@ -125,10 +149,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - name: Build the entry again, and refuse a version that is not npm's latest
+      - name: Build the entry again, and refuse another one than was permitted or a version that is not npm's latest
+        env:
+          APPROVED: ${{ inputs.approved }}
         run: |
           set -euo pipefail
           node scripts/registry-entry.mjs build "$RUNNER_TEMP/server.json"
+          if [ -n "$APPROVED" ]; then printf '%s  %s\n' "$APPROVED" "$RUNNER_TEMP/server.json" | sha256sum --check --strict; fi
           node scripts/registry-entry.mjs plan "$RUNNER_TEMP/server.json" --npm-required
       - name: Fetch the registry's publisher, checked by hash
         run: |
@@ -153,8 +180,9 @@ jobs:
       # has no message, so that a later word on it stays, and that is read again after the sign-in. If the
       # registry refuses, this step says so. No error here fails the job: the entry above is already
       # published. A sign-in lasts five minutes and only the publish command renews it, hence the second
-      # one. Once 3.6.2 is marked, this step can go.
+      # one. Once 3.6.2 is marked, this step can go. A release's approval does not cover it.
       - name: Mark 3.6.2 deprecated
+        if: ${{ !inputs.approved }}
         continue-on-error: true
         timeout-minutes: 3
         env:

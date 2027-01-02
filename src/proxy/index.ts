@@ -260,7 +260,7 @@ program
 
 program
   .command('export')
-  .description('Export the canonical SEP evidence bundle from the running proxy (in-process, or a live proxy over its loopback control channel)')
+  .description('Export the evidence bundle from the running proxy (in-process, or a live proxy over its loopback control channel)')
   .option('-o, --output <path>', 'Output file', 'evidence-bundle.json')
   .option('--force', 'Replace the output file if it already exists (default: refuse, never destroy an existing file)')
   .action(async (opts) => {
@@ -295,7 +295,7 @@ function onlyOnce(value: string, previous: string | undefined): string {
 
 program
   .command('verify <bundle>')
-  .description('Verify an SEP evidence bundle offline under VERIFICATION_RULE.md (suites Ed25519-SHA256-JCS and ML-DSA-65+Ed25519-SHA256-JCS). Pass --pin <key> to also prove provenance against a key obtained independently.')
+  .description('Verify an evidence bundle offline under SPEC.md (suites Ed25519-SHA256-JCS and ML-DSA-65+Ed25519-SHA256-JCS). Pass --pin <key>, a key you got independently of the bundle, to check that this key signed.')
   .option('--pin <hex>', "expected signing key, obtained independently: the suite's full public key in lowercase hex (64 characters for Ed25519-SHA256-JCS, 3984 for ML-DSA-65+Ed25519-SHA256-JCS)", onlyOnce)
   .option('--allow <list>', 'accepted suites: legacy-ok (both, the default), hybrid-only, or comma-separated suite identifiers', onlyOnce)
   // VERIFICATION_RULE.md section 6: a usage error (no bundle, an unknown option, an option without

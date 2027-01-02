@@ -367,6 +367,8 @@ def sig_ok(pub_hex, msg, sig_hex):
         return False
     if not is_hex(sig_hex, 128):
         return False
+    if sig_hex[:64] in SMALL_ORDER_KEYS:  # R: libraries differ on it (SPEC.md section 2)
+        return False
     if re.fullmatch(r"0+", sig_hex):
         return False
     try:

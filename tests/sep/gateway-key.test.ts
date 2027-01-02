@@ -8,14 +8,14 @@
  *   1. AGA_GATEWAY_KEY is honoured and yields the seed's identity, not a fresh one.
  *   2. AGA_GATEWAY_KEY_FILE yields the SAME identity as the env var for the same seed.
  *   3. AGA_GATEWAY_KEY wins when both are set (documented precedence, not incidental).
- *   4. An invalid or unreadable key WARNS AND FALLS BACK — it does not throw and does not exit.
- *      That trade is deliberate (a governed boundary must not go offline over a pinning key) and
- *      is load-bearing for both bins, so it is pinned by a test rather than left to comments.
+ *   4. A key that is given and cannot be used THROWS, whichever variable gives it: signing with a
+ *      throwaway key instead would leave records that nobody can check against the key handed out.
+ *      The error names the variable, never its value and never the file's path.
  *   5. forceEphemeral ignores a perfectly good configured key and says so.
  *   6. fallbackSeed makes the unconfigured case byte-identical to the caller's existing identity —
  *      the MCP server passes its portal keypair secret, and extracting the resolver must not have
  *      silently rotated that binary's key.
- *   7. No warning, at any path, ever contains key material.
+ *   7. No warning and no error, at any path, ever contains key material.
  *
  * Every assertion below is on OBSERVABLE output (the returned publicKeyHex, `source`, `ephemeral`,
  * and the captured warn lines), never on internals.
@@ -36,6 +36,7 @@ const OTHER_PUB = signerFromSeed(seedFromHex(OTHER_HEX)).publicKeyHex;
 function resolveWith(
   env: Record<string, string | undefined>,
   opts: Parameters<typeof resolveGatewaySigner>[0] = {},
+  warnings: string[] = [],
 ) {
   const keys = ['AGA_GATEWAY_KEY', 'AGA_GATEWAY_KEY_FILE'];
   const saved: Record<string, string | undefined> = {};
@@ -45,7 +46,6 @@ function resolveWith(
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }
-  const warnings: string[] = [];
   try {
     const resolved = resolveGatewaySigner({ ...opts, warn: (m) => warnings.push(m) });
     return { resolved, warnings };
@@ -55,6 +55,18 @@ function resolveWith(
       else process.env[k] = saved[k];
     }
   }
+}
+
+/** The error of a start that is refused. No warning may come with it: nothing goes on. */
+function refusal(env: Record<string, string | undefined>, opts: Parameters<typeof resolveGatewaySigner>[0] = {}): string {
+  const warnings: string[] = [];
+  try { resolveWith(env, opts, warnings); } catch (error) {
+    expect(warnings).toEqual([]);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).cause).toBeUndefined();
+    return (error as Error).message;
+  }
+  throw new Error('the key was accepted');
 }
 
 const tmpDirs: string[] = [];
@@ -107,46 +119,50 @@ describe('B4: resolveGatewaySigner — one key contract for both bins', () => {
     expect(resolved.source).toBe('AGA_GATEWAY_KEY');
   });
 
-  it('an INVALID AGA_GATEWAY_KEY falls back to an ephemeral key even when a VALID key file is also set (PF-16, pinned)', () => {
-    // The file is not tried after the variable fails. Documented in DEPLOYMENT.md; whether a
-    // configured key that cannot be used should stop the process instead is an open question.
+  it.each([
+    ['is no hex', 'not-a-64-hex-seed'],
+    ['is one character short', SEED_HEX.slice(1)],
+    ['is one byte too long', `${SEED_HEX}ab`],
+    ['holds only white space', ' \t '],
+  ])('an AGA_GATEWAY_KEY that %s stops the start, also when a VALID key file is set', (_what, value) => {
     const p = keyFile(OTHER_HEX);
-    const { resolved, warnings } = resolveWith({ AGA_GATEWAY_KEY: 'not-a-64-hex-seed', AGA_GATEWAY_KEY_FILE: p });
-    expect(resolved.source).toBe('ephemeral-after-error');
-    expect(resolved.signer.publicKeyHex).not.toBe(OTHER_PUB);
-    expect(warnings[0]).toContain('AGA_GATEWAY_KEY');
+    for (const env of [{ AGA_GATEWAY_KEY: value }, { AGA_GATEWAY_KEY: value, AGA_GATEWAY_KEY_FILE: p }]) {
+      const message = refusal(env);
+      expect(message).toMatch(/^AGA_GATEWAY_KEY is set, but /);
+      if (value.trim() !== '') expect(message).not.toContain(value);
+    }
   });
 
-  it('an INVALID AGA_GATEWAY_KEY warns and falls back — it does not throw and does not exit', () => {
-    const { resolved, warnings } = resolveWith({ AGA_GATEWAY_KEY: 'not-a-64-hex-seed' });
-    expect(resolved.ephemeral).toBe(true);
-    expect(resolved.source).toBe('ephemeral-after-error');
-    // Two lines: what was wrong, and what the operator now has. Both name AGA_GATEWAY_KEY.
-    expect(warnings).toHaveLength(2);
-    expect(warnings[0]).toContain('AGA_GATEWAY_KEY');
-    expect(warnings[0]).toMatch(/invalid/i);
-    expect(warnings[1]).toMatch(/EPHEMERAL/);
-    // A fresh key, not the invalid value coerced into one.
-    expect(resolved.signer.publicKeyHex).not.toBe(SEED_PUB);
-  });
-
-  it('an UNREADABLE AGA_GATEWAY_KEY_FILE warns and falls back, naming the file variable', () => {
+  it('an UNREADABLE AGA_GATEWAY_KEY_FILE stops the start, naming the variable and not the path', () => {
     const dir = mkdtempSync(join(tmpdir(), 'aga-gwkey-'));
     tmpDirs.push(dir);
-    const missing = join(dir, 'does-not-exist.key');
-    const { resolved, warnings } = resolveWith({ AGA_GATEWAY_KEY_FILE: missing });
-    expect(resolved.ephemeral).toBe(true);
-    expect(resolved.source).toBe('ephemeral-after-error');
-    expect(warnings[0]).toContain('AGA_GATEWAY_KEY_FILE');
-    expect(warnings[0]).not.toContain('AGA_GATEWAY_KEY is');
+    // A file that is not there, and a folder in its place.
+    for (const path of [join(dir, 'does-not-exist.key'), dir]) {
+      const message = refusal({ AGA_GATEWAY_KEY_FILE: path });
+      expect(message).toMatch(/^AGA_GATEWAY_KEY_FILE is set, but /);
+      expect(message).not.toContain(path);
+      expect(message).not.toContain('does-not-exist');
+    }
   });
 
-  it('a key file whose CONTENTS are malformed warns and falls back (not just a missing file)', () => {
-    const p = keyFile('zz'.repeat(32));
-    const { resolved, warnings } = resolveWith({ AGA_GATEWAY_KEY_FILE: p });
-    expect(resolved.ephemeral).toBe(true);
-    expect(resolved.source).toBe('ephemeral-after-error');
-    expect(warnings[0]).toContain('AGA_GATEWAY_KEY_FILE');
+  it('a key file whose CONTENTS are malformed or empty stops the start (not just a missing file)', () => {
+    for (const contents of ['zz'.repeat(32), '', '\n', `${SEED_HEX}\n${OTHER_HEX}\n`]) {
+      expect(refusal({ AGA_GATEWAY_KEY_FILE: keyFile(contents) })).toMatch(/^AGA_GATEWAY_KEY_FILE is set, but /);
+    }
+  });
+
+  it('a variable that holds the empty string counts as not set', () => {
+    const none = resolveWith({ AGA_GATEWAY_KEY: '', AGA_GATEWAY_KEY_FILE: '' });
+    expect(none.resolved.source).toBe('ephemeral');
+    expect(none.warnings).toHaveLength(1);
+    const file = resolveWith({ AGA_GATEWAY_KEY: '', AGA_GATEWAY_KEY_FILE: keyFile(SEED_HEX) });
+    expect(file.resolved.source).toBe('AGA_GATEWAY_KEY_FILE');
+    expect(file.resolved.signer.publicKeyHex).toBe(SEED_PUB);
+  });
+
+  it('forceEphemeral starts beside a key that cannot be used: it was asked not to look at it', () => {
+    const { resolved } = resolveWith({ AGA_GATEWAY_KEY: 'garbage' }, { forceEphemeral: true });
+    expect(resolved.source).toBe('ephemeral-requested');
   });
 
   it('unconfigured: an ephemeral key, warned once, and two calls give DIFFERENT identities', () => {
@@ -195,13 +211,8 @@ describe('B4: resolveGatewaySigner — one key contract for both bins', () => {
     expect(resolved.seed).toBeUndefined();
   });
 
-  it('fallbackSeed is honoured on the ERROR path too, not just the unconfigured one', () => {
-    const { resolved } = resolveWith(
-      { AGA_GATEWAY_KEY: 'garbage' },
-      { fallbackSeed: seedFromHex(OTHER_HEX) },
-    );
-    expect(resolved.signer.publicKeyHex).toBe(OTHER_PUB);
-    expect(resolved.source).toBe('ephemeral-after-error');
+  it('fallbackSeed does not stand in for a key that is given and cannot be used', () => {
+    expect(refusal({ AGA_GATEWAY_KEY: 'garbage' }, { fallbackSeed: seedFromHex(OTHER_HEX) })).toMatch(/^AGA_GATEWAY_KEY is set, but /);
   });
 
   it('fallbackSeed is honoured on the forceEphemeral path too', () => {
@@ -222,7 +233,8 @@ describe('B4: resolveGatewaySigner — one key contract for both bins', () => {
     all.push(...resolveWith({ AGA_GATEWAY_KEY: undefined, AGA_GATEWAY_KEY_FILE: undefined }).warnings);
     // An invalid value is the one case where the raw input reaches an error string, so it gets a
     // value that is recognisable if it ever leaks.
-    all.push(...resolveWith({ AGA_GATEWAY_KEY: `${SEED_HEX}deadbeef` }).warnings);
+    all.push(refusal({ AGA_GATEWAY_KEY: `${SEED_HEX}deadbeef` }));
+    all.push(refusal({ AGA_GATEWAY_KEY_FILE: keyFile(`${SEED_HEX}deadbeef`) }));
 
     const joined = all.join('\n');
     expect(joined).not.toContain(SEED_HEX);

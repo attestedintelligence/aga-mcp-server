@@ -44,6 +44,7 @@ const UNSEEN = {
     's1-receipt-signature-flipped', 'canon-composed-swap', 'ed25519-s-plus-l', 's1-ed25519-torsion-r', 's2-ed25519-torsion-r',
     's2-receipt-mldsa-flipped', 's2-receipt-ed25519-flipped', 's2-checkpoint-mldsa-flipped',
     's2-checkpoint-ed25519-flipped', 's2-mldsa-hint-unsorted', 's2-mldsa-hint-padding',
+    's1-ed25519-small-order-r', 's2-ed25519-small-order-r',
   ],
   'a key that SPEC.md section 5 refuses': [
     'ed25519-noncanonical-identity-forgery', 'key-small-order-identity-forgery', 's2-degenerate-mldsa-key',

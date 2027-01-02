@@ -155,7 +155,7 @@ const nodeHash = (l: string, r: string): string => sha(Buffer.concat([Buffer.fro
 const stripField = (o: Record<string, unknown>, f: string): Record<string, unknown> =>
   Object.fromEntries(Object.entries(o).filter(([k]) => k !== f));
 const isHex = (h: unknown, n: number): h is string => typeof h === 'string' && new RegExp(`^[0-9a-f]{${n}}$`).test(h);
-/** The canonical tree of section 5 over the recomputed leaves (an odd node is promoted, never
+/** The canonical tree of SPEC.md section 3.5 over the recomputed leaves (an odd node is promoted, never
  *  duplicated): its root and, for each index, the siblings and directions of that leaf's canonical
  *  proof. A proof that walks to another root its checkpoint signs is not the bundle's tree. */
 function canonicalTree(leaves: readonly string[]): { root: string; proofs: Array<{ siblings: string[]; directions: string[] }> } {
@@ -246,6 +246,8 @@ function wellFormedKey(hex: unknown): hex is string {
 }
 function sigOk(pubHex: unknown, msg: string, sigHex: unknown): boolean {
   if (!wellFormedKey(pubHex) || !isHex(sigHex, 128) || /^0+$/.test(sigHex)) return false;
+  // R. Node.js refuses one of small order itself only from 24.19.0 and 26.5.0 on, and libraries differ (SPEC.md section 2).
+  if (SMALL_ORDER_KEYS.has(sigHex.slice(0, 64))) return false;
   try {
     const pk = createPublicKey({ key: Buffer.concat([SPKI_PREFIX, Buffer.from(pubHex, 'hex')]), format: 'der', type: 'spki' });
     return cryptoVerify(null, u8(msg), pk, Buffer.from(sigHex, 'hex'));
@@ -673,7 +675,7 @@ if (isCliEntry()) {
     '--allow   accepted suites: legacy-ok (both; the default), hybrid-only, or a comma-separated',
     '          list of suite identifiers.',
     '',
-    'Checks (VERIFICATION_RULE.md): suite and format version, allow-list, structural, proof shapes,',
+    'Checks (SPEC.md, section 4): suite and format version, allow-list, structural, proof shapes,',
     'one suite per bundle, receipt signatures, chain + ordering, Merkle + index bijection, signed',
     'checkpoint, envelope consistency, and (with --pubkey) gateway key match. A member name repeated',
     'in any object fails. ML-DSA-65+Ed25519-SHA256-JCS needs Node.js 24.6.0 or later.',
@@ -738,7 +740,7 @@ if (isCliEntry()) {
   console.log(`\nOVERALL: ${result.verdict}${prov}`);
   console.log(`suite class: ${result.suiteClass ?? 'unknown'}; key trust: ${result.keyTrust}; time evidence: signer clock; continuity: not applicable`);
   if (!result.pinned && result.verdict === 'VERIFIED') {
-    console.log('NOTE: integrity + self-consistency proven, but NOT provenance. Re-run with --pubkey <gateway-key> to prove WHO issued it.');
+    console.log('NOTE: the receipts and the checkpoint agree with the key inside this bundle, but anyone can make such a bundle with a key of their own. Give --pubkey the key you got independently, to check that this key signed.');
   }
   if (result.errors.length) { console.log('\nErrors:'); result.errors.forEach((e) => console.log(`  - ${e}`)); }
   process.exit(exitCodeFor(result));

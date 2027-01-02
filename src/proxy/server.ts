@@ -22,7 +22,7 @@ import { JsonLineFramer } from './json-lines.js';
 import { parseUnambiguousJson } from './strict-json.js';
 import { StdioBridge, type StdioBridgeOptions } from './stdio-bridge.js';
 import { PERMISSIVE } from './profiles.js';
-import type { ToolPolicy } from './types.js';
+import type { ReasonCode, ToolPolicy } from './types.js';
 // ONE canonical evidence engine (src/sep, node:crypto). The proxy no longer carries a
 // parallel receipt/Merkle/canonical/@noble implementation; it records governed decisions
 // through a SepGateway and exports the canonical SEP bundle, verified by the one verifier.
@@ -146,8 +146,8 @@ export class GovernanceProxy extends EventEmitter {
       this.bridge = new StdioBridge(this.upstreamOptions);
       this.bridge.on('error', (err) => { if (this.listenerCount('error')) this.emit('error', err); });
       await this.bridge.start();
-      this.bridge.on('exit', (code: number) => {
-        process.stderr.write(`[aga-proxy] Downstream exited with code ${code}\n`);
+      this.bridge.on('exit', (code: number | null, signal: string | null) => {
+        process.stderr.write(`[aga-proxy] The tool server has ended (${signal ?? `code ${code}`}) and is not started again: every later call to it fails. Export the receipts, then restart the proxy.\n`);
       });
     }
 
@@ -164,7 +164,7 @@ export class GovernanceProxy extends EventEmitter {
       });
     } catch (error) {
       this.server = null;
-      if (this.bridge) { await this.bridge.stop(); this.bridge = null; }
+      await this.stopBridge();
       throw error;
     }
     this.server.on('error', error => { if (this.listenerCount('error')) this.emit('error', error); });
@@ -177,15 +177,19 @@ export class GovernanceProxy extends EventEmitter {
     this.emit('started', { port: this.port });
   }
 
+  /** The tool server ends here because the proxy does, which is no news. */
+  private async stopBridge(): Promise<void> {
+    this.bridge?.removeAllListeners('exit');
+    await this.bridge?.stop();
+    this.bridge = null;
+  }
+
   async stop(): Promise<void> {
     if (!this.started) return;
     // Connections own their pending work; closing them cancels upstream waits before server.close.
     for (const socket of this.sockets) socket.destroy();
 
-    if (this.bridge) {
-      await this.bridge.stop();
-      this.bridge = null;
-    }
+    await this.stopBridge();
 
     if (this.server) {
       await new Promise<void>((resolve) => {
@@ -260,7 +264,7 @@ export class GovernanceProxy extends EventEmitter {
         if (this.bridge) this.bridge.sendRaw(parsed);
         else if (this.upstreamUrl) await this.forwardHttp(raw, socket, null, signal, true);
       } else {
-        this.generateReceipt('(notification)', 'DENIED', `unsupported notification refused: ${method}`, null, parsed.params as Record<string,unknown> | undefined, method);
+        this.generateReceipt('(notification)', 'DENIED', 'notification_refused', null, parsed.params as Record<string,unknown> | undefined, method);
       }
       return; // JSON-RPC notifications never receive a fabricated response.
     }
@@ -274,25 +278,25 @@ export class GovernanceProxy extends EventEmitter {
     // passthrough receipt so they are visible in the evidence bundle — unless they are benign
     // protocol methods (excluded) or notifications. An optional denylist rejects known side-effecting
     // methods. This buys VISIBILITY, not governance: the method still executes (unless denylisted),
-    // and a direct-to-upstream call still bypasses entirely. See THREAT_BOUNDARY.md §3.2.
+    // and a direct-to-upstream call still bypasses entirely. See LIMITS.md section 2.
     if (method !== 'tools/call') {
       const m = method ?? '';
       const passParams = parsed.params as Record<string, unknown> | undefined;
       if (m && this.denyMethods.has(m)) {
-        const receipt = this.generateReceipt('(passthrough)', 'DENIED', `non-tools/call method on denylist: ${m}`, requestId, passParams, m);
+        const receipt = this.generateReceipt('(passthrough)', 'DENIED', 'method_denied', requestId, passParams, m);
         this.respond(socket, { jsonrpc: '2.0', error: { code: -32600, message: `Method denied by policy: ${m}`, data: { receipt_id: receipt.receipt_id, decision: 'DENIED' } }, id: requestId });
         return;
       }
       // A notifications/* method carrying an id is a request, not a notification. Only the
       // initialization notification is forwarded (above); this one is refused and recorded (PF-09).
       if (m.startsWith('notifications/')) {
-        const receipt = this.generateReceipt('(notification)', 'DENIED', `notification method sent with an id, refused: ${m}`, requestId, passParams, m);
+        const receipt = this.generateReceipt('(notification)', 'DENIED', 'notification_refused', requestId, passParams, m);
         this.respond(socket, { jsonrpc: '2.0', error: { code: -32600, message: 'Invalid Request: a notification carries no id', data: { receipt_id: receipt.receipt_id, decision: 'DENIED' } }, id: requestId });
         return;
       }
       const benign = !m || this.passthroughExclude.has(m);
       if (!benign) {
-        this.generateReceipt('(passthrough)', 'PERMITTED', `forwarded, not policy-evaluated: ${m}`, requestId, passParams, m);
+        this.generateReceipt('(passthrough)', 'PERMITTED', 'method_unchecked', requestId, passParams, m);
       }
       if (this.bridge) {
         try {
@@ -339,7 +343,7 @@ export class GovernanceProxy extends EventEmitter {
     // Fail-closed: no tool name
     if (typeof toolName !== 'string' || !toolName || toolName.length > 256 || LONE_SURROGATE.test(toolName)
       || (toolArgs !== undefined && (!toolArgs || typeof toolArgs !== 'object' || Array.isArray(toolArgs)))) {
-      const receipt = this.generateReceipt('UNKNOWN', 'DENIED', 'tool name extraction failed, fail-closed', requestId, undefined);
+      const receipt = this.generateReceipt('UNKNOWN', 'DENIED', 'call_invalid', requestId, undefined);
       this.stats.denied++;
       this.respond(socket, {
         jsonrpc: '2.0',
@@ -358,7 +362,7 @@ export class GovernanceProxy extends EventEmitter {
     // so the evaluator never sees an unbounded structure either.
     const { hash: argsHash, ok: argsOk } = safeArgumentsHash(toolArgs);
     if (!argsOk) {
-      const receipt = this.generateReceipt(toolName, 'DENIED', 'fail-closed: arguments could not be canonicalized (too deeply nested or invalid)', requestId, undefined, 'tools/call', argsHash);
+      const receipt = this.generateReceipt(toolName, 'DENIED', 'arguments_unreadable', requestId, undefined, 'tools/call', argsHash);
       this.stats.denied++;
       this.respond(socket, {
         jsonrpc: '2.0',
@@ -373,7 +377,7 @@ export class GovernanceProxy extends EventEmitter {
     const receipt = this.generateReceipt(
       toolName,
       decision.allowed ? 'PERMITTED' : 'DENIED',
-      decision.reason,
+      decision.code,
       requestId,
       toolArgs,
       'tools/call',
@@ -428,7 +432,7 @@ export class GovernanceProxy extends EventEmitter {
   private generateReceipt(
     toolName: string,
     decision: 'PERMITTED' | 'DENIED',
-    reason: string,
+    reason: ReasonCode,
     requestId: string | number | null,
     toolArgs: Record<string, unknown> | undefined,
     method: string = 'tools/call',

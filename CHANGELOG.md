@@ -2,11 +2,35 @@
 
 The changes to `@attested-intelligence/aga-mcp-server`, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 4.1.0 (released 2027-01-02)
 
-Documents were merged and renamed, and four messages name the new file. No signed format, verdict or exit code of a check changes.
+The package gets a ledger: signed records on your disk that a restart continues, written by your own program through `openLedger` or for Claude Code by the command `aga-ledger`. The specification is version 1.1: it adds section 3.8 and says some things more clearly, among them the year in section 3.3, `leaf_index` in 3.5 and the order of the arguments in 6. A signing key that is given and cannot be used now stops the start, the receipts of `aga-proxy` give a code as their reason, and Node.js 22 is the oldest version. The bundle format does not change. One verdict does: a signature whose `R` is a point of small order is FAILED on every version of Node.js.
 
+### The ledger
+
+- `openLedger`, from `@attested-intelligence/aga-mcp-server/ledger`, gives a program a `guard` for its tool calls. It asks your rules about a call, signs the answer, flushes the receipt to the disk, and only then runs the tool or refuses the call. Several programs can write one record at the same time, and after a restart the next receipt continues the chain. It runs on Windows and Linux.
+- The command `aga-ledger` makes a ledger (`init`), exports a record as a bundle (`export`), shows a reader what was hashed for one call (`open`) and goes on after damage (`new`). `hook` is a recorder that Claude Code starts for each tool call, and `init --hook` writes or prints the settings for it. With `--rules` it also refuses the calls that your rules refuse, and those it cannot judge.
+- The `arguments_hash` of a ledger is keyed, so a reader of the bundle cannot test a guess: `SPEC.md` 3.8. The names it uses are reserved. `SepGateway` refuses a `gatewayId` that begins with `aga-ledger/`, and `buildReceipt` refuses one without an `arguments_hash` given to it.
+- `docs/USING.md` section 9 says how to use a ledger, and `LIMITS.md` section 5 what it does not show.
+
+### Starts that now fail
+
+- A signing key that is given and cannot be used stops `aga-mcp-server` and `aga-proxy` before they listen, with exit code 1 and a message that names the variable. Up to 4.0.0 they warned and signed with a new key that was gone when they stopped. `resolveGatewaySigner` and `new GovernanceProxy()` throw in the same case, and `GatewayKeySource` no longer has the value `ephemeral-after-error`. An empty variable still counts as not set, and `--ephemeral` still leaves both variables unread.
+
+### Other changes
+
+- **A verdict.** The library and `aga-proxy verify` refuse an Ed25519 signature whose `R` is a point of small order, also in the composite suite, and answer FAILED. Node.js 24 refuses it itself from 24.19.0 on, and Node.js 26 from 26.5.0; on other versions such a bundle was VERIFIED. Only the holder of the signing key can make one, and it gives the key away. The reference verifiers refuse it too, and the test corpus has two vectors for it.
+- The receipts of `aga-proxy` give a code as their `reason`, one of fourteen, where 4.0.0 signed a sentence; one of those sentences quoted the path argument of the denied call and the policy's prefix, another a pattern of the policy. What the client is told does not change: a denied call is still answered with the sentence.
 - `aga-proxy stop` no longer ends with an error when the proxy, as it ends, removes its PID file first. When the system refuses the signal, it says so, keeps the PID file and exits 1; until now it removed the file and exited 0. `aga-proxy status` reports such a proxy as running.
+- `engines` names Node.js 22 as the oldest version. It named Node.js 20, which no longer gets security fixes.
+- `README.md` and `docs/USING.md` now call `aga-proxy` and the server `aga-mcp-server` examples. The two programs stay in every 4.x release and leave the package with the next major version.
+- The library signs nothing more whose members have a type that `SPEC.md` does not give them. `buildCheckpoint` now looks at the receipts, the `gateway_id`, the time and the algorithm it is given, and throws; so do it and `buildReceipt` when a signer returns no string. `SepGateway` keeps a receipt only if it can be hashed: in 4.0.0 one with an unusable signature stayed, and every later export threw.
+- When its stdio tool server has ended, `aga-proxy` says that it does not start it again, and what to do.
+
+### Documents
+
+Documents were merged and renamed, and four messages name the new file.
+
 - The package carries `LIMITS.md` and `docs/USING.md` in place of `THREAT_BOUNDARY.md` and `DEPLOYMENT.md`, beside `README.md`, `CHANGELOG.md`, `SECURITY.md` and `LICENSE`. The four messages that sent the reader to `DEPLOYMENT.md` now name `docs/USING.md`: two about a signing key that changes at each start, one about an HTTP upstream that can be reached without the proxy, and the error of the retired configuration adapter.
 - `SPEC.md` is the one specification of the format. It replaces `VERIFICATION_RULE.md` (sections 1 to 8 keep their numbers), `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md` and `CORE_VERIFICATION.md`. Where those differed from each other or from the verifiers, it states what the verifiers do. It is in the repository, not in the package.
 - The other documents, by old and new name:
@@ -25,7 +49,7 @@ Documents were merged and renamed, and four messages name the new file. No signe
 - Seven old paths keep a short file that points to the new document, so that older links and citations still lead there: `VERIFICATION_RULE.md`, `aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md`, `KNOWN_LIMITATIONS.md`, `THREAT_BOUNDARY.md`, `DEPLOYMENT.md`, `REPRODUCIBILITY.md` and `REVIEWER_GUIDE.md`. `SKEPTICAL_AUDITOR.md`, `fixtures/negative/FIRST-RUN.md` and `docs/qualification/published-verifier-bytes-20261003.md` now point to their own text at commit 8149781.
 - `SECURITY.md` no longer lists linked checkpoints, a command that attaches time evidence, and key transition statements as intended work. It says that they are not provided.
 - One JSON Schema, `aga-receipt-spec/schema/evidence-bundle.schema.json`, states the members of a bundle and their forms as `SPEC.md` does, and a test holds it to the vectors. It replaces two that described two other formats as well. It is in the repository, not in the package.
-- Removed, and kept in git at commit 8149781: `INDEPENDENT_AUDIT_BRIEF.md`, `aga-receipt-spec/spec.md` with `aga-receipt-spec/examples/` (an older format that nothing here writes, and two bundles that verifiers refuse), the other files of `docs/qualification/`, `fixtures/negative/PREDICTIONS.md`, `fixtures/negative/LEDGER.md`, `scenarios/` (the tests now hold their own, in `tests/scenarios/`), `scripts/demo.ts` with the npm script `demo`, `sep/0000-governance-receipts.md` and `src/tools/README.md`.
+- Removed, and kept in git at commit 8149781: `INDEPENDENT_AUDIT_BRIEF.md`, `aga-receipt-spec/spec.md` with `aga-receipt-spec/examples/` (an older format that nothing here writes, and two bundles that verifiers refuse), the other files of `docs/qualification/`, `fixtures/negative/PREDICTIONS.md`, `fixtures/negative/LEDGER.md`, `aga-receipt-spec/schema/validate.py`, the scripts that copied `aga-receipt-spec/` from another repository (`scripts/check-spec-vendor.mjs`, and `scripts/sync-spec-vendor.mjs` with its test), `scenarios/` (the tests now hold their own, in `tests/scenarios/`), `scripts/demo.ts` with the npm script `demo`, `sep/0000-governance-receipts.md` and `src/tools/README.md`.
 
 ## 4.0.0 (released 2026-12-08)
 

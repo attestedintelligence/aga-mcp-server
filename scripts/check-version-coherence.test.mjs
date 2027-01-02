@@ -95,6 +95,18 @@ for (const doc of ['CHANGELOG.md', 'independent-verifier/CHANGELOG.md']) {
   });
 }
 
+test('a release candidate is read whole in the changelog', () => {
+  const dir = copyRepo();
+  try {
+    const candidate = `${RUNTIME_V}-rc.1`, pack = join(dir, 'package.json'), log = join(dir, 'CHANGELOG.md');
+    writeFileSync(pack, readFileSync(pack, 'utf8').replace(`"version": "${RUNTIME_V}"`, `"version": "${candidate}"`));
+    assert.match(run(dir).out, new RegExp(`first numbered heading is ${RUNTIME_V.replaceAll('.', '\\.')}, `)); // the control: no heading for it yet
+    const text = readFileSync(log, 'utf8'), i = text.search(/^## \[?\d+\.\d+\.\d+/m);
+    writeFileSync(log, `${text.slice(0, i)}## ${candidate} (released 2099-01-01)\n\n- Planted.\n\n${text.slice(i)}`);
+    assert.doesNotMatch(run(dir).out, /first numbered heading/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a missing document is an error, not a pass', () => {
   const dir = copyRepo();
   try {

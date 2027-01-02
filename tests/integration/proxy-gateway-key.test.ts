@@ -14,7 +14,7 @@
  * is the difference between a key an operator can pin out of band and one they cannot.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +23,7 @@ import { signerFromSeed, seedFromHex } from '../../src/sep/index.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const BUILT_PROXY = join(REPO_ROOT, 'dist', 'proxy', 'index.js');
+const BUILT_SERVER = join(REPO_ROOT, 'dist', 'index.js');
 
 const SEED_HEX = '5e'.repeat(32);
 const SEED_PUB = signerFromSeed(seedFromHex(SEED_HEX)).publicKeyHex;
@@ -52,7 +53,8 @@ async function runProxy(env: Record<string, string | undefined>, args: string[] 
   delete childEnv.AGA_GATEWAY_KEY;
   delete childEnv.AGA_GATEWAY_KEY_FILE;
   for (const [k, v] of Object.entries(env)) { if (v === undefined) delete childEnv[k]; else childEnv[k] = v; }
-  childEnv.AGA_DATA_DIR = join(workDir, `data-${port}`);
+  // The proxy keeps proxy.pid and control.json in the home folder, and a proxy of the person who runs this may be there.
+  childEnv.HOME = childEnv.USERPROFILE = workDir;
 
   return await new Promise<Run>((resolve, reject) => {
     const child = spawn(
@@ -97,7 +99,7 @@ function bannerPublicKey(stdout: string): string | null {
 
 /** Key-contract warnings only — the audit-only policy banner is a different, expected warning. */
 function keyWarnings(stderr: string): string[] {
-  return stderr.split(/\r?\n/).filter((l) => /EPHEMERAL|gateway key .* is invalid/i.test(l));
+  return stderr.split(/\r?\n/).filter((l) => /EPHEMERAL/.test(l));
 }
 
 beforeAll(() => {
@@ -174,17 +176,26 @@ describe('B4 (built artifact): aga-proxy honours the gateway key contract', () =
     expect(keyWarnings(run.stderr).join('\n')).toContain('--ephemeral');
   }, 30000);
 
-  it('an invalid key warns, falls back, and still announces the key it ended up with', async () => {
-    const run = await runProxy({ AGA_GATEWAY_KEY: 'obviously-not-a-seed' });
-    const warns = keyWarnings(run.stderr);
-    expect(warns.join('\n')).toMatch(/invalid/i);
-    expect(warns.join('\n')).toContain('AGA_GATEWAY_KEY');
-    expect(warns.join('\n')).toMatch(/EPHEMERAL/);
-    // Fell back rather than exiting: the proxy is up and told the operator what it is signing with.
-    expect(run.stdout).toMatch(/AGA Governance Proxy started on port/);
-    expect(bannerPublicKey(run.stdout)).not.toBeNull();
-    expect(bannerKeyLine(run.stdout)).toMatch(/ephemeral/i);
-  }, 30000);
+  it.each([
+    ['aga-proxy', () => [BUILT_PROXY, 'start', '--port', '0', '--control-port', '0']],
+    ['aga-mcp-server', () => [BUILT_SERVER]],
+  ])('%s does not start with a key that cannot be used, and says which variable it is', (_program, args) => {
+    const badFile = join(workDir, 'bad.key');
+    writeFileSync(badFile, 'obviously-not-a-seed', 'utf8');
+    for (const [variable, value] of [['AGA_GATEWAY_KEY', 'obviously-not-a-seed'], ['AGA_GATEWAY_KEY_FILE', badFile]]) {
+      const env: NodeJS.ProcessEnv = { ...process.env, HOME: workDir, USERPROFILE: workDir };
+      delete env.AGA_GATEWAY_KEY;
+      delete env.AGA_GATEWAY_KEY_FILE;
+      env[variable] = value;
+      // A program that starts does not end with 1: it ends with 0, or it is stopped at the time limit.
+      const run = spawnSync(process.execPath, args(), { env, encoding: 'utf8', input: '', timeout: 15_000 });
+      expect(run.status).toBe(1);
+      expect(run.stdout).toBe('');
+      expect(run.stderr).toContain(`${variable} is set, but`);
+      expect(run.stderr).not.toContain('obviously-not-a-seed');
+      expect(run.stderr).not.toContain(badFile);
+    }
+  }, 60000);
 
   it('never prints key material: the seed appears in NO stream, on any path', async () => {
     const configured = await runProxy({ AGA_GATEWAY_KEY: SEED_HEX });

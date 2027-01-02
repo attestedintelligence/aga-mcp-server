@@ -1,6 +1,6 @@
 {
   "name": "@attested-intelligence/aga-verify",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Checks signed, hash-chained records of what an AI agent was allowed to do, offline. One source file, no dependencies. Attested Governance Artifacts (AGA).",
   "type": "module",
   "license": "MIT",

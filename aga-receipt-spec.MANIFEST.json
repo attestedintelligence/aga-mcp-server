@@ -2,7 +2,7 @@
   "_comment": "The SHA-256 of each file in aga-receipt-spec/, over text with LF line ends. scripts/receipt-spec-pins.mjs compares them in CI and, with --write, writes them.",
   "files": {
     "aga-receipt-spec/.gitignore": "5f9a14fe0b83d4693464d0ac4036fe7abcab8e573890b05df52d21be568bf510",
-    "aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md": "eeb9534828ea3553f6b5e60ad3f612a3fd949fc0c518a04d7a1f6be571cade29",
+    "aga-receipt-spec/CANONICAL_CONSTRUCTION_v2.md": "ac71c3c8050baf63ffcd6ef02dcf03d445a3898862251317edb2ce4cec339385",
     "aga-receipt-spec/LICENSE": "44a5833859b46a88f39a11df29d60cfd261b196eb26e186c71bbfa4f15c8a7bd",
     "aga-receipt-spec/README.md": "4e3ed442b39f4ba53a20df3b4f5eb2cb6de203e64ae8d90f0b37a7546aa52090",
     "aga-receipt-spec/schema/evidence-bundle.schema.json": "c1fe2ed7531c4d712de11a356cc5055d63464b736ae931292e5691019647ff6e",
@@ -13,11 +13,11 @@
     "aga-receipt-spec/verify/conformance.test.mjs": "b9072643f1458cfcb6d31152339fd3989cdcd12d2b7d20be3f888f1942b90712",
     "aga-receipt-spec/verify/v2/go.mod": "a5a33bf9a9ec379caade73654429063c36a29c903fa664649cd0125d908c96b4",
     "aga-receipt-spec/verify/v2/go.sum": "bf26accb9ec0c5961b30b0a21d71239d6ddd68d0f2fd0160325254121fefa74f",
-    "aga-receipt-spec/verify/v2/verify-v2.go": "d6883dde49e5aedb8389d0c74ab0baced0858f22c132594fd44f0a3e25e776f3",
+    "aga-receipt-spec/verify/v2/verify-v2.go": "8f19f9c3d7b5625d3e500c3cb64e84cd446bb5f64edc8467674fc0bd8a4cb3cc",
     "aga-receipt-spec/verify/v2/verify_v2_test.go": "7a8aff2d97116736af34f2ebe6ae4f3fa53c1610c1ae4630e42440e8c4bcc96e",
-    "aga-receipt-spec/verify/verify-sep.mjs": "d990ec9729bf190bfe759e2a69712a9a72980dd65644a85511428e48e2ce9585",
-    "aga-receipt-spec/verify/verify.go": "0e7dab05bba557d4fbfdb19d3cc54e2f3ee3b5d4cedcd47c816c2bc8384c785d",
-    "aga-receipt-spec/verify/verify.py": "d83ac50806d05fc56e92b70188a073973a7d81ebfbf0e40a14f57762ea790b9e",
+    "aga-receipt-spec/verify/verify-sep.mjs": "fee5542464d591dc0482c45b193fb2a2f73d86d5bfc180117c2656b1def06515",
+    "aga-receipt-spec/verify/verify.go": "19b2949451e8f1c3d05bbc5e97a88a9303abbf748939abe0ed48d41eddc87242",
+    "aga-receipt-spec/verify/verify.py": "07fb68cf6788d4cc8263a594e7e65838aa514657551131047cb7482d50c58cd4",
     "aga-receipt-spec/verify/verify_test.go": "5d1cdc4e206c9be564f4aef1adfec4bac3244266731f75811698adde99218d85"
   }
 }

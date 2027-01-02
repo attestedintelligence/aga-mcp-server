@@ -1,6 +1,6 @@
 // REL-04 (warning half): unknown --profile is a hard error (exit 2), and an
 // audit_only start prints a loud multi-line stderr banner. The DEFAULT profile
-// itself is unchanged ('permissive', audit_only) — founder decision.
+// itself is unchanged ('permissive', audit_only).
 import { describe, it, expect } from 'vitest';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

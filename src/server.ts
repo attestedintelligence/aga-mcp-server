@@ -242,13 +242,13 @@ export async function createAGAServer(): Promise<McpServer> {
       let driftDesc: string | null = null;
 
       if (!result.ttl_ok) {
-        // D1 RULED 2026-08-29: TTL expiry fails closed.
+        // TTL expiry fails closed.
         //
         // History worth keeping, because it is the reason this comment is long. This branch once
         // sealed 'TERMINATE' while portal.measure() only degraded to SAFE_STATE and kept accepting
         // measurements — a signed receipt asserting an enforcement that never happened, which is the
         // exact failure this product exists to prevent. That was corrected by making the RECEIPT
-        // honest about the weaker behavior (action = null). The founder has now ruled the other way:
+        // honest about the weaker behavior (action = null). It was then settled the other way:
         // the BEHAVIOR is what changes, so portal.measure() genuinely sets TERMINATED on TTL expiry
         // (see core/portal.ts) and sealing 'TERMINATE' is accurate again — for the same reason it has
         // always been accurate on the sibling `revoked` branch below.

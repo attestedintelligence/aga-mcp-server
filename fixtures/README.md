@@ -21,9 +21,9 @@ node fixtures/run-conformance.mjs
 
 The JavaScript reference verifier must accept `valid_minimal` and `valid_denied`, and refuse `tampered` (a changed reason), `truncated` (a receipt removed), `wrong_key` and `small_order_key`.
 
-## negative: 152 vectors for SPEC.md
+## negative: 154 vectors for SPEC.md
 
-21 must verify, 114 must fail, 6 are unsupported profiles and 11 are usage errors. Section 7 of [SPEC.md](../SPEC.md) says how to run your own verifier on them. For those of this repository:
+21 must verify, 116 must fail, 6 are unsupported profiles and 11 are usage errors. Section 7 of [SPEC.md](../SPEC.md) says how to run your own verifier on them. For those of this repository:
 
 ```sh
 npx tsx fixtures/negative/generate.mjs --check
@@ -39,7 +39,7 @@ The [workflow](../.github/workflows/negative-corpus.yml) runs this on Node.js 22
 - `component-control.mjs`: two copies of the JavaScript reference, each skipping one of the two S2 signatures, must wrongly accept the vectors where that one is bad.
 - `gate-control.mjs`: a changed or deleted expected result, or output that contradicts the exit code, must fail the run.
 - `cli-matrix.mjs`: no argument list with a tampered bundle may exit 0.
-- `jcs-check.test.mjs`: planted faults in the canonical form must be caught.
+- `jcs-check.test.mjs`: every canonicalizer that writes or checks bundles, except that of the Python reference verifier, is compared with a second implementation written from the text of RFC 8785, and planted faults must be caught.
 - `schema.test.mjs`: the JSON Schema in `aga-receipt-spec/schema/` must pass every bundle that verifies and refuse the others, except those that the test names because a schema cannot see their fault. Planted faults must be found.
 - `cleanroom/run.mjs`: a verifier that an AI model wrote from the text of SPEC.md, before it had seen another verifier or an expected result, must give every expected result, and a copy with a planted fault must be reported.
 
@@ -49,7 +49,7 @@ The [workflow](../.github/workflows/negative-corpus.yml) runs this on Node.js 22
 node fixtures/negative/mutate.mjs --verifier runtime --vectors fixtures/negative/vectors --results /tmp/mutation
 ```
 
-[mutants.mjs](negative/mutants.mjs) has 78 or 80 patches for each verifier. Two are controls: one turns failures into VERIFIED and must be caught, one only rewrites code and must survive. Each other disables one check. The script patches the source, rebuilds the verifier, runs every vector and restores the source. A patch that changes no verdict survives: no vector tests that check alone. At commit 8149781, 24 or 25 survived for each verifier; `mutants.mjs` gives the reason for all but the control.
+[mutants.mjs](negative/mutants.mjs) has 79 or 81 patches for each verifier. Two are controls: one turns failures into VERIFIED and must be caught, one only rewrites code and must survive. Each other disables one check. The script patches the source, rebuilds the verifier, runs every vector and restores the source. A patch that changes no verdict survives: no vector tests that check alone. At commit 8149781, 24 or 25 survived for each verifier; `mutants.mjs` gives the reason for all but the control.
 
 **Published packages.** `node scripts/run-published-corpus.mjs --registry --results /tmp/published` runs the vectors on npm's latest aga-mcp-server and aga-verify. A [workflow](../.github/workflows/published-corpus.yml) does so daily.
 

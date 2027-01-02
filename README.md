@@ -63,40 +63,44 @@ The first receipt no longer matches its signature, and the second no longer link
 
 It does not show:
 
-- That every call was recorded. A call that never reached the signer left no receipt.
-- That a permitted call ran, or what it returned.
-- Who signed, unless you got the key some other way than from the bundle.
+- That every call was recorded. A call that never reached the signer left no receipt, and an export of a ledger holds one of its records, not all of them.
+- That a permitted call ran, what it returned, or that anyone approved it: in a ledger the reason `not_judged` means that no rule was asked.
+- Who signed. With a key you got some other way than from the bundle, it shows that a holder of that key signed, not which person or organization that is.
 - That the time is right or the content true. Whoever holds the key can sign anything.
 - That this is the latest export. An earlier one also verifies.
 
 ## Put it in your project
 
-In the same folder, install the package that writes records:
+In the same folder, on Windows or Linux (not macOS):
 
 ```sh
 npm install @attested-intelligence/aga-mcp-server
+npx --no aga-ledger init shop
 ```
 
-It also holds a proxy and a server, so it installs about a hundred other packages. With the library your own code makes the decision, and the gateway signs it. Save this as `record.mjs`:
+This installs about 140 packages, most of them for the server that it also holds. The second command makes a ledger, the folder `.aga-ledger/shop` in your home folder, with a new signing key. It prints the public key; note it. Save this as `record.mjs`:
 
 ```js
-import { writeFileSync } from 'node:fs';
-import { SepGateway, generateSigner, derivePolicyReference, verifySepBundleText }
-  from '@attested-intelligence/aga-mcp-server/sep';
+import { openLedger } from '@attested-intelligence/aga-mcp-server/ledger';
 
-const policy = { allowed_tools: ['read_file'] }; // your own rule, in any shape
-const { signer } = generateSigner(); // a new Ed25519 key
-const gateway = new SepGateway({
-  gatewayId: 'my-gateway', signer, policyReference: derivePolicyReference(policy),
+// Your tools.
+const tools = {
+  read_file: ({ path }) => `the text of ${path}`,
+  delete_file: ({ path }) => `${path} is gone`,
+};
+
+// Your rules, by name. A call that a rule refuses does not run.
+const ledger = await openLedger('shop', {
+  refuseIf: { no_deletes: (tool) => tool === 'delete_file' },
 });
 
-// Each call signs one decision and links it to the one before.
-gateway.record({ tool_name: 'read_file', decision: 'PERMITTED', reason: 'allowed', arguments: { path: 'notes.txt' } });
-gateway.record({ tool_name: 'delete_file', decision: 'DENIED', reason: 'not allowed', arguments: { path: 'notes.txt' } });
-
-const text = JSON.stringify(gateway.exportBundle(), null, 2);
-writeFileSync('bundle.json', text);
-console.log(verifySepBundleText(text, gateway.publicKeyHex).summary);
+for (const tool of ['read_file', 'delete_file']) {
+  try {
+    console.log(await ledger.guard(tool, { path: 'notes.txt' }, tools[tool]));
+  } catch (error) {
+    console.log(`${tool}: ${error.code}`);
+  }
+}
 ```
 
 ```sh
@@ -104,12 +108,19 @@ node record.mjs
 ```
 
 ```text
-VERIFIED (Ed25519-SHA256-JCS; provenance verified; expected signing key matched)
+the text of notes.txt
+delete_file: no_deletes
 ```
 
-`generateSigner()` also returns the key's `seed`. Keep it secret, and pass it to `signerFromSeed` to sign with the same key next time. Give `gateway.publicKeyHex` to whoever checks your bundles, separately from the bundle. They run `npx @attested-intelligence/aga-verify bundle.json --pubkey PUBLIC_KEY`, with that key for `PUBLIC_KEY`.
+Each decision is signed and on your disk before the tool runs or the call is refused. The next start continues the same chain, and several programs can share a ledger. The receipts hold no arguments, only a hash that nobody can test a guess on without your key file. Every program of your account, an agent included, can read that key file and write a record that verifies: see [`LIMITS.md`](LIMITS.md).
 
-Receipts are kept in memory, and every export holds all of them since the start. What you have not exported is lost when the process ends.
+```sh
+npx --no aga-ledger export shop bundle.json
+```
+
+Others check this file with `npx @attested-intelligence/aga-verify bundle.json --pubkey` and your public key, which they need from you by another way than the file. If it fits, the result is `VERIFIED (provenance verified)`.
+
+Recording the tool calls of Claude Code, and what to do after damage: [`docs/USING.md`](docs/USING.md#9-the-ledger-openledger-and-aga-ledger).
 
 ## A receipt
 
@@ -129,7 +140,7 @@ This is the third receipt of the sample:
   // PERMITTED or DENIED.
   "decision": "DENIED",
   "reason": "tool explicitly disallowed by policy",
-  // A hash that names the policy applied. May be empty.
+  // The signer's hash for its policy. No verifier compares it with a policy. May be empty.
   "policy_reference": "0e705e25519d3a1bf3aa09fa39498cd6d15bf6dca45d290514f9f6b2a6d321bf",
   // SHA-256 over the canonical form of the call's arguments, which the receipt does not hold.
   // It has no salt: whoever can guess the arguments can confirm the guess.
@@ -146,7 +157,7 @@ This is the third receipt of the sample:
 
 ## The proxy
 
-`aga-proxy`, in the same package, is the gateway as a program of its own. It stands in front of a tool server that speaks the Model Context Protocol (MCP), decides by a policy which tool calls pass, and records each decision.
+`aga-proxy`, in the same package, is the gateway as a program of its own. It stands in front of a tool server that speaks the Model Context Protocol (MCP), decides by a policy which tool calls pass, and records each decision. It and the small MCP server beside it are examples, and leave the package with the next major version.
 
 - **Give it a policy file that names your tools.** By default it denies no tool and only records. The two stricter built-in profiles name example tools only.
 - **It takes JSON-RPC messages, one per line, over a TCP port.** An MCP client that speaks stdio or HTTP needs a relay in between, which is not included.
@@ -159,18 +170,18 @@ This is the third receipt of the sample:
 |---|---|
 | [`SPEC.md`](SPEC.md) | The format, and the rules a verifier follows |
 | [`LIMITS.md`](LIMITS.md) | What a bundle does not prove, what the programs do not do, and the known issues |
-| [`docs/USING.md`](docs/USING.md) | Running the proxy and the server |
+| [`docs/USING.md`](docs/USING.md) | Running the ledger, the proxy and the server |
 | [`ANCHOR-YOUR-RECORDS.md`](ANCHOR-YOUR-RECORDS.md) | Having a third party date a bundle |
-| [`docs/CHECK-A-RELEASE.md`](docs/CHECK-A-RELEASE.md) | Checking that a package was built from this source |
+| [`docs/CHECK-A-RELEASE.md`](docs/CHECK-A-RELEASE.md) | Checking that a package was built from this source, and which account approved its release |
 | [`SECURITY.md`](SECURITY.md) | Reporting a vulnerability, and what each program signs with |
-| [`src/`](src/) | The library, the proxy, and a small MCP server that records calls to four of its own tools |
+| [`src/`](src/) | The ledger, the library below it, the proxy and the small MCP server |
 | [`independent-verifier/`](independent-verifier/) | `aga-verify`: one source file, no dependencies |
 | [`aga-receipt-spec/`](aga-receipt-spec/) | The JSON Schema, reference verifiers in JavaScript and Go, and one in Python that is not held to the specification |
-| [`fixtures/`](fixtures/README.md) | Test vectors: 152 for the rule in `SPEC.md`, each with the result a verifier must give, and older sets |
+| [`fixtures/`](fixtures/README.md) | Test vectors: 154 for the rule in `SPEC.md`, each with the result a verifier must give, and older sets |
 
 ## Status
 
-No outside party has reviewed the design or the code. The server and the proxy keep their records in memory only, and sign with Ed25519 only. Key rotation and revocation are not provided. The library can also sign with ML-DSA-65 and Ed25519 together. That combination is this project's own construction, not a published standard.
+No outside party has reviewed the design or the code. The server and the proxy keep their records in memory only. They and the ledger sign with Ed25519 only. Key rotation and revocation are not provided. The library can also sign with ML-DSA-65 and Ed25519 together. That combination is this project's own construction, not a published standard.
 
 ## License
 

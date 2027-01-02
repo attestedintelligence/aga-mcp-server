@@ -1,6 +1,7 @@
 // Gateway signing-key resolution — the ONE place both binaries read the operator's key contract.
 //
-// This package ships two bins (`aga-mcp-server` and `aga-proxy`). Until now only the MCP server
+// Two of this package's three bins read it, `aga-mcp-server` and `aga-proxy`; `aga-ledger` has a key
+// file of its own. Before this module only the MCP server
 // honoured AGA_GATEWAY_KEY / AGA_GATEWAY_KEY_FILE; `aga-proxy` called generateSigner() unconditionally,
 // so an operator who correctly set the variable and started the proxy was **silently ignored** — no
 // effect and no warning, and their evidence bundles were unpinnable without them ever being told.
@@ -17,8 +18,7 @@ export type GatewayKeySource =
   | 'AGA_GATEWAY_KEY'
   | 'AGA_GATEWAY_KEY_FILE'
   | 'ephemeral'
-  | 'ephemeral-requested'
-  | 'ephemeral-after-error';
+  | 'ephemeral-requested';
 
 export interface ResolvedGatewayKey {
   signer: SepSigner;
@@ -35,7 +35,7 @@ export interface ResolveGatewayKeyOptions {
   /** Label used in log lines, e.g. 'aga' or 'aga-proxy'. */
   logPrefix?: string;
   /**
-   * Seed to use when falling back to ephemeral. The MCP server passes its portal keypair's secret so
+   * Seed to use when no key is given, or an ephemeral one is asked for. The MCP server passes its portal keypair's secret so
    * the unconfigured case keeps the exact behaviour it has always had; the proxy passes nothing and
    * gets a fresh random key. Extracting the resolver must not silently change either binary — only
    * where the code lives.
@@ -52,19 +52,31 @@ const EPHEMERAL_NOTE =
   'it rotates on restart, so evidence-bundle provenance cannot be pinned across restarts. ' +
   'Set AGA_GATEWAY_KEY (64-hex 32-byte seed) or AGA_GATEWAY_KEY_FILE to persist it. See docs/USING.md.';
 
+const UNUSABLE = {
+  AGA_GATEWAY_KEY: 'AGA_GATEWAY_KEY is set, but it does not hold an Ed25519 seed, 64 hex characters.',
+  AGA_GATEWAY_KEY_FILE: 'AGA_GATEWAY_KEY_FILE is set, but its file cannot be read or does not hold an Ed25519 seed, 64 hex characters.',
+};
+
+/** The signer of a key that was given, or an error that names the variable. */
+function signerFrom(variable: keyof typeof UNUSABLE, read: () => string): SepSigner {
+  try { return signerFromSeed(seedFromHex(read())); } catch {
+    // The caught error is not passed on, because its text can hold the file's path.
+    throw new Error(`${UNUSABLE[variable]} Correct it or unset it. With neither AGA_GATEWAY_KEY nor AGA_GATEWAY_KEY_FILE set, each start signs with a new key.`);
+  }
+}
+
 /**
  * Resolve the gateway signing key from the operator's environment.
  *
- * Order: AGA_GATEWAY_KEY, then AGA_GATEWAY_KEY_FILE, then a fresh ephemeral key.
+ * Order: AGA_GATEWAY_KEY, then AGA_GATEWAY_KEY_FILE, then a fresh ephemeral key. A variable that holds
+ * the empty string counts as not set, because some hosts pass an empty field on like that.
  *
- * An invalid or unreadable key **warns and falls back** rather than exiting. That is deliberate and
- * matches the behaviour the MCP server has always had: this process is usually a long-lived sidecar,
- * and refusing to start would take a governed boundary offline over a key that only affects whether
- * provenance is *pinnable*. Integrity, chaining, and the deny path are unaffected by which key signs.
- * If that trade is ever revisited, change it for BOTH binaries in one commit — divergence here is the
- * defect this module exists to remove.
+ * A key that is given and cannot be used **throws**, and both programs end before they listen. Up to
+ * 4.0.0 they warned and signed with a throwaway key: the records of that run could never be checked
+ * against the key that the operator had handed out, and only a line on stderr said so. The second
+ * variable is not tried after the first one failed.
  *
- * Never logs key material: only the variable name that was tried, and the derived PUBLIC key.
+ * Never logs key material, and no error holds any: only the name of the variable.
  */
 export function resolveGatewaySigner(options: ResolveGatewayKeyOptions = {}): ResolvedGatewayKey {
   const prefix = options.logPrefix ?? 'aga';
@@ -86,23 +98,11 @@ export function resolveGatewaySigner(options: ResolveGatewayKeyOptions = {}): Re
 
   const envKey = process.env.AGA_GATEWAY_KEY;
   const keyFile = process.env.AGA_GATEWAY_KEY_FILE;
-
-  try {
-    if (envKey) {
-      return { signer: signerFromSeed(seedFromHex(envKey)), source: 'AGA_GATEWAY_KEY', ephemeral: false };
-    }
-    if (keyFile) {
-      return {
-        signer: signerFromSeed(seedFromHex(readFileSync(keyFile, 'utf8'))),
-        source: 'AGA_GATEWAY_KEY_FILE',
-        ephemeral: false,
-      };
-    }
-  } catch (e) {
-    const which = envKey ? 'AGA_GATEWAY_KEY' : 'AGA_GATEWAY_KEY_FILE';
-    warn(`[${prefix}] gateway key from ${which} is invalid (${String(e)}); falling back to an ephemeral key.`);
-    warn(`[${prefix}] Using an EPHEMERAL gateway signing key; ${EPHEMERAL_NOTE}`);
-    return makeEphemeral('ephemeral-after-error');
+  if (envKey) {
+    return { signer: signerFrom('AGA_GATEWAY_KEY', () => envKey), source: 'AGA_GATEWAY_KEY', ephemeral: false };
+  }
+  if (keyFile) {
+    return { signer: signerFrom('AGA_GATEWAY_KEY_FILE', () => readFileSync(keyFile, 'utf8')), source: 'AGA_GATEWAY_KEY_FILE', ephemeral: false };
   }
 
   warn(`[${prefix}] Using an EPHEMERAL gateway signing key; ${EPHEMERAL_NOTE}`);

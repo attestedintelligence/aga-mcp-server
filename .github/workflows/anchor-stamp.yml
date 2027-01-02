@@ -1,6 +1,6 @@
 name: anchor-stamp
 
-# Program AI-2027, task T0.2. Stamps anchor statements and their RFC 3161 token
+# Stamps anchor statements and their RFC 3161 token
 # files with OpenTimestamps (the reference client, pinned by version and hash),
 # or upgrades existing proofs and checks their Bitcoin block attestations
 # against two public explorers. Results are uploaded as an artifact; they enter

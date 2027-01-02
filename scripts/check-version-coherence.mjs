@@ -44,7 +44,7 @@ import { gunzipSync } from 'node:zlib';
 
 const RUNTIME = '@attested-intelligence/aga-mcp-server';
 const VERIFIER = '@attested-intelligence/aga-verify';
-const V = String.raw`(\d+\.\d+\.\d+)`;
+const V = String.raw`(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)`;
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 function die(msg) { console.error(`check-version-coherence: ${msg}`); process.exit(2); }

@@ -60,7 +60,7 @@ In a script, put a path you do not control after `--`, so that it cannot be read
 
 ## What it checks
 
-[`SPEC.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/SPEC.md), section 4, defines every check. Older texts, and the program's own help, may call it `VERIFICATION_RULE.md`.
+[`SPEC.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/SPEC.md), section 4, defines every check. Older texts, and the help of 3.0.0, call it `VERIFICATION_RULE.md`.
 
 A VERIFIED bundle does not show that every call was recorded, or that a permitted call ran. [`LIMITS.md`](https://github.com/attestedintelligence/aga-mcp-server/blob/main/LIMITS.md) says what else it leaves open.
 

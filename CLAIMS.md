@@ -99,20 +99,23 @@ grep -qxF '        run: python3 monitoring/self_test.py' .github/workflows/claim
 
 ## S4
 
-> The two commands that aga-mcp-server installs sign with Ed25519 only: each signs receipts and checkpoints under the profile `Ed25519-SHA256-JCS`, and `aga-mcp-server` also signs policy artifacts, chain events and interaction receipts with three Ed25519 keys it generates when it starts.
+> The three commands that aga-mcp-server installs, and its library function `openLedger`, sign with Ed25519 only: each signs receipts and checkpoints under the profile `Ed25519-SHA256-JCS`, and `aga-mcp-server` also signs policy artifacts, chain events and interaction receipts with three Ed25519 keys it generates when it starts.
 
-The package's two commands are its two `bin` entries. Both build their receipt and checkpoint signer from the Ed25519 functions in `src/sep/crypto.ts`. Except in the composite module, the code makes key pairs in two functions, both for Ed25519: `generateKeyPair` in `src/crypto/sign.ts` and `generateSigner` in `src/sep/crypto.ts`; only two files call Node's signing function, both with Ed25519 keys; and only the composite module and its re-export name a composite signer. The command reads the source in `src/`, from which the package is built; it does not run the server or open the published package.
+The package's three commands are its three `bin` entries. All build their receipt and checkpoint signer from the Ed25519 functions in `src/sep/crypto.ts`, and so does `openLedger`. Except in the composite module, the code makes key pairs in two functions, both for Ed25519: `generateKeyPair` in `src/crypto/sign.ts` and `generateSigner` in `src/sep/crypto.ts`; only two files call Node's signing function, both with Ed25519 keys; and only the composite module and its re-export name a composite signer. The command reads the source in `src/`, from which the package is built; it does not run the server or open the published package.
 
-Reading the source does not show that anything is signed. The tests that the `test` jobs of the `CI` workflow run on every push hold that for receipts and checkpoints: they verify a bundle from `aga-mcp-server` (`tests/integration/provable-denial.test.ts`) and one from `aga-proxy` (`tests/proxy/cross-verify.test.ts`), each under its key. The `negative-corpus` workflow makes its vectors again with the signing functions in `src/sep` and fails unless they equal the committed ones; it assembles those bundles itself, so it holds the signing functions and not the two commands.
+Reading the source does not show that anything is signed. The tests that the `test` jobs of the `CI` workflow run on every push hold that for receipts and checkpoints: they verify a bundle from `aga-mcp-server` (`tests/integration/provable-denial.test.ts`), one from `aga-proxy` (`tests/proxy/cross-verify.test.ts`) and exports of a ledger (`tests/ledger/commands.test.ts`), each under its key. The `Ledger record` workflow gives a ledger's exports to the five verifiers (`scripts/ledger-verifiers.mjs`). The `negative-corpus` workflow makes its vectors again with the signing functions in `src/sep` and fails unless they equal the committed ones; it assembles those bundles itself, so it holds the signing functions and not the commands.
 
 ```sh
-python3 -c 'import json; b=json.load(open("package.json", encoding="utf-8"))["bin"]; assert b == {"aga-mcp-server": "dist/index.js", "aga-proxy": "dist/proxy/index.js"}, b'
+python3 -c 'import json; b=json.load(open("package.json", encoding="utf-8"))["bin"]; assert b == {"aga-mcp-server": "dist/index.js", "aga-proxy": "dist/proxy/index.js", "aga-ledger": "dist/ledger/cli.js"}, b'
 cd src
 has "return { algorithm: 'Ed25519-SHA256-JCS', publicKeyHex" < sep/crypto.ts
 has "import { generateSigner, seedFromHex, signerFromSeed, type SepSigner } from './crypto.js';" < sep/gateway-key.ts
 has "const sep = new SepGateway({ gatewayId: 'aga-mcp-server', signer: gatewayKey.signer });" < server.ts
 has "this.gatewayKey = resolveGatewaySigner({" < proxy/server.ts
 has "this.sep = new SepGateway({ gatewayId: this.gatewayId, signer: this.signer });" < proxy/server.ts
+has "const { signer, seed } = generateSigner();" < ledger/init.ts
+has "const record: SharedRecord = { folder, signer: signerFromSeed(seed)," < ledger/index.ts
+test "$(grep -rhoE 'signer: [A-Za-z]+\(' ledger --include='*.ts' | sort -u)" = "signer: signerFromSeed("
 test "$(grep -c '= generateKeyPair();' server.ts)" = 3
 test "$(grep -rhoE 'generateKeyPair(Sync)?\([^)]*\)' . --include='*.ts' | sort -u | tr '\n' ' ')" = "generateKeyPair() generateKeyPairSync('ed25519') "
 test "$(grep -rlE 'function generateKeyPair\(' . --include='*.ts')" = ./crypto/sign.ts
@@ -124,9 +127,9 @@ test "$(grep -rlE 'hybridSignerFromSeeds|generateHybridSigner|signHybrid' . --in
 
 ## S5
 
-> The package also contains the composite profile `ML-DSA-65+Ed25519-SHA256-JCS` (ML-DSA-65 and Ed25519 together): code that imports `@attested-intelligence/aga-mcp-server/sep` can sign with it, and `aga-proxy verify` accepts it, but neither command signs with it.
+> The package also contains the composite profile `ML-DSA-65+Ed25519-SHA256-JCS` (ML-DSA-65 and Ed25519 together): code that imports `@attested-intelligence/aga-mcp-server/sep` can sign with it, and `aga-proxy verify` accepts it, but no command signs with it.
 
-`aga-proxy verify` calls `verifySepBundleText` with the allow-list `legacy-ok` unless `--allow` names another, and `legacy-ok` holds both profiles; the library checks a bundle against the profiles in `ALL_PROFILES` unless its caller names others. That neither command signs with the composite profile is the last check of S4. The command reads the source and the corpus, on which the `negative-corpus` workflow holds `aga-proxy verify` to verifying the valid composite bundle.
+`aga-proxy verify` calls `verifySepBundleText` with the allow-list `legacy-ok` unless `--allow` names another, and `legacy-ok` holds both profiles; the library checks a bundle against the profiles in `ALL_PROFILES` unless its caller names others. That no command signs with the composite profile is the last check of S4. The command reads the source and the corpus, on which the `negative-corpus` workflow holds `aga-proxy verify` to verifying the valid composite bundle.
 
 ```sh
 has "export const ALG_HYBRID = 'ML-DSA-65+Ed25519-SHA256-JCS';" < src/sep/hybrid.ts
@@ -185,7 +188,7 @@ The standard page says what an attestation is. The time attestation in the publi
 
 ## S11
 
-> Within what S1 covers, and by the company's own count, the emitters that sign with a classical algorithm alone, with no post-quantum signature beside it, are both commands of aga-mcp-server, its library when called with `Ed25519-SHA256-JCS`, the reference gateway, the website's sample bundles, aga-governance and VerifyBundle's time service.
+> Within what S1 covers, and by the company's own count, the emitters that sign with a classical algorithm alone, with no post-quantum signature beside it, are the three commands of aga-mcp-server, its library when called with `Ed25519-SHA256-JCS` or through `openLedger`, the reference gateway, the website's sample bundles, aga-governance and VerifyBundle's time service.
 
 This line sorts the emitters of S4 to S10: the classical ones are those of S4, S6, S7, S8 and S10, and the library signs classically under the Ed25519 profile it also offers (S5). VerifyBundle's records (S9) carry ML-DSA-65 beside Ed25519. The command covers S4 and S5; the monitor reports S6 to S10. The list is complete only as far as the company's own enumeration of what it releases and operates.
 

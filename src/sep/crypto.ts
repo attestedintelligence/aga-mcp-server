@@ -101,14 +101,17 @@ export function wellFormedKey(hex: unknown): boolean {
 }
 
 /**
- * Ed25519 (RFC 8032) through node:crypto, after the key floor (wellFormedKey) and an all-zero
- * signature reject. OpenSSL checks the cofactorless equation, encode([S]B - [k]A) == R, as Go's
+ * Ed25519 (RFC 8032) through node:crypto, after the key floor (wellFormedKey), an all-zero
+ * signature reject and the refusal of an R of small order: Node.js refuses one itself only from
+ * 24.19.0 and 26.5.0 on, and libraries differ (SPEC.md section 2).
+ * OpenSSL checks the cofactorless equation, encode([S]B - [k]A) == R, as Go's
  * crypto/ed25519 does. Every Ed25519 check in this library, in either suite, is made here, so a
  * signature whose R carries a small-order component gets one verdict everywhere
  * (VERIFICATION_RULE.md section 2).
  */
 export function verifyEd25519(pubHex: string, message: Uint8Array, sigHex: string): boolean {
   if (!wellFormedKey(pubHex) || !isHex(sigHex, 128) || /^0+$/.test(sigHex)) return false;
+  if (SMALL_ORDER_KEYS.has(sigHex.slice(0, 64))) return false;
   try {
     return nodeVerify(
       null,

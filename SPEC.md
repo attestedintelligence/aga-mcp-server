@@ -1,10 +1,10 @@
 # AGA evidence bundle: specification
 
-Version 1.0.
+Version 1.1.
 
-An evidence bundle is a JSON file that records decisions about the tool calls of a software agent. Each receipt in it is the signed record of one decision, to permit a call or to deny it. The receipts are linked by hashes, placed under a hash tree, and closed by a signed summary, the checkpoint. A verifier checks the file offline. AGA stands for Attested Governance Artifacts. The format is one author's own work, and they publish it as a reference.
+An evidence bundle is a JSON file that records decisions about the tool calls of a software agent. Each receipt in it is the signed record of one answer about a call, PERMITTED or DENIED. The receipts are linked by hashes, placed under a hash tree, and closed by a signed summary, the checkpoint. A verifier checks the file offline. AGA stands for Attested Governance Artifacts. The format is one author's own work, and they publish it as a reference.
 
-This is the only specification of the format in this repository. A verifier can be written from it alone. It describes the format that aga-mcp-server writes and checks from version 4.0.0 and aga-verify checks from version 3.0.0. If this text and an expected result of the test corpus (section 7) differ, the expected result holds and the text is in error. Where no vector decides, this text holds.
+This is the only specification of the format in this repository. A verifier can be written from it alone. It describes the format that aga-mcp-server writes and checks from version 4.0.0 and aga-verify checks from version 3.0.0. Those versions leave the condition on `R` in section 2 to Node.js; aga-mcp-server 4.1.0 and aga-verify 3.0.1 check it themselves. Section 3.8 describes receipts that aga-mcp-server writes from version 4.1.0. If this text and an expected result of the test corpus (section 7) differ, the expected result holds and the text is in error. Where no vector decides, this text holds.
 
 What sections 2 to 6 say of a bundle and of a verifier is required, with or without the word MUST, which is used as in RFC 2119 and RFC 8174. This document is licensed under [Apache-2.0](aga-receipt-spec/LICENSE).
 
@@ -15,7 +15,7 @@ What sections 2 to 6 say of a bundle and of a verifier is required, with or with
 - **Suite**: the signature construction, named in the member `algorithm`.
 - **Pin**: a public key that the relying party obtained independently and gives the verifier, so that the verifier also checks that this key signed. Who holds the key is for the relying party to know.
 - **Verdict**: VERIFIED, FAILED or UNSUPPORTED_PROFILE. FAILED has a reason: `malformed`, `policy` or `verification`.
-- **Hex**: lowercase hexadecimal, two characters for each byte, in byte order. "64 hex" means exactly 64 characters from `0-9a-f`; uppercase is never accepted. Every hash is SHA-256 (FIPS 180-4), written as 64 hex.
+- **Hex**: lowercase hexadecimal, two characters for each byte, in byte order. "64 hex" means exactly 64 characters from `0-9a-f`; uppercase is never accepted. Every hash is SHA-256 (FIPS 180-4), written as 64 hex, except the `arguments_hash` of section 3.8, which is an HMAC-SHA-256 written the same way.
 - **Integer**: a JSON number, read as the IEEE 754 double nearest to its text (of two equally near, the one whose last bit is 0), that has no fraction and lies from -9007199254740991 to 9007199254740991 (2^53 - 1). So `2`, `2.0` and `2e0` are the integer 2, and `1.5`, `9007199254740992` and `1e400` are not integers.
 
 ## 2. Suites
@@ -68,7 +68,7 @@ No Unicode normalization is applied: composed and decomposed forms of the same t
 
 ### 3.3 The receipt
 
-A receipt is a JSON object with exactly fifteen members. Nine are strings: `receipt_id`, the gateway's identifier for the receipt; `algorithm`, the suite identifier; `method`, the protocol method of the request, for example `tools/call`; `tool_name`, the tool that was called; `reason`, the gateway's reason; `policy_reference`, the gateway's reference to the policy it applied; `gateway_id`, the gateway's name for itself; and `public_key` and `signature`, the suite's public key and signature in hex, the signature over `canon` of the other fourteen members. `algorithm`, `public_key` and `signature` have the forms that sections 2 and 5 give; the other six of these may be empty.
+A receipt is a JSON object with exactly fifteen members. Nine are strings: `receipt_id`, the gateway's identifier for the receipt, which no verifier compares with the others; `algorithm`, the suite identifier; `method`, the protocol method of the request, for example `tools/call`, or the value section 3.8 gives it; `tool_name`, the tool that was called; `reason`, the gateway's reason; `policy_reference`, the gateway's reference to the policy it applied; `gateway_id`, the gateway's name for itself; and `public_key` and `signature`, the suite's public key and signature in hex, the signature over `canon` of the other fourteen members. `algorithm`, `public_key` and `signature` have the forms that sections 2 and 5 give; the other six of these may be empty.
 
 The other six have fixed forms:
 
@@ -77,9 +77,9 @@ The other six have fixed forms:
 - `timestamp` is a timestamp: when the gateway recorded the decision, by its own clock, or the time of the receipt before if that clock is behind it.
 - `request_id` is a string, an integer or null: the identifier of the request that was decided. It gives no order.
 - `previous_receipt_hash` is 64 hex or the empty string (section 3.4).
-- `arguments_hash` is 64 hex or the empty string: the SHA-256 of the RFC 8785 form of the arguments that were hashed, or the empty string when none were. No verifier recomputes it; `LIMITS.md` says what each program hashes and where one departs from this. A `gateway_id` that begins with `aga-ledger/` is reserved for receipts whose `arguments_hash` a later version of this specification will define; no verdict depends on it.
+- `arguments_hash` is 64 hex or the empty string. In a receipt whose `gateway_id` has the form `aga-ledger/1/n` it is the value section 3.8 defines; every other name that begins with `aga-ledger/` stays reserved. In every other receipt it is the SHA-256 of the RFC 8785 form of the arguments that were hashed, or the empty string when none were. No verifier recomputes it and no verdict depends on it; `LIMITS.md` says what each program hashes and where one departs from this.
 
-A **timestamp** is a string of exactly 24 ASCII characters, `YYYY-MM-DDTHH:MM:SS.sssZ`, in UTC, with the digits `0` to `9` and capital `T` and `Z`. The month is 01 to 12. The day is 01 to the last day of the month; February has 29 days only when the year is divisible by 4 and not by 100, or by 400. The hour is 00 to 23, the minute and the second 00 to 59. Timestamps are ordered by comparing their strings character by character.
+A **timestamp** is a string of exactly 24 ASCII characters, `YYYY-MM-DDTHH:MM:SS.sssZ`, in UTC, with the digits `0` to `9` and capital `T` and `Z`. The year is any four digits, `0000` included. The month is 01 to 12. The day is 01 to the last day of the month; February has 29 days only when the year is divisible by 4 and not by 100, or by 400. The hour is 00 to 23, the minute and the second 00 to 59. Timestamps are ordered by comparing their strings character by character.
 
 ### 3.4 Leaf hash and chain
 
@@ -96,7 +96,7 @@ The tree is built over the leaf hashes in the order of the receipts.
 
 The proof of the leaf at index i is built so. Start at the first level with position p = i. At each level except the last: if p is odd, add the entry at p - 1 with direction `left`; otherwise, if an entry exists at p + 1, add it with direction `right`; otherwise add nothing. Then halve p, rounding down.
 
-A proof is a JSON object with exactly the members `leaf_hash`, `leaf_index` (a JSON number whose value is i), `siblings` (an array of strings, each 64 hex), `directions` (an array of the strings `left` and `right`, as long as `siblings`) and `merkle_root`. With one receipt both arrays are present and empty.
+A proof is a JSON object with exactly the members `leaf_hash`, `leaf_index` (an integer as section 1 defines one, with the value i), `siblings` (an array of strings, each 64 hex), `directions` (an array of the strings `left` and `right`, as long as `siblings`) and `merkle_root`. With one receipt both arrays are present and empty.
 
 ### 3.6 The checkpoint
 
@@ -115,6 +115,45 @@ The checkpoint does not sign the public key. Its `merkle_root` commits to the re
 The envelope has these twelve members: `schema_version`; `bundle_id`, the gateway's identifier for the bundle; `algorithm`; `generated_at`; `gateway_id`; `public_key`; `policy_reference`; `receipts`, an array of one or more receipts in the order they were signed; `merkle_root`; `merkle_proofs`, an array with one proof for each receipt, in any order (`leaf_index` says which receipt a proof is for); `checkpoint`; and `offline_capable`, for which aga-mcp-server writes `true`. `bundle_id`, `policy_reference` and `offline_capable` must be present and may have any value.
 
 It may also have three optional members, which the Python package aga-governance writes: `roughtime_attestations`, an array, and `batch_metadata` and `identity_metadata`, each an object or null. A verifier checks their types and reads nothing in them.
+
+### 3.8 Receipts of a ledger
+
+A `gateway_id` of the form `aga-ledger/1/n`, with n a record number, counted from 1, in decimal digits without a leading zero, names a record of the ledger: the gateway that `openLedger` and `aga-ledger` of aga-mcp-server are. Another gateway MUST NOT use a `gateway_id` that begins with `aga-ledger/`. A verifier treats these receipts like any others.
+
+**`arguments_hash`** is not the SHA-256 of the arguments. It is one of three values:
+
+- the empty string: the call had no arguments;
+- `92a685b128285ac14f4c2d3398d71e72184f1408d7069eea3cd2452e8c43f938`, the SHA-256 of one zero byte followed by the ASCII text `AGA:UNCANONICALIZABLE-ARGUMENTS`: the arguments could not be read;
+- otherwise 64 hex computed as follows, with HMAC-SHA-256 as in RFC 2104:
+
+```
+secret           32 secret bytes that the ledger keeps
+id               the receipt's receipt_id, as UTF-8
+arguments_text   the arguments in the form of RFC 8785, as UTF-8, with nothing after
+call_key         HMAC-SHA-256 with key secret over the 22 ASCII bytes
+                 "aga-ledger/1 arguments", one zero byte, and id
+arguments_hash   HMAC-SHA-256 with the 32 bytes of call_key as key over arguments_text, in hex
+```
+
+The ledger reads arguments as a JSON value whose numbers are IEEE 754 doubles, so an integer beyond 2^53 is recorded as the nearest double. Arguments cannot be read when a value lies deeper than level 100 (the arguments themselves are level 0), when a string or a member name holds an unpaired surrogate, when a number is not finite, or when a program passes anything but null, booleans, numbers, strings, and arrays and plain objects of these (a date or an instance of a class is not read; a member without a value is left out).
+
+**Opening one call.** The holder of `secret` can give a reader an object with `receipt_id`, `arguments_key` (`call_key` as 64 hex) and `arguments` (`arguments_text` as a string). `aga-ledger open` adds `record`, the record's number. The reader:
+
+1. verifies the bundle with a pin;
+2. finds exactly one receipt with that `receipt_id`, and, if `record` is given, checks that it is the n of the `gateway_id`;
+3. checks that `arguments_key` is 64 hex, and that `arguments` is the RFC 8785 form of the JSON value it holds, read as section 4 reads text, so that no member name appears twice, but no deeper than level 100;
+4. computes HMAC-SHA-256 over `arguments` as UTF-8 with the 32 bytes that `arguments_key` gives as key, and compares the result with the receipt's `arguments_hash`. With OpenSSL, for a file that holds exactly those bytes and no line end after them: `openssl dgst -sha256 -mac HMAC -macopt hexkey:<arguments_key> <file>`.
+
+If all four hold, these are the arguments that were hashed for that receipt. `call_key` opens no other receipt and does not give `secret`. An opened call shows what was hashed, not what the tool did with it.
+
+**The other members.**
+
+- `method` is `tools/call` in a receipt from `guard`, which calls the tool itself and does not call it after DENIED: the answer was enforced. It is `hook/PreToolUse` in a receipt from `aga-ledger hook`, which answered an agent runtime about a tool call: the answer was given, and the runtime may still have refused a permitted call, run a denied one, or run the call with other arguments. A receipt with `hook/PreToolUse` and the reason `not_judged` may have been signed after the tool began.
+- `reason` is `allowed` (PERMITTED: the project's rules were asked and none refused); `not_judged` (PERMITTED: no rule was asked, and the receipt means only that the call was written down); `rule_failed` (DENIED: a rule failed or could not be loaded); `arguments_unreadable` (DENIED); or the name of the rule that refused, which the project chose: a lowercase letter, then up to 63 lowercase letters, digits or underscores, and none of the four names before.
+- `policy_reference` is the SHA-256 of the RFC 8785 form of an object with the member `emitter`, the string `aga-ledger/1`; the member `rules`, an array of the rule names in order of their code units, or null if they could not be loaded; and, when the rules came from a file, the member `rules_file_sha256`, the SHA-256 of that file's bytes in hex, or null if it could not be read. It covers the names of the rules and the bytes of that one file, not what a rule does.
+- `request_id` is null or the runtime's identifier for the call. `tool_name` is the tool's name as the caller gave it.
+
+**Example.** With `secret` `6bdd13cc68d0a45b08cdbbbbd0ff12116da23d713ab4e57d42226d24ba7eb0bc`, the `receipt_id` `rcpt-00000000-0000-4000-8000-000000000000` and the arguments `{"path":"notes.txt"}`, 20 bytes: `call_key` is `c6405cf666f58deb80f204cd6beb778835e8cf856ef10037104b8628596324d3` and `arguments_hash` is `a82ee930a0d770d88334d754e2e3e49d5e3208bdaedb967b51ae950d231ba482`.
 
 ## 4. Verification
 
@@ -184,7 +223,7 @@ A pin is the full key, never a short identifier. It is trusted because of where 
 - 3: UNSUPPORTED_PROFILE.
 - 4: FAILED, reason `policy`: a suite outside the allow-list, or a pin of the other suite.
 
-A command-line verifier takes one bundle path, a pin option with one value (`--pubkey` in aga-verify and the reference verifiers, `--pin` in `aga-proxy verify`), and `--allow` with one value. `--help`, `-h` and `--version` print and exit 0 when given alone. `--` ends the options: every argument after it is a bundle path. A caller that does not control the path writes `-- <path>`; otherwise a path such as `--help` is read as an option, and the exit is 0 although nothing was verified.
+A command-line verifier takes one bundle path, a pin option with one value (`--pubkey` in aga-verify and the reference verifiers, `--pin` in `aga-proxy verify`), and `--allow` with one value, in any order. `--help`, `-h` and `--version` print and exit 0 when given alone. `--` ends the options: every argument after it is a bundle path. A caller that does not control the path writes `-- <path>`; otherwise a path such as `--help` is read as an option, and the exit is 0 although nothing was verified.
 
 An argument that begins with `-` is an option, and no option value begins with `-`. A usage error, decided before the bundle is read, is: no bundle, an empty bundle path, or more than one bundle; an option the verifier does not define; an option without its value, or given more than once; an `--allow` value that section 4 does not admit; or `--help`, `-h` or `--version` with any other argument. An empty pin value is a pin, and no well-formed key. `aga-proxy verify` alone also takes `--pin=` and `--allow=` joined to their values, and aga-verify alone takes `--sample`, which verifies the bundle packaged with it in place of a path.
 
@@ -192,13 +231,13 @@ Besides the verdict a verifier reports the suite class and the key trust, which 
 
 ## 7. Conformance
 
-[`fixtures/negative/`](fixtures/negative/) holds 152 vectors: 21 must verify, 114 must fail (6 of them with exit 4), 6 are unsupported profiles and 11 are usage errors. For a vector `id`, the bundle is `vectors/id.json` and the pin, or null for none, is the entry `id` of `vectors/pins.json`. [`corpus.json`](fixtures/negative/corpus.json) gives the options in `args`, if any, and the expected result in `expected`, the same for each verifier listed, written `VERDICT/exit`, or `USAGE/2` for a usage error.
+[`fixtures/negative/`](fixtures/negative/) holds 154 vectors: 21 must verify, 116 must fail (6 of them with exit 4), 6 are unsupported profiles and 11 are usage errors. For a vector `id`, the bundle is `vectors/id.json` and the pin, or null for none, is the entry `id` of `vectors/pins.json`. [`corpus.json`](fixtures/negative/corpus.json) gives the options in `args`, if any, and the expected result in `expected`, the same for each verifier listed, written `VERDICT/exit`, or `USAGE/2` for a usage error.
 
-A verifier is run with the bundle path, then the pin option and the pin if there is one, then the `args`. It conforms to this version when it follows this text and its verdict and exit code equal the expected ones on all 152. The vectors do not reach every rule: none has content after the JSON value, a top-level value that is not an object, an empty pin, an admitted `--allow` list of several identifiers, no bundle or more than one, or `--`; of the ten encodings in section 5 they use one, as a key, and none as the `R` of a signature; and no bundle that must verify has two receipts with equal timestamps. Some of these cases are in `fixtures/negative/cli-matrix.mjs` and in older sets of parsed bundles, which hold as well: `fixtures/cross-stack/vectors.json`, `fixtures/cross-stack/vectors-v2.json` and `aga-receipt-spec/vectors/aga_evidence_bundle_vectors.json`. A verifier that does not implement S2 is held to `without_node_mldsa` on the 18 vectors that give it.
+A verifier is run with the bundle path, then the pin option and the pin if there is one, then the `args`. It conforms to this version when it follows this text and its verdict and exit code equal the expected ones on all 154. The vectors do not reach every rule: none has content after the JSON value, a top-level value that is not an object, an empty pin, an admitted `--allow` list of several identifiers, no bundle or more than one, or `--`; of the ten encodings in section 5 they use one, the identity, as a key and as the `R` of a signature; and no bundle that must verify has two receipts with equal timestamps. Some of these cases are in `fixtures/negative/cli-matrix.mjs` and in older sets of parsed bundles, which hold as well: `fixtures/cross-stack/vectors.json`, `fixtures/cross-stack/vectors-v2.json` and `aga-receipt-spec/vectors/aga_evidence_bundle_vectors.json`. A verifier that does not implement S2 is held to `without_node_mldsa` on the 19 vectors that give it.
 
-Five verifiers in this repository are held to this specification as far as the vectors test it: `aga-proxy verify` of aga-mcp-server, aga-verify, and the JavaScript reference and the two Go references under `aga-receipt-spec/verify/`. The Python reference verifier there is not. A sixth, `fixtures/negative/cleanroom/verify.mjs`, was written from this text, before its writer had seen another verifier or an expected result, to test the text.
+Five verifiers in this repository are held to this specification as far as the vectors test it: `aga-proxy verify` of aga-mcp-server, aga-verify, and the JavaScript reference and the two Go references under `aga-receipt-spec/verify/`. The Python reference verifier there is not. A sixth, `fixtures/negative/cleanroom/verify.mjs`, was written from this text and the inputs of the vectors, before its writer had seen another verifier or an expected result, to test the text.
 
-This repository's CI compares every canonicalizer that writes or checks bundles, except that of the Python reference verifier, with a second implementation written from the text of RFC 8785 and shows that planted faults are caught ([`jcs-check.test.mjs`](fixtures/negative/jcs-check.test.mjs)). No outside party has reviewed the format or the verifiers.
+No outside party has reviewed the format or the verifiers.
 
 ## 8. What a verified bundle shows, and what is not covered
 
@@ -226,11 +265,11 @@ Not provided: a link from one checkpoint to the next, a statement that moves an 
 
 ## 10. Versions and stability
 
-This specification is version 1.0. The `schema_version` values `1.0` and `2.0` both name its format. `receipt_version` is `1.0`, the one member set of section 3.3.
+This specification is version 1.1. It adds section 3.8 to version 1.0, says some things more clearly and changes no verdict: a verifier written to version 1.0 is a verifier of version 1.1. The `schema_version` values `1.0` and `2.0` both name its format.
 
-Within version 1 the text may be corrected and vectors added, but every bundle keeps the verdict that version 1.0 gives it. There is one exception: a bundle that is VERIFIED although the first paragraph of section 8 does not hold for it. A later text of version 1 refuses such a bundle, with a vector and a security advisory. Any other change of a verdict needs a new major version of this specification and a new `schema_version` value or suite identifier, which a version 1 verifier answers with UNSUPPORTED_PROFILE. The two suite identifiers keep their constructions, and verifiers keep accepting S1 under `legacy-ok` without end. The default allow-list is a setting of a program, not of the format: as the rule has announced, a program's default becomes `hybrid-only` in the release in which that program begins to sign with S2 by default. A caller that needs a fixed list passes `--allow`. A later version keeps `1.0` and `2.0` with the meaning given here, so its verifiers still read version 1.0 bundles.
+Within version 1 the text may be corrected, vectors added, and the meaning of members that no verdict depends on described, as section 3.8 does, but every bundle keeps the verdict that version 1.0 gives it. There is one exception: a bundle that is VERIFIED although the first paragraph of section 8 does not hold for it. A later text of version 1 refuses such a bundle, with a vector and a security advisory. Any other change of a verdict needs a new major version of this specification and a new `schema_version` value or suite identifier, which a version 1 verifier answers with UNSUPPORTED_PROFILE. The two suite identifiers keep their constructions, and verifiers keep accepting S1 under `legacy-ok` without end. The default allow-list is a setting of a program, not of the format: a program's default becomes `hybrid-only` in the release in which that program begins to sign with S2 by default. A caller that needs a fixed list passes `--allow`. A later version keeps `1.0` and `2.0` with the meaning given here, so its verifiers still read version 1.0 bundles.
 
-Sections 1 to 8 keep the numbers of `VERIFICATION_RULE.md`, which this text replaces and which source comments and `corpus.json` cite, also as version 2 of the rule. Three points of its section 8 have moved: member order and Unicode normalization to section 3.2, the Python verifier to section 7. Comments that cite "§1" to "§7" mean the earlier construction text: its §1 to §5 are section 3 here, except §1.1 (keys and signatures), which is in sections 2 and 5; §6 is step 4 of section 4 with the same check numbers (comments write checks 6 and 7 as §6.5b and §6.6); and §7 is section 7.
+This text replaces [`VERIFICATION_RULE.md`](VERIFICATION_RULE.md), which source comments and `corpus.json` cite, also as version 2 of the rule. Sections 1 to 8 keep its numbers; what has moved is said there.
 
 ## 11. Worked example
 
